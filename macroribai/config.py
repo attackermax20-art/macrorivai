@@ -1,0 +1,66 @@
+"""Settings load/save. Thread-safe and atomic so the JSON can never be half-written."""
+import copy
+import json
+import os
+import threading
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SETTINGS_PATH = os.path.join(ROOT, "macroribai_settings.json")
+
+DEFAULTS = {
+    "adb_path": r"C:\LDPlayer\LDPlayer9\adb.exe",
+    "device": "emulator-5554",
+    "screen_w": 1280,
+    "screen_h": 720,
+    "min_gold": 1_000_000,
+    "min_elixir": 1_000_000,
+    "min_dark": 0,
+    "wall_upgrade_enabled": False,
+    "wall_grid": None,  # {"x", "y", "w", "h", "rows", "split_pct"} in emulator pixels
+    "active_attack": "4 valk eq",
+}
+
+_lock = threading.Lock()
+_data = None
+
+
+def _merge(defaults, loaded):
+    out = copy.deepcopy(defaults)
+    out.update(loaded or {})
+    return out
+
+
+def load():
+    """Return a copy of settings (loaded from disk once, then cached)."""
+    global _data
+    with _lock:
+        if _data is None:
+            loaded = {}
+            if os.path.exists(SETTINGS_PATH):
+                try:
+                    with open(SETTINGS_PATH, "r", encoding="utf-8") as f:
+                        loaded = json.load(f)
+                except (OSError, ValueError):
+                    # Keep the broken file for inspection instead of overwriting it silently.
+                    os.replace(SETTINGS_PATH, SETTINGS_PATH + ".broken")
+            _data = _merge(DEFAULTS, loaded)
+        return copy.deepcopy(_data)
+
+
+def get(key):
+    return load()[key]
+
+
+def update(**changes):
+    """Apply changes and save atomically (write .tmp, then os.replace)."""
+    global _data
+    load()
+    with _lock:
+        _data.update(changes)
+        tmp = SETTINGS_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(_data, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, SETTINGS_PATH)
+        return copy.deepcopy(_data)
