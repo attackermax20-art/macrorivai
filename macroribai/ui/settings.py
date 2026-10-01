@@ -265,8 +265,9 @@ class SettingsWindow(ctk.CTkToplevel):
         btns.grid(row=0, column=1, sticky="e", padx=12, pady=(10, 4))
         small = {"width": 62, "height": 26, "font": ctk.CTkFont("Segoe UI", 11)}
         ghost = GHOST
-        ctk.CTkButton(btns, text="+ Image", command=lambda: self.add_same_area(name), fg_color=ACCENT,
-                      hover_color=ACCENT_HOVER, **small).pack(side="left", padx=2)
+        add_btn = ctk.CTkButton(btns, text="+ Image ▾", fg_color=ACCENT, hover_color=ACCENT_HOVER, **small)
+        add_btn.configure(command=lambda b=add_btn: self._add_image_menu(name, b))
+        add_btn.pack(side="left", padx=2)
         ctk.CTkButton(btns, text="Preview", command=lambda: self.preview_snip(name), **small, **ghost).pack(side="left", padx=2)
         ctk.CTkButton(btns, text="Rename", command=lambda: self.rename_snip(name), **small, **ghost).pack(side="left", padx=2)
         self._danger_btn(btns, "Delete", lambda: self.delete_snip(name), **small).pack(side="left", padx=2)
@@ -301,6 +302,14 @@ class SettingsWindow(ctk.CTkToplevel):
         self._hide_for_capture()  # our own windows must not be in the screenshot
         self.after(250, lambda: SnipOverlay(self, region, lambda img, box: self._snip_done(img, box, name),
                                             on_close=self._restore_windows))
+
+    def _add_image_menu(self, name, button):
+        """+ Image: same area as the first image (instant), or draw a new area."""
+        menu = tk.Menu(self, tearoff=0, font=("Segoe UI", 10), bg="white", fg=TEXT,
+                       activebackground=ACCENT, activeforeground="white", bd=0)
+        menu.add_command(label="  Same area (auto)", command=lambda: self.add_same_area(name))
+        menu.add_command(label="  New snip (i-drag)", command=lambda: self.snip(name))
+        menu.tk_popup(button.winfo_rootx(), button.winfo_rooty() + button.winfo_height())
 
     # Create (one more image of an existing snip): auto-capture the same area, no dragging
     def add_same_area(self, name):
