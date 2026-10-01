@@ -8,7 +8,7 @@ import tkinter as tk
 from tkinter import messagebox
 
 import customtkinter as ctk
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageGrab
 
 from .. import config, points, screen, snips
 from .snip import PointOverlay, SnipOverlay
@@ -265,7 +265,7 @@ class SettingsWindow(ctk.CTkToplevel):
         btns.grid(row=0, column=1, sticky="e", padx=12, pady=(10, 4))
         small = {"width": 74, "height": 28, "font": ctk.CTkFont("Segoe UI", 12)}
         ghost = GHOST
-        ctk.CTkButton(btns, text="+ Image", command=lambda: self.snip(name), fg_color=ACCENT,
+        ctk.CTkButton(btns, text="+ Image", command=lambda: self.add_same_area(name), fg_color=ACCENT,
                       hover_color=ACCENT_HOVER, **small).pack(side="left", padx=3)
         ctk.CTkButton(btns, text="Preview", command=lambda: self.preview_snip(name), **small, **ghost).pack(side="left", padx=3)
         ctk.CTkButton(btns, text="Rename", command=lambda: self.rename_snip(name), **small, **ghost).pack(side="left", padx=3)
@@ -301,6 +301,27 @@ class SettingsWindow(ctk.CTkToplevel):
         self._hide_for_capture()  # our own windows must not be in the screenshot
         self.after(250, lambda: SnipOverlay(self, region, lambda img, box: self._snip_done(img, box, name),
                                             on_close=self._restore_windows))
+
+    # Create (one more image of an existing snip): auto-capture the same area, no dragging
+    def add_same_area(self, name):
+        region = config.get("game_region")
+        info = snips.load_all().get(name)
+        if not region or not info:
+            messagebox.showwarning("Snip", "I-detect muna ang Area Screen (Game Screen page).", parent=self)
+            return
+        x, y, w, h = snips.to_screen(info["images"][0]["rel"], region)
+        self._hide_for_capture()  # our own windows must not be in the screenshot
+
+        def grab():
+            try:
+                img = ImageGrab.grab((x, y, x + w, y + h))
+            finally:
+                self._restore_windows()
+            snips.add_image(name, img, (x, y, x + w, y + h), region)
+            self._fill_snip_list()
+            FlashBox(self, (x, y, w, h), f"{name} #{len(info['images']) + 1}", ms=1000)
+
+        self.after(250, grab)
 
     def _restore_windows(self):
         self.master.deiconify()

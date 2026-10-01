@@ -55,7 +55,7 @@
       "file": "Attack_Confirm.png"
     }
   },
-  "settings_pinned": false,
+  "settings_pinned": true,
   "wall_grid": null,
   "active_attack": "4 valk eq"
 }
