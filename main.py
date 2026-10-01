@@ -2,6 +2,7 @@
 import ctypes
 import queue
 import threading
+import winsound
 
 try:  # keep tkinter pixels == real pixels on scaled displays
     ctypes.windll.shcore.SetProcessDpiAwareness(2)
@@ -18,6 +19,7 @@ from macroribai.loot import read_loot  # noqa: E402
 from macroribai.ui.chathead import ChatHead  # noqa: E402
 from macroribai.ui.loot_hud import LootHud  # noqa: E402
 from macroribai.ui.settings import SettingsWindow  # noqa: E402
+from macroribai.ui.start_dialog import StartDialog  # noqa: E402
 
 LOOT_SNIP = "Attack_Loot"
 # what it means when a snip is visible (snips not listed here are just reported by name)
@@ -58,6 +60,7 @@ if __name__ == "__main__":
         raise SystemExit
     app = None
     settings_win = None
+    start_dialog = None
     loot_hud = None
     results = queue.Queue()     # worker threads -> UI thread
     scanning = threading.Event()
@@ -73,28 +76,54 @@ if __name__ == "__main__":
         settings_win = SettingsWindow(app)
 
     def start():
-        """Play: run the start sequence. While running the button shows Stop."""
+        """Play: ask for minimum loot, then run. While running the button shows Stop."""
+        global start_dialog
         if bot_running.is_set():
             bot_stop.set()
             bot_pause.clear()
             log.log("Stopping...")
             return
+        if start_dialog is not None and start_dialog.winfo_exists():
+            start_dialog.lift()
+            return
         # Settings must not cover the game while the bot runs
         if settings_win is not None and settings_win.winfo_exists():
             settings_win.destroy()
+        start_dialog = StartDialog(app, run_bot)
+
+    def run_bot(mins, mode):
+        if bot_running.is_set():
+            return
         bot_stop.clear()
         bot_pause.clear()
         bot_running.set()
+        log.log(f"Looking for {flow.fmt_loot(mins)} ({mode})")
 
         def work():
             try:
-                flow.run_start_sequence(bot_stop, bot_pause)
+                if flow.run_start_sequence(bot_stop, bot_pause):
+                    if flow.run_search(bot_stop, bot_pause, mins, mode, read_enemy_loot, show_loot):
+                        winsound.MessageBeep(winsound.MB_ICONASTERISK)
             except Exception as e:  # show the problem instead of failing silently
                 log.log(f"Error: {e}")
             finally:
                 bot_running.clear()
 
         threading.Thread(target=work, daemon=True).start()
+
+    def read_enemy_loot():
+        """Worker thread: OCR the loot area -> {"gold", "elixir", "dark"}."""
+        area = loot_area()
+        if not area:
+            raise RuntimeError("loot area missing")
+        x, y, w, h = area
+        bgr = cv2.cvtColor(np.array(ImageGrab.grab((x, y, x + w, y + h))), cv2.COLOR_RGB2BGR)
+        return read_loot(bgr)
+
+    def show_loot(values):
+        area = loot_area()
+        if area:
+            results.put(("hud", area, values))   # HUD is drawn on the UI thread
 
     def toggle_pause():
         if not bot_running.is_set():
@@ -147,7 +176,9 @@ if __name__ == "__main__":
         try:
             while True:
                 kind, area, data = results.get_nowait()
-                if kind == "loot":
+                if kind == "hud":
+                    loot_hud.show(area, data)
+                elif kind == "loot":
                     loot_hud.show(area, data)
                     fmt = lambda v: f"{v:,}" if v is not None else "?"  # noqa: E731
                     log.log(f"Loot: G {fmt(data['gold'])} · E {fmt(data['elixir'])} · D {fmt(data['dark'])}")

@@ -257,6 +257,14 @@
       ],
       "file": "Attack_Confirm.png",
       "snip": "confirm_attack"
+    },
+    "next": {
+      "rel": [
+        0.91366,
+        0.71113
+      ],
+      "file": "next.png",
+      "snip": "next"
     }
   },
   "settings_pinned": true,

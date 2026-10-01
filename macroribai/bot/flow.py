@@ -18,6 +18,11 @@ POLL = 0.4            # seconds between checks
 AFTER_CLICK = 1.0     # let the game react before checking the next screen
 
 
+SEARCH_SNIP = "next"        # Next button visible = enemy base loaded, loot readable
+SEARCH_TIMEOUT = 30.0       # clouds between bases can take a while
+NAMES = {"gold": "Gold", "elixir": "Elixir", "dark": "Dark"}
+
+
 class Stopped(Exception):
     pass
 
@@ -78,6 +83,65 @@ def run_start_sequence(stop, pause=None):
             sleep(AFTER_CLICK, stop, pause)
         log.log("Attack started")
         return True
+    except Stopped:
+        log.log("Stopped")
+        return False
+
+
+def loot_ok(values, mins, mode):
+    """mins of 0 are ignored. mode "any": one resource is enough; "all": every set minimum."""
+    wanted = {k: m for k, m in mins.items() if m > 0}
+    if not wanted:
+        return True
+    hits = [values.get(k) is not None and values[k] >= m for k, m in wanted.items()]
+    return all(hits) if mode == "all" else any(hits)
+
+
+def fmt_loot(values):
+    return " · ".join(f"{NAMES[k][0]} {values[k]:,}" if values.get(k) is not None else f"{NAMES[k][0]} ?"
+                      for k in ("gold", "elixir", "dark"))
+
+
+def run_search(stop, pause, mins, mode, read_loot, show_loot):
+    """On the enemy base: read loot; good enough -> stop with 'Target found', else click Next.
+
+    read_loot() -> {"gold", "elixir", "dark"} (int or None); show_loot(values) draws the HUD.
+    Returns True when a target is found.
+    """
+    try:
+        point = points.for_snip(SEARCH_SNIP)
+        if not point:
+            log.log(f"No click point assigned to '{SEARCH_SNIP}' (Settings > Click Points)")
+            return False
+        last = None
+        bases = 0
+        while True:
+            log.log("Waiting for enemy base...")
+            found, score = wait_for(SEARCH_SNIP, stop, pause, timeout=SEARCH_TIMEOUT)
+            if not found:
+                log.log(f"Enemy base not detected ({score:.2f}) - stopped")
+                return False
+            sleep(0.5, stop, pause)           # let the loot numbers finish appearing
+            values = read_loot()
+            for _ in range(10):               # OCR miss, or still showing the previous base
+                if None not in values.values() and values != last:
+                    break
+                sleep(0.4, stop, pause)
+                values = read_loot()
+            bases += 1
+            show_loot(values)
+            log.log(f"Base {bases}: {fmt_loot(values)}")
+            if loot_ok(values, mins, mode):
+                log.log("Target found!")
+                return True
+            checkpoint(stop, pause)
+            found, _ = detect.find_snip(SEARCH_SNIP)   # check again right before clicking
+            if not found:
+                continue
+            log.log("Loot too low - clicking Next")
+            mouse.click_point(point)
+            last = values
+            sleep(1.0, stop, pause)
     except Stopped:
         log.log("Stopped")
         return False

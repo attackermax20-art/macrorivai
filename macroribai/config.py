@@ -16,6 +16,7 @@ DEFAULTS = {
     "min_gold": 1_000_000,
     "min_elixir": 1_000_000,
     "min_dark": 0,
+    "loot_mode": "any",  # "any" = one resource is enough, "all" = every set minimum must be met
     "wall_upgrade_enabled": False,
     "snips": {},  # name -> {"file", "rel": [rx, ry, rw, rh] of game area, "base": [w, h]}
     "points": {},  # name -> {"rel": [rx, ry] of game area, "file": thumbnail}
