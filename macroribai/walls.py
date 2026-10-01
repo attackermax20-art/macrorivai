@@ -241,7 +241,9 @@ def click_wall(wall):
 COUNT_POINT = "upgrade_wall_count"     # each press adds one more wall to the upgrade
 PRICE_SNIP = "wall_price"              # where the upgrade price shows after selecting
 GOLD_POINT = "upgrade_using_gold"
-KEEP_GOLD = 50_000                     # always leave this much gold so the next attack can still start
+ELIXIR_POINT = "upgrade_using_elixir"
+PAY_POINT = {"gold": GOLD_POINT, "elixir": ELIXIR_POINT}
+KEEP = {"gold": 50_000, "elixir": 0}   # gold left over so the next attack can still start
 OKAY_POINT = "okay_upgrade"
 
 
@@ -269,9 +271,9 @@ def _press(name, wait):
     time.sleep(wait)
 
 
-def upgrade_cheapest(gold, stop=None, show=None):
-    """Find walls, pick the cheapest, upgrade as many as `gold` pays for. Returns walls upgraded.
-    show(found, best) is called once the walls are read (e.g. to draw the green boxes)."""
+def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
+    """Find walls, pick the cheapest, upgrade as many as `amount` of `resource` ("gold"/"elixir")
+    pays for. Returns walls upgraded. show(found, best) is called once the walls are read."""
     found = find_walls(stop)
     best = cheapest(found)
     if show and found:
@@ -280,11 +282,12 @@ def upgrade_cheapest(gold, stop=None, show=None):
         log.log("No wall with a readable price - no upgrade")
         return 0
     price = best["price"]
-    spendable = max(0, gold - KEEP_GOLD)
-    n = min(best["count"] or 1, spendable // price)
-    log.log(f"Cheapest: {best['label']} at {price:,} · my gold {gold:,} (keeping {KEEP_GOLD:,}) -> upgrade {n}")
+    keep = KEEP[resource]
+    n = min(best["count"] or 1, max(0, amount - keep) // price)
+    log.log(f"Cheapest: {best['label']} at {price:,} · my {resource} {amount:,}"
+            + (f" (keeping {keep:,})" if keep else "") + f" -> upgrade {n}")
     if n < 1:
-        log.log("Not enough gold for one wall")
+        log.log(f"Not enough {resource} for one wall")
         return 0
     if not click_wall(best):
         return 0
@@ -308,8 +311,8 @@ def upgrade_cheapest(gold, stop=None, show=None):
     if total not in (price * n, price):    # the panel shows either the total or the per-wall price
         log.log(f"Total check failed: expected {price * n:,}, shows {total if total is None else f'{total:,}'}")
         return 0
-    log.log(f"Upgrading {n} wall(s) with gold ({price * n:,})")
-    _press(GOLD_POINT, 1.0)
+    log.log(f"Upgrading {n} wall(s) with {resource} ({price * n:,})")
+    _press(PAY_POINT[resource], 1.0)
     _press(OKAY_POINT, 1.0)
-    log.log(f"Upgraded {n} wall(s)")
+    log.log(f"Upgraded {n} wall(s) with {resource}")
     return n

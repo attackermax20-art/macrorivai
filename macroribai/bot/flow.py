@@ -74,7 +74,8 @@ def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_
     from_step lets the bot start mid-way (e.g. already on the Find a Match screen).
     read_home_loot() -> {"gold", "elixir", "dark"}: your own loot, read while zooming out.
     stop_at = ({"gold": n, ...}, "any"|"all"): stop instead of attacking once my loot reaches it.
-    wall_gold = n: when my gold is at least n, upgrade the cheapest walls first.
+    wall_gold = {"gold": n, "elixir": m}: when my gold / elixir reaches it, upgrade the cheapest walls
+    with that resource first (gold, then elixir).
     """
     try:
         for label, snip, click_msg in START_STEPS[from_step:]:
@@ -116,13 +117,19 @@ def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_
                             log.log(f"My loot reached {goal} - auto stop")
                             stop.set()
                             raise Stopped
-                        if wall_gold and (mine.get("gold") or 0) >= wall_gold:
-                            log.log(f"My gold {mine['gold']:,} >= {wall_gold:,} - upgrading walls")
-                            try:
-                                walls.upgrade_cheapest(mine["gold"], stop, show=show_walls)
-                            except walls.WallError as e:
-                                log.log(f"Wall upgrade: {e}")
-                            checkpoint(stop, pause)
+                        did_walls = False
+                        for res, target in (("gold", (wall_gold or {}).get("gold")),
+                                            ("elixir", (wall_gold or {}).get("elixir"))):
+                            if target and (mine.get(res) or 0) >= target:
+                                log.log(f"My {res} {mine[res]:,} >= {target:,} - upgrading walls with {res}")
+                                did_walls = True
+                                try:
+                                    walls.upgrade_cheapest(mine[res], stop, show=show_walls, resource=res)
+                                except walls.WallError as e:
+                                    log.log(f"Wall upgrade ({res}): {e}")
+                                checkpoint(stop, pause)
+                                sleep(1.0, stop, pause)
+                        if did_walls:
                             found, score = wait_for(HOME_SNIP, stop, pause)   # back on the plain home screen?
                             if not found:
                                 log.log(f"Home village not detected after walls ({score:.2f}) - stopped")

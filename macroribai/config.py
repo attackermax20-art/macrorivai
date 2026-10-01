@@ -26,7 +26,8 @@ DEFAULTS = {
     "auto_stop_dark": 0,
     "loot_mode": "any",  # "any" = one resource is enough, "all" = every set minimum must be met
     "wall_upgrade_enabled": False,
-    "wall_min_gold": 0,     # upgrade walls when my gold is at least this
+    "wall_min_gold": 0,     # upgrade walls with gold when my gold is at least this (0 = off)
+    "wall_min_elixir": 0,   # upgrade walls with elixir when my elixir is at least this (0 = off)
     "snips": {},  # name -> {"file", "rel": [rx, ry, rw, rh] of game area, "base": [w, h]}
     "points": {},  # name -> {"rel": [rx, ry] of game area, "file": thumbnail}
     "wall_grid": None,  # {"x", "y", "w", "h", "rows", "split_pct"} in emulator pixels

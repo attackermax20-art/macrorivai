@@ -375,6 +375,19 @@
             1772,
             997
           ]
+        },
+        {
+          "file": "wall_price_2.png",
+          "rel": [
+            0.50847,
+            0.7011,
+            0.09594,
+            0.0331
+          ],
+          "base": [
+            1772,
+            997
+          ]
         }
       ]
     }
@@ -462,6 +475,13 @@
         0.67402
       ],
       "file": "okay_upgrade.png"
+    },
+    "upgrade_using_elixir": {
+      "rel": [
+        0.66986,
+        0.83751
+      ],
+      "file": "upgrade_using_elixir.png"
     }
   },
   "wall_grid": null,

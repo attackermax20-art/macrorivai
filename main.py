@@ -106,7 +106,8 @@ if __name__ == "__main__":
         log.log(f"Looking for {flow.fmt_loot(mins)} ({mode}) · attack: {attack or 'none'}"
                 + (f" · end at {end_pct}%" if end_pct else "")
                 + (f" · stop at my {flow.fmt_loot(stop_at[0])} ({stop_at[1]})" if stop_at else "")
-                + (f" · walls at gold {wall_gold:,}" if wall_gold else ""))
+                + (" · walls at " + ", ".join(f"{k} {v:,}" for k, v in wall_gold.items() if v)
+                   if wall_gold else ""))
 
         def work():
             try:
@@ -248,15 +249,21 @@ if __name__ == "__main__":
         if not detect.find_snip(flow.HOME_SNIP)[0]:
             log.log("Debug: go to the home village first")
             return
-        gold = read_home_loot().get("gold")
+        mine = read_home_loot()
+        gold = mine.get("gold")
         if gold is None:
             log.log("Debug: could not read my gold")
             return
-        log.log(f"Debug · my gold: {gold:,}")
-        try:
-            walls.upgrade_cheapest(gold, bot_stop, show=show_walls)
-        except walls.WallError as e:
-            log.log(f"Wall upgrade: {e}")
+        log.log(f"Debug · my gold: {gold:,} · elixir: {mine.get('elixir') or 0:,}")
+        for res in ("gold", "elixir"):      # same order as the bot: gold first, then elixir
+            amount = mine.get(res)
+            if not amount:
+                continue
+            try:
+                walls.upgrade_cheapest(amount, bot_stop, show=show_walls, resource=res)
+            except walls.WallError as e:
+                log.log(f"Wall upgrade ({res}): {e}")
+            time.sleep(1.0)
 
     def scan_screen():
         """Which saved snips are visible right now -> which screen the game is on."""
