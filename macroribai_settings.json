@@ -14,49 +14,6 @@
   "min_dark": 0,
   "wall_upgrade_enabled": false,
   "snips": {
-    "Attack_Button": {
-      "images": [
-        {
-          "file": "Attack_Button.png",
-          "rel": [
-            0.01637,
-            0.79639,
-            0.09989,
-            0.17252
-          ],
-          "base": [
-            1772,
-            997
-          ]
-        },
-        {
-          "file": "Attack_Button_1.png",
-          "rel": [
-            0.01637,
-            0.79639,
-            0.09989,
-            0.17252
-          ],
-          "base": [
-            1772,
-            997
-          ]
-        },
-        {
-          "file": "Attack_Button_2.png",
-          "rel": [
-            0.01637,
-            0.79639,
-            0.09989,
-            0.17252
-          ],
-          "base": [
-            1772,
-            997
-          ]
-        }
-      ]
-    },
     "Attack_Loot": {
       "images": [
         {
@@ -214,6 +171,49 @@
           ]
         }
       ]
+    },
+    "Home_screen": {
+      "images": [
+        {
+          "file": "Home_screen_1.png",
+          "rel": [
+            0.01637,
+            0.79639,
+            0.09989,
+            0.17252
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        },
+        {
+          "file": "Home_screen_2.png",
+          "rel": [
+            0.01637,
+            0.79639,
+            0.09989,
+            0.17252
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        },
+        {
+          "file": "Home_screen_3.png",
+          "rel": [
+            0.01637,
+            0.79639,
+            0.09989,
+            0.17252
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        }
+      ]
     }
   },
   "points": {
@@ -222,21 +222,24 @@
         0.06264,
         0.88365
       ],
-      "file": "Attack.png"
+      "file": "Attack.png",
+      "snip": "Home_screen"
     },
     "Find_a_Match": {
       "rel": [
         0.16535,
         0.73922
       ],
-      "file": "Find_a_Match.png"
+      "file": "Find_a_Match.png",
+      "snip": "Find_a_Match"
     },
     "Attack_Confirm": {
       "rel": [
         0.88262,
         0.89168
       ],
-      "file": "Attack_Confirm.png"
+      "file": "Attack_Confirm.png",
+      "snip": "confirm_attack"
     }
   },
   "settings_pinned": true,

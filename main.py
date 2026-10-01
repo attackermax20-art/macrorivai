@@ -13,25 +13,24 @@ import numpy as np  # noqa: E402
 from PIL import ImageGrab  # noqa: E402
 
 from macroribai import config, detect, log, mouse, points, snips, vision  # noqa: E402
+from macroribai.bot import flow  # noqa: E402
 from macroribai.loot import read_loot  # noqa: E402
 from macroribai.ui.chathead import ChatHead  # noqa: E402
 from macroribai.ui.loot_hud import LootHud  # noqa: E402
 from macroribai.ui.settings import SettingsWindow  # noqa: E402
 
 LOOT_SNIP = "Attack_Loot"
-HOME_SNIP = "Attack_Button"   # visible only in the home village
+HOME_SNIP = "Home_screen"   # visible only in the home village
 ATTACK_POINT = "Attack"       # click point the user picked on the Attack button
 # what it means when a snip is visible (snips not listed here are just reported by name)
 SCREEN_OF_SNIP = {
-    "Attack_Button": "Home village",
+    "Home_screen": "Home village",
+    "Find_a_Match": "Find a Match",
+    "confirm_attack": "Confirm attack",
     "Attack_Loot": "Enemy base (searching)",
     "end_battle": "In battle",
     "return_home": "Battle ended",
 }
-
-
-def todo(name):
-    return lambda: log.log(f"{name}: wala pang laman")
 
 
 def already_running():
@@ -64,6 +63,8 @@ if __name__ == "__main__":
     loot_hud = None
     results = queue.Queue()     # worker threads -> UI thread
     scanning = threading.Event()
+    bot_running = threading.Event()   # only one bot run at a time
+    bot_stop = threading.Event()
 
     def open_settings():
         global settings_win
@@ -73,10 +74,26 @@ if __name__ == "__main__":
         settings_win = SettingsWindow(app)
 
     def start():
+        """Play: run the start sequence. Pressing Play again while it runs stops it."""
+        if bot_running.is_set():
+            bot_stop.set()
+            log.log("Stopping...")
+            return
         # Settings must not cover the game while the bot runs
         if settings_win is not None and settings_win.winfo_exists():
             settings_win.destroy()
-        todo("Start")()
+        bot_stop.clear()
+        bot_running.set()
+
+        def work():
+            try:
+                flow.run_start_sequence(bot_stop)
+            except Exception as e:  # show the problem instead of failing silently
+                log.log(f"Error: {e}")
+            finally:
+                bot_running.clear()
+
+        threading.Thread(target=work, daemon=True).start()
 
     def scan_loot():
         """Read enemy loot and show it beside the loot area (used later by the bot)."""

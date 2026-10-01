@@ -102,7 +102,7 @@ class SettingsWindow(ctk.CTkToplevel):
         self.geometry("760x480")
         self.minsize(700, 420)
         self.configure(fg_color=CONTENT_BG)
-        self.attributes("-alpha", 0.96)  # slightly see-through
+        self.attributes("-alpha", 0.92)  # slightly see-through
         self.attributes("-topmost", True)  # open in front; afterwards stay on top only if pinned
         self.after(200, lambda: self.attributes("-topmost", bool(config.get("settings_pinned"))))
         self._logo = None
