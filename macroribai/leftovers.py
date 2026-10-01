@@ -115,6 +115,30 @@ def _drag_path(pts, seconds, check):
         _u.mouse_event(0x0004, 0, 0, 0, 0)      # always let go
 
 
+def deploy_slots(slots, folder, check=None):
+    """Deploy the given troop-bar slots (e.g. new reward cards) at the recording's first deploy spot:
+    tap the card, hold on the spot, again until the card turns grey. Returns cards emptied."""
+    check = check or (lambda: None)
+    box = bar_box()
+    spot = deploy_spot(folder)
+    if not box or not spot:
+        log.log("Reward troops: need the 'troop_bar' snip and a recorded attack")
+        return 0
+    done = 0
+    for i in slots:
+        for _try in range(TRIES + 2):
+            check()
+            state = scan(box)[i]
+            if state[2] != "ready":                 # verify the card right before tapping it
+                break
+            mouse.click_xy(*state[1])
+            time.sleep(0.2)
+            _hold(*spot, HOLD, check)
+        if scan(box)[i][2] != "ready":
+            done += 1
+    return done
+
+
 def deploy(folder, check=None):
     """Deploy whatever is left in the troop bar. check() raises to stop / waits while paused.
     Returns the number of cards deployed."""

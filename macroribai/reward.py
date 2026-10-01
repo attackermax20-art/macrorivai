@@ -213,8 +213,9 @@ class EventHook:
     """Plugged into the attack replay and the battle loop only when the event is ON in Settings.
     visible() is the cheap check (~6 ms); handle() reads, picks and clicks."""
 
-    def __init__(self, stop=None, every=0.3):
+    def __init__(self, stop=None, every=0.3, attack=None):
         self.stop = stop
+        self.attack = attack            # recorded attack folder: its first deploy spot is used
         self.every = every
         self._next = 0.0
         self._boxes = card_boxes()
@@ -237,7 +238,22 @@ class EventHook:
             if k:
                 self.shift += k
                 log.log(f"Troop bar moved {k} slot(s) right - recording taps on the bar follow it")
+                self._deploy_new(k)
         return done
+
+    def _deploy_new(self, k):
+        """The k new cards sit at the front of the bar: deploy them now, then the recording goes on."""
+        from . import leftovers
+
+        def check():
+            if self.stop is not None and self.stop.is_set():
+                raise StopIteration
+        log.log(f"Deploying {k} new reward troop card(s)")
+        try:
+            n = leftovers.deploy_slots(range(k), self.attack, check)
+            log.log(f"Reward troops deployed ({n}/{k} card(s) emptied)")
+        except StopIteration:
+            pass
 
     def _bar(self):
         if not self._bar_rel:
@@ -256,11 +272,11 @@ class EventHook:
         return dict(ev, rx=ev["rx"] + self.shift * bw / SLOTS)
 
 
-def make_hook(stop=None):
+def make_hook(stop=None, attack=None):
     """EventHook when 'Pick a Reward' is enabled (Settings > Update) and the card snips exist, else None."""
     if not config.get("reward_enabled"):
         return None
     if not card_boxes():
         log.log("Reward event is ON but there is no Area Screen")
         return None
-    return EventHook(stop)
+    return EventHook(stop, attack=attack)
