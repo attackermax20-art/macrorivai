@@ -86,6 +86,14 @@ def trim_junk(mask):
         x, w, _ = gl[hi]
         out[:, x:x + w] = 0
         hi -= 1
+    # anywhere in the number: hair-thin slivers (e.g. where a loot bar's fill colour ends)
+    # or blobs that look like no digit at all ('1' is thin too, but matches its template well)
+    widths = sorted(w for _, w, _ in gl[lo:hi + 1])
+    typical = widths[len(widths) // 2] if widths else 0
+    for i in range(lo, hi + 1):
+        x, w, _ = gl[i]
+        if (typical and w < typical * 0.3) or scores[i] < 0.3:
+            out[:, x:x + w] = 0
     return out
 
 

@@ -26,6 +26,7 @@ from macroribai.ui.start_dialog import StartDialog  # noqa: E402
 
 LOOT_SNIP = "Attack_Loot"
 PERCENT_SNIP = "percent"
+MY_LOOT_MAX = {"gold": 40_000_000, "elixir": 40_000_000, "dark": 600_000}   # above any storage
 HOME_LOOT_SNIPS = {"gold": "home_gold", "elixir": "home_elixir", "dark": "home_dark_elixir"}
 # what it means when a snip is visible (snips not listed here are just reported by name)
 SCREEN_OF_SNIP = {
@@ -153,6 +154,10 @@ if __name__ == "__main__":
         unsure = [k for k, v in agreed.items() if v is None and reads[-1][k] is not None]
         if unsure:
             log.log("My loot not stable (" + ", ".join(unsure) + ") - not used this time")
+        for k, cap in MY_LOOT_MAX.items():       # storages can't hold more: a misread, don't use it
+            if agreed.get(k) is not None and agreed[k] > cap:
+                log.log(f"My {k} read as {agreed[k]:,} - impossible, not used this time")
+                agreed[k] = None
         return agreed
 
     def read_home_loot_once():
