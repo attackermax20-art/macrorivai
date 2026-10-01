@@ -25,7 +25,7 @@
   "reward_prefer": "loot",
   "reward_troops": "",
   "reward_fallback": "most",
-  "leftovers_enabled": true,
+  "leftovers_enabled": false,
   "leftovers_path": [
     [
       0.15237,

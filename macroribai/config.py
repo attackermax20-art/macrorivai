@@ -19,6 +19,9 @@ DEFAULTS = {
     "zoom_out_steps": 10,  # Ctrl+scroll notches on the home village before attacking
     "auto_end_enabled": True,  # surrender at auto_end_percent destruction, then Return Home
     "auto_end_percent": 50,
+    "no_end_gold": 0,        # don't auto end when the base has at least this much (0 = ignore)
+    "no_end_elixir": 0,
+    "no_end_dark": 0,
     "auto_stop_enabled": False,  # stop the bot when MY loot reaches these (0 = ignore)
     "auto_stop_mode": "any",
     "auto_stop_gold": 0,

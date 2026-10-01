@@ -158,6 +158,30 @@ class StartDialog(ctk.CTkToplevel):
                                     font=ctk.CTkFont("Segoe UI", 14, "bold"))
         self.end_pct.insert(0, str(config.get("auto_end_percent") or 50))
         self.end_pct.pack(side="right")
+        # ...but not when the base is worth more than this (let the battle run to the end)
+        ne_row = ctk.CTkFrame(card, fg_color="transparent")
+        ne_row.pack(fill="x", padx=14, pady=(4, 0))
+        self.ne_label = ctk.CTkLabel(ne_row, text="Don't auto end if base loot ≥", text_color=TEXT,
+                                     font=ctk.CTkFont("Segoe UI", 12))
+        self.ne_label.pack(anchor="w", padx=4)
+        ne_vals = ctk.CTkFrame(ne_row, fg_color="transparent")
+        ne_vals.pack(fill="x")
+        self.no_end_entries = {}
+        for i, (key, cfg) in enumerate((("gold", "no_end_gold"), ("elixir", "no_end_elixir"), ("dark", "no_end_dark"))):
+            cell = ctk.CTkFrame(ne_vals, fg_color="transparent")
+            cell.pack(side="left", expand=True, fill="x", padx=2)
+            if self._icons[i]:
+                ctk.CTkLabel(cell, image=self._icons[i], text="", width=22).pack(side="left")
+            col = ctk.CTkFrame(cell, fg_color="transparent")
+            col.pack(side="left", padx=(3, 0), fill="x", expand=True)
+            e = ctk.CTkEntry(col, height=28, justify="right", corner_radius=8, fg_color="white",
+                             border_width=1, border_color="#d6dbe1", text_color=TEXT,
+                             font=ctk.CTkFont("Segoe UI", 12, "bold"))
+            e.insert(0, f"{int(config.get(cfg) or 0):,}")
+            e.pack(fill="x")
+            e.bind("<FocusOut>", lambda ev, w=e: self._reformat(w))
+            self._add_hint(e, size=10, below=col)
+            self.no_end_entries[key] = (cfg, e)
         self._auto_end_changed()
 
         # auto stop: stop the bot once MY loot reaches these amounts (checked at home, before attacking)
@@ -302,8 +326,13 @@ class StartDialog(ctk.CTkToplevel):
         self.hint.configure(text=MODE_HINT[self.mode.get()])
 
     def _auto_end_changed(self):
-        self.end_pct.configure(state="normal" if self.auto_end.get() else "disabled",
-                               text_color=TEXT if self.auto_end.get() else MUTED)
+        on = bool(self.auto_end.get())
+        self.end_pct.configure(state="normal" if on else "disabled", text_color=TEXT if on else MUTED)
+        if hasattr(self, "no_end_entries"):
+            self.ne_label.configure(text_color=TEXT if on else MUTED)
+            for _, e in self.no_end_entries.values():
+                e.configure(state="normal" if on else "disabled", text_color=TEXT if on else MUTED)
+                e._hint_update()
 
     def _wall_mode_changed(self, label):
         self.wall_mode = next(k for k, v in MODES.items() if v == label)
@@ -335,6 +364,8 @@ class StartDialog(ctk.CTkToplevel):
         enabled = bool(self.auto_end.get())
         stop_vals = {key: _parse(e.get()) for key, (cfg, e) in self.stop_entries.items()}
         stop_on = bool(self.auto_stop.get()) and any(stop_vals.values())
+        no_end = {k: _parse(e.get()) for k, (cfg, e) in self.no_end_entries.items()}
+        config.update(**{cfg: no_end[k] for k, (cfg, e) in self.no_end_entries.items()})
         wall_vals = {res: _parse(e.get()) for res, (cfg, e) in self.wall_entries.items()}
         wall_on = bool(self.wall_on.get()) and any(wall_vals.values())
         config.update(wall_upgrade_enabled=bool(self.wall_on.get()), wall_min_gold=wall_vals["gold"],
@@ -345,4 +376,5 @@ class StartDialog(ctk.CTkToplevel):
         self.destroy()
         self.on_start({"gold": mins["min_gold"], "elixir": mins["min_elixir"], "dark": mins["min_dark"]},
                       mode, attack, pct if enabled else None, (stop_vals, self.stop_mode) if stop_on else None,
-                      dict(wall_vals, mode=self.wall_mode) if wall_on else None)
+                      dict(wall_vals, mode=self.wall_mode) if wall_on else None,
+                      no_end if enabled and any(no_end.values()) else None)

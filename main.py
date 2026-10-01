@@ -98,7 +98,7 @@ if __name__ == "__main__":
             settings_win.destroy()
         start_dialog = StartDialog(app, run_bot)
 
-    def run_bot(mins, mode, attack, end_pct, stop_at, wall_gold):
+    def run_bot(mins, mode, attack, end_pct, stop_at, wall_gold, no_end=None):
         if bot_running.is_set():
             return
         bot_stop.clear()
@@ -117,7 +117,8 @@ if __name__ == "__main__":
                               read_battle_percent, on_target=lambda: winsound.MessageBeep(winsound.MB_ICONASTERISK),
                               read_home_loot=read_home_loot, show_home_loot=show_home_loot, stop_at=stop_at,
                               wall_gold=wall_gold, show_walls=show_walls,
-                              event=reward.make_hook(bot_stop))   # None when the event is OFF
+                              event=reward.make_hook(bot_stop),   # None when the event is OFF
+                              no_end=no_end)
             except Exception as e:  # show the problem instead of failing silently
                 log.log(f"Error: {e}")
             finally:

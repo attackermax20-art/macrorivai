@@ -203,7 +203,7 @@ def run_search(stop, pause, mins, mode, read_loot, show_loot):
             log.log(f"Base {bases}: {fmt_loot(values)}")
             if loot_ok(values, mins, mode):
                 log.log("Target found!")
-                return True
+                return values or True        # the base's loot (used by "don't auto end if ...")
             checkpoint(stop, pause)
             found, _ = detect.find_snip(SEARCH_SNIP)   # check again right before clicking
             if not found:
@@ -378,8 +378,10 @@ def detect_stage(stop, pause=None, timeout=DETECT_TIMEOUT, event=None):
 
 def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, read_percent, on_target=None,
              read_home_loot=None, show_home_loot=None, stop_at=None, wall_gold=None, show_walls=None,
-             event=None):
-    """Keep attacking until Stop. Returns when stopped or when a screen can't be recognised."""
+             event=None, no_end=None):
+    """Keep attacking until Stop. Returns when stopped or when a screen can't be recognised.
+
+    no_end = {"gold": n, ...}: when the base found has at least this much of any one, don't auto end."""
     rounds = 0
     while not stop.is_set():
         try:
@@ -431,13 +433,19 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
                                           show_home_loot=show_home_loot, stop_at=stop_at,
                                           wall_gold=wall_gold, show_walls=show_walls):
                     return
-            if not run_search(stop, pause, mins, mode, read_loot, show_loot):
+            found = run_search(stop, pause, mins, mode, read_loot, show_loot)
+            if not found:
                 return
             if on_target:
                 on_target()
+            pct = end_pct
+            big = [k for k, v in (no_end or {}).items() if v and isinstance(found, dict) and (found.get(k) or 0) >= v]
+            if pct and big:
+                log.log(f"Big loot ({', '.join(f'{NAMES[k]} {found[k]:,}' for k in big)}) - no auto end this battle")
+                pct = None
             if not run_attack(stop, pause, attack, event):
                 return
-            ok = run_battle(stop, pause, end_pct, read_percent, event)
+            ok = run_battle(stop, pause, pct, read_percent, event)
             if ok:
                 rounds += 1
                 log.log(f"Attack #{rounds} done")
