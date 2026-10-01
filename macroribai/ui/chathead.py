@@ -74,6 +74,13 @@ def _draw_icon(c, icon, x, y, bg, color="white"):
     elif icon == "⏸":   # pause
         c.create_rectangle(x - 6, y - 7, x - 2, y + 7, fill=color, outline=color)
         c.create_rectangle(x + 2, y - 7, x + 6, y + 7, fill=color, outline=color)
+    elif icon == "🐞":   # bug: body, head, legs
+        c.create_oval(x - 5, y - 4, x + 5, y + 8, fill=color, outline=color)
+        c.create_oval(x - 3, y - 8, x + 3, y - 3, fill=color, outline=color)
+        c.create_line(x, y - 3, x, y + 8, fill=bg, width=1)
+        for dy in (-1, 3, 7):
+            c.create_line(x - 5, y + dy - 1, x - 9, y + dy - 3, fill=color, width=2)
+            c.create_line(x + 5, y + dy - 1, x + 9, y + dy - 3, fill=color, width=2)
     elif icon == "⏻":
         c.create_arc(x - 8, y - 8, x + 8, y + 8, start=120, extent=300, style="arc", outline=color, width=2)
         c.create_line(x, y - 9, x, y - 1, fill=color, width=2, capstyle="round")

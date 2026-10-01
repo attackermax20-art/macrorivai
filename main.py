@@ -188,17 +188,20 @@ if __name__ == "__main__":
         else:
             bot_pause.set()
 
-    def scan_loot():
-        """Read enemy loot and show it beside the loot area (used later by the bot)."""
-        area = loot_area()
-        if not area:
+    def debug_check_loot():
+        """Debug: read the loot that is on screen now (my loot at home, enemy loot while searching)."""
+        log.log("Debug: checking loot...")
+        if detect.find_snip(flow.HOME_SNIP)[0]:
+            mine = read_home_loot()
+            log.log(f"Debug · my loot: {flow.fmt_loot(mine)}")
+            show_home_loot(mine)
             return
-        log.log("Scanning loot...")
-        x, y, w, h = area
-        shot = ImageGrab.grab((x, y, x + w, y + h))
-        bgr = cv2.cvtColor(np.array(shot), cv2.COLOR_RGB2BGR)
-        layout = {}
-        results.put(("loot", area, (read_loot(bgr, layout), layout)))
+        if detect.find_snip(flow.SEARCH_SNIP)[0] or detect.find_snip(LOOT_SNIP)[0]:
+            enemy = read_enemy_loot()
+            log.log(f"Debug · enemy loot: {flow.fmt_loot(enemy)}")
+            show_loot(enemy)
+            return
+        log.log("Debug: no loot on screen (not home, not searching)")
 
     def scan_screen():
         """Which saved snips are visible right now -> which screen the game is on."""
@@ -235,11 +238,6 @@ if __name__ == "__main__":
                     home_hud.show(*data)
                 elif kind == "hud":
                     loot_hud.show(area, *data)
-                elif kind == "loot":
-                    loot_hud.show(area, *data)
-                    data = data[0]
-                    fmt = lambda v: f"{v:,}" if v is not None else "?"  # noqa: E731
-                    log.log(f"Loot: G {fmt(data['gold'])} · E {fmt(data['elixir'])} · D {fmt(data['dark'])}")
                 else:
                     log.log(f"Scan error: {data}")
         except queue.Empty:
@@ -253,6 +251,7 @@ if __name__ == "__main__":
         ("▶", "Start / Stop", start),
         ("⏸", "Pause / Resume", toggle_pause),
         ("🔍", "Scan screen", lambda: run_in_background(scan_screen)),
+        ("🐞", "Debug: check loot", lambda: run_in_background(debug_check_loot)),
         ("⚙", "Settings", open_settings),
         ("⏻", "Exit", lambda: app.destroy()),
     ])

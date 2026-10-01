@@ -30,7 +30,9 @@ class Stopped(Exception):
 
 
 def checkpoint(stop, pause):
-    """Raise Stopped if Stop was pressed; while paused, wait here (timeouts don't run)."""
+    """Raise Stopped if Stop / Shift+Esc was pressed; while paused, wait here (timeouts don't run)."""
+    if replay.emergency_pressed():
+        stop.set()
     if stop.is_set():
         raise Stopped
     if pause is not None and pause.is_set():

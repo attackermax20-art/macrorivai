@@ -21,6 +21,11 @@ class Stopped(Exception):
     pass
 
 
+def emergency_pressed():
+    """Shift+Esc held right now (checked directly, so it works even mid-attack)."""
+    return bool(_u.GetAsyncKeyState(0x10) & 0x8000) and bool(_u.GetAsyncKeyState(0x1B) & 0x8000)
+
+
 def _to_screen(ev, region):
     gx, gy, gw, gh = region
     rx = min(1.0, max(0.0, float(ev.get("rx", 0))))
@@ -45,6 +50,8 @@ def play(events, stop, pause=None):
         for ev in events:
             target = start + max(0.0, ev["time"] - t0)
             while True:
+                if emergency_pressed():
+                    stop.set()
                 if stop.is_set():
                     raise Stopped
                 if pause is not None and pause.is_set():
@@ -53,6 +60,8 @@ def play(events, stop, pause=None):
                         _u.mouse_event(_UP[b], 0, 0, 0, 0)
                     log.log("Paused")
                     while pause.is_set():
+                        if emergency_pressed():
+                            stop.set()
                         if stop.is_set():
                             raise Stopped
                         time.sleep(0.05)
