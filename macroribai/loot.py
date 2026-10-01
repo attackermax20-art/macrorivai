@@ -31,7 +31,8 @@ def _digit_mask(crop, red=False):
     hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
     m = cv2.inRange(hsv, (0, 0, V_MIN), (180, S_MAX, 255))
     if red:
-        m |= cv2.inRange(hsv, (0, 130, 170), (8, 255, 255)) | cv2.inRange(hsv, (172, 130, 170), (180, 255, 255))
+        # red or salmon digits (can't afford): any reddish hue that is bright enough
+        m |= cv2.inRange(hsv, (0, 60, 150), (12, 255, 255)) | cv2.inRange(hsv, (165, 60, 150), (180, 255, 255))
     H = crop.shape[0]
     n, lab, st, _ = cv2.connectedComponentsWithStats(m)
     cand = []

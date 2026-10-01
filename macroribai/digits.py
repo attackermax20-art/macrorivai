@@ -89,7 +89,7 @@ def trim_junk(mask):
     return out
 
 
-def read(mask):
+def read(mask, min_score=MIN_SCORE):
     """Number in a digit mask -> (value or None, confident: bool)."""
     if not templates():
         return None, False
@@ -99,5 +99,5 @@ def read(mask):
     found = [classify(c) for _, _, c in gl]
     digits = "".join(d for d, _ in found)
     worst = min(s for _, s in found)
-    confident = worst >= MIN_SCORE and groups_ok(gl, len(gl))
+    confident = worst >= min_score and groups_ok(gl, len(gl))
     return int(digits), confident

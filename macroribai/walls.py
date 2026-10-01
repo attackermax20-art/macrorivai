@@ -133,7 +133,7 @@ def read_price(img, name_box, with_box=False):
     mask, pos = loot._digit_mask(band, red=True)
     price = pbox = None
     if pos:
-        value, confident = digits.read(mask)
+        value, confident = digits.read(mask, min_score=PRICE_MIN_SCORE)
         if confident and value >= 1000:      # list prices are never below 1 000
             price = value
             ys, xs = np.where(mask > 0)
@@ -287,6 +287,8 @@ def click_wall(wall):
 
 COUNT_POINT = "upgrade_wall_count"     # each press adds one more wall to the upgrade
 PRICE_SNIP = "wall_price"              # where the upgrade price shows after selecting
+PRICE_MIN_SCORE = 0.70                 # prices: trust the digit templates a bit sooner (group check still applies)
+PAY_SNIP = {"gold": "upgrade_using_gold", "elixir": "upgrade_using_elixir"}
 GOLD_POINT = "upgrade_using_gold"
 ELIXIR_POINT = "upgrade_using_elixir"
 PAY_POINT = {"gold": GOLD_POINT, "elixir": ELIXIR_POINT}
@@ -295,34 +297,42 @@ OKAY_POINT = "okay_upgrade"
 
 
 def price_is_red(img):
-    """True when the price digits are red (the game's way of saying: not enough resources)."""
+    """True when the price digits are red/salmon (the game's way of saying: not enough resources)."""
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
-    red = cv2.inRange(hsv, (0, 130, 170), (8, 255, 255)) | cv2.inRange(hsv, (172, 130, 170), (180, 255, 255))
-    white = cv2.inRange(hsv, (0, 0, loot.V_MIN), (180, loot.S_MAX, 255))
-    return int(red.sum()) > int(white.sum())
+    red = cv2.inRange(hsv, (0, 60, 150), (12, 255, 255)) | cv2.inRange(hsv, (165, 60, 150), (180, 255, 255))
+    return float(red.mean()) / 255 > 0.08      # the box background is white, so judge by share of red
 
 
-def read_upgrade_price(with_red=False):
-    """Price shown in the 'wall_price' snip area (digits reader first, OCR fallback).
-    with_red=True returns (price, is_red)."""
+def price_box(resource="gold"):
+    """Screen box of the upgrade price for `resource`. The 'wall_price' snip sits on the gold
+    button's price; for elixir the same box is moved over to the elixir button."""
     region = config.get("game_region")
-    info = snips.load_all().get(PRICE_SNIP)
+    all_s = snips.load_all()
+    info = all_s.get(PRICE_SNIP)
     if not region or not info:
         raise WallError(f"missing: snip '{PRICE_SNIP}'")
     x, y, w, h = snips.to_screen(info["images"][0]["rel"], region)
+    if resource != "gold" and all(n in all_s for n in PAY_SNIP.values()):
+        gold_x = snips.to_screen(all_s[PAY_SNIP["gold"]]["images"][0]["rel"], region)[0]
+        other_x = snips.to_screen(all_s[PAY_SNIP[resource]]["images"][0]["rel"], region)[0]
+        x += other_x - gold_x
+    return x, y, w, h
+
+
+def read_upgrade_price(with_red=False, resource="gold"):
+    """Price shown above the `resource` upgrade button (digits reader first, OCR fallback).
+    with_red=True returns (price, is_red)."""
+    x, y, w, h = price_box(resource)
     img = cv2.cvtColor(np.array(ImageGrab.grab((x, y, x + w, y + h))), cv2.COLOR_RGB2BGR)
     mask, pos = loot._digit_mask(img, red=True)
     value = None
     if pos:
-        v, confident = digits.read(digits.trim_junk(mask))
+        v, confident = digits.read(digits.trim_junk(mask), min_score=PRICE_MIN_SCORE)
         if confident and v >= 1000:
             value = v
     if value is None:
         value = _ocr_price(img)[0]
     return (value, price_is_red(img)) if with_red else value
-
-
-PAY_SNIP = {"gold": "upgrade_using_gold", "elixir": "upgrade_using_elixir"}
 
 
 def currency_ok(resource):
@@ -386,7 +396,7 @@ def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
     # verify: one press must show the same price as the list
     _check(stop)
     _press(COUNT_POINT, 0.7, stop)
-    shown = read_upgrade_price()
+    shown = read_upgrade_price(resource=resource)
     if shown != price:
         log.log(f"Price check failed: list {price:,} vs upgrade {shown:,}" if shown else
                 "Price check failed: upgrade price not readable")
@@ -395,7 +405,7 @@ def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
     for _ in range(n - 1):
         _check(stop)
         _press(COUNT_POINT, 0.3, stop)
-    total, red = read_upgrade_price(with_red=True)
+    total, red = read_upgrade_price(with_red=True, resource=resource)
     if total not in (price * n, price):    # the panel shows either the total or the per-wall price
         log.log(f"Total check failed: expected {price * n:,}, shows {total if total is None else f'{total:,}'}")
         return 0
