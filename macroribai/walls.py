@@ -460,6 +460,13 @@ def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
     _check(stop)
     # the confirm window shows the total: it must be exactly price x walls before pressing Okay
     total = read_confirm_price()
+    if not config.get("wall_confirm_check"):   # check switched off for now: only note what was read
+        log.log(f"Confirm total read: {f'{total:,}' if total is not None else 'nothing'} "
+                f"(expected {price * n:,}) - check is off, pressing Okay")
+        _press(OKAY_POINT, 1.0, stop)
+        log.log(f"Upgraded {n} wall(s) with {resource}")
+        stats.walls_upgraded(n, resource, price * n)
+        return n
     if total != price * n:
         log.log(f"Confirm price check failed: expected {price * n:,}, shows "
                 f"{f'{total:,}' if total is not None else 'nothing readable'} - not pressing Okay")

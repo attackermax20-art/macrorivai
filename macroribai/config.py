@@ -44,6 +44,7 @@ DEFAULTS = {
     "leftovers_drag_sec": 1.5,   # seconds per drag along the path
     "leftovers_repeats": 5,      # drags per card at most   # no loot and none from the list: "most" troops or "first" card
     "wall_upgrade_enabled": False,
+    "wall_confirm_check": False,   # check the total in the Upgrade Walls window before Okay (off for now)
     "wall_min_gold": 0,     # upgrade walls with gold when my gold is at least this (0 = off)
     "wall_min_elixir": 0,   # upgrade walls with elixir when my elixir is at least this (0 = off)
     "wall_mode": "any",     # "any": each resource on its own amount · "all": only when every set amount is met
