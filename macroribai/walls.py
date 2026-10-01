@@ -236,10 +236,13 @@ def find_walls(stop=None):
     if not point:
         raise WallError(f"missing: click point '{OPEN_POINT}' (the builder icon)")
     box = list_box()
-    log.log("Opening Recommended Upgrades")
-    # the list snip only appears after this click; reading the list below is the check
-    verify.click(point, lambda: _check(stop), snip=False)
-    time.sleep(1.2)
+    if list_open(read_rows(grab_list(box)), box[2]):
+        log.log("Recommended Upgrades already open")   # clicking the icon again would close it
+    else:
+        log.log("Opening Recommended Upgrades")
+        # the list snip only appears after this click; reading the list below is the check
+        verify.click(point, lambda: _check(stop), snip=False)
+        time.sleep(1.2)
     last = None
     for n in range(MAX_SCROLLS + 1):
         _check(stop)
