@@ -1,5 +1,5 @@
 """Emergency recorder: keeps the last minute of the screen in memory (1080p, JPEG frames)
-and writes it to an .mp4 when asked (Ctrl+Shift+R). Each frame also shows the time,
+and writes it to a sharp MJPG .avi when asked (Ctrl+Shift+R). Each frame also shows the time,
 the mouse cursor and the bot's current status, so mistakes are easy to follow.
 """
 import collections
@@ -18,7 +18,8 @@ from . import config
 FPS = 10
 SECONDS = 60
 SIZE = (1920, 1080)
-JPEG_QUALITY = 70
+JPEG_QUALITY = 90       # frames kept in memory
+VIDEO_QUALITY = 95      # MJPG quality in the saved file (no blurry video codec)
 OUT_DIR = os.path.join(config.ROOT, "recordings")
 
 
@@ -92,16 +93,17 @@ class Recorder:
                     next_t = time.time()  # running behind: don't try to catch up
 
     def save(self):
-        """Write the buffered minute to recordings/macroribai_YYYYmmdd_HHMMSS.mp4. Returns path or None."""
+        """Write the buffered minute to recordings/macroribai_YYYYmmdd_HHMMSS.avi (sharp MJPG). Returns path or None."""
         with self._lock:
             frames = list(self.frames)
         if not frames:
             return None
         os.makedirs(OUT_DIR, exist_ok=True)
-        path = os.path.join(OUT_DIR, time.strftime("macroribai_%Y%m%d_%H%M%S.mp4"))
+        path = os.path.join(OUT_DIR, time.strftime("macroribai_%Y%m%d_%H%M%S.avi"))
         span = frames[-1][0] - frames[0][0]
         fps = max(1.0, (len(frames) - 1) / span) if span > 0 else FPS   # real capture rate -> real-time video
-        out = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"mp4v"), fps, SIZE)
+        out = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"MJPG"), fps, SIZE)
+        out.set(cv2.VIDEOWRITER_PROP_QUALITY, VIDEO_QUALITY)
         try:
             for _, jpg in frames:
                 out.write(cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR))
