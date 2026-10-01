@@ -68,15 +68,15 @@ def wait_for(snip, stop, pause=None, timeout=STEP_TIMEOUT):
 
 
 def walls_to_upgrade(mine, wall):
-    """[(resource, target)] to upgrade now. 'any': each resource whose own target is met;
-    'all': every set target, but only when all of them are met."""
+    """[(resource, target)] to upgrade now. The upgrade is triggered when any ('any') or every ('all')
+    set target is met; once triggered, every resource with a target is spent (gold first, then elixir),
+    even one that is still below its own target."""
     if not wall:
         return []
     targets = [(res, wall.get(res)) for res in ("gold", "elixir") if wall.get(res)]
     met = [(res, t) for res, t in targets if (mine.get(res) or 0) >= t]
-    if wall.get("mode") == "all":
-        return targets if targets and len(met) == len(targets) else []
-    return met
+    trigger = len(met) == len(targets) if wall.get("mode") == "all" else bool(met)
+    return targets if targets and trigger else []
 
 
 def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_home_loot=None, stop_at=None,
@@ -131,7 +131,7 @@ def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_
                             raise Stopped
                         did_walls = False
                         for res, target in walls_to_upgrade(mine, wall_gold):
-                            log.log(f"My {res} {mine[res]:,} >= {target:,} - upgrading walls with {res}")
+                            log.log(f"Upgrading walls with {res} (my {res} {mine[res]:,})")
                             did_walls = True
                             try:
                                 walls.upgrade_cheapest(mine[res], stop, show=show_walls, resource=res)

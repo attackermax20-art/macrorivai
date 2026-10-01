@@ -14,8 +14,8 @@ from .settings import ACCENT, ACCENT_HOVER, BORDER, LOGO, MUTED, TEXT
 KEY = "#010203"   # see-through colour around the rounded card
 ROWS = (("min_gold", "Gold", "#c99a00"), ("min_elixir", "Elixir", "#c23bb5"), ("min_dark", "Dark Elixir", "#5b3f8c"))
 MODES = {"any": "Any", "all": "All"}
-WALL_HINT = {"any": "Each one upgrades when its own amount is reached · 0 = off",
-             "all": "Upgrades only when ALL set amounts are reached · 0 = off"}
+WALL_HINT = {"any": "Starts when ANY amount is reached, then uses both · 0 = off",
+             "all": "Starts when ALL amounts are reached, then uses both · 0 = off"}
 MODE_HINT = {"any": "Attack if ANY one minimum is met", "all": "Attack only if ALL minimums are met"}
 
 
