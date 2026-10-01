@@ -56,3 +56,52 @@ class LootHud(tk.Toplevel):
         if self._hide_job:
             self.after_cancel(self._hide_job)
         self._hide_job = self.after(int(seconds * 1000), self.withdraw) if seconds else None
+
+
+class HomeLootHud(tk.Toplevel):
+    """Your own loot: each number drawn just BELOW its home_* snip box (right-aligned to it)."""
+
+    def __init__(self, master):
+        super().__init__(master)
+        self.overrideredirect(True)
+        self.attributes("-topmost", True)
+        self.config(bg=KEY)
+        self.attributes("-transparentcolor", KEY)
+        self.c = tk.Canvas(self, bg=KEY, highlightthickness=0, width=10, height=10)
+        self.c.pack()
+        self._hide_job = None
+        self.withdraw()
+        self.update_idletasks()
+        _click_through(self)
+
+    def show(self, boxes, values, seconds=15):
+        """boxes: {"gold": (x, y, w, h) screen box of that snip, ...}. values: {"gold": int|None, ...}."""
+        items = []
+        for key, (x, y, w, h) in boxes.items():
+            v = values.get(key)
+            px = max(11, round(h * 0.55))      # a bit smaller than the game's own number
+            items.append((x + w, y + h + 2, f"{v:,}" if v is not None else "?", COLORS[key], px))
+        if not items:
+            return
+        pad = 4
+        left = min(x for x, *_ in items) - 400   # room for right-aligned text
+        top = min(y for _, y, *_ in items)
+        right = max(x for x, *_ in items) + pad
+        bottom = max(y + px * 1.6 for _, y, _, _, px in items)
+        left = max(0, left)
+        c = self.c
+        c.delete("all")
+        for x, y, txt, color, px in items:
+            font = ("Segoe UI", -px, "bold")
+            cx, cy = x - left, y - top
+            for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1), (1, 1)):   # dark outline, readable anywhere
+                c.create_text(cx + dx, cy + dy, text=txt, anchor="ne", font=font, fill="#111111")
+            c.create_text(cx, cy, text=txt, anchor="ne", font=font, fill=color)
+        w, h = int(right - left), int(bottom - top)
+        c.config(width=w, height=h)
+        self.geometry(f"{w}x{h}+{int(left)}+{int(top)}")
+        self.deiconify()
+        self.lift()
+        if self._hide_job:
+            self.after_cancel(self._hide_job)
+        self._hide_job = self.after(int(seconds * 1000), self.withdraw) if seconds else None

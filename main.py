@@ -17,7 +17,7 @@ from macroribai import config, detect, log, snips, vision  # noqa: E402
 from macroribai.bot import flow  # noqa: E402
 from macroribai.loot import read_loot, read_number_area, read_percent  # noqa: E402
 from macroribai.ui.chathead import ChatHead  # noqa: E402
-from macroribai.ui.loot_hud import LootHud  # noqa: E402
+from macroribai.ui.loot_hud import HomeLootHud, LootHud  # noqa: E402
 from macroribai.ui.settings import SettingsWindow  # noqa: E402
 from macroribai.ui.start_dialog import StartDialog  # noqa: E402
 
@@ -107,7 +107,7 @@ if __name__ == "__main__":
             try:
                 flow.run_loop(bot_stop, bot_pause, mins, mode, attack, end_pct, read_enemy_loot, show_loot,
                               read_battle_percent, on_target=lambda: winsound.MessageBeep(winsound.MB_ICONASTERISK),
-                              read_home_loot=read_home_loot)
+                              read_home_loot=read_home_loot, show_home_loot=show_home_loot)
             except Exception as e:  # show the problem instead of failing silently
                 log.log(f"Error: {e}")
             finally:
@@ -139,6 +139,15 @@ if __name__ == "__main__":
                 x, y, w, h = snips.to_screen(info["images"][0]["rel"], region)
                 shots[key] = cv2.cvtColor(np.array(ImageGrab.grab((x, y, x + w, y + h))), cv2.COLOR_RGB2BGR)
         return {key: read_number_area(shots[key]) if key in shots else None for key in HOME_LOOT_SNIPS}
+
+    def home_loot_boxes():
+        region = config.get("game_region")
+        all_snips = snips.load_all()
+        return {key: snips.to_screen(all_snips[name]["images"][0]["rel"], region)
+                for key, name in HOME_LOOT_SNIPS.items() if region and name in all_snips}
+
+    def show_home_loot(values):
+        results.put(("homehud", None, (home_loot_boxes(), values)))   # drawn on the UI thread
 
     def read_battle_percent():
         """Worker thread: OCR the destruction % from the 'percent' snip area."""
@@ -207,7 +216,9 @@ if __name__ == "__main__":
         try:
             while True:
                 kind, area, data = results.get_nowait()
-                if kind == "hud":
+                if kind == "homehud":
+                    home_hud.show(*data)
+                elif kind == "hud":
                     loot_hud.show(area, *data)
                 elif kind == "loot":
                     loot_hud.show(area, *data)
@@ -231,6 +242,7 @@ if __name__ == "__main__":
         ("⏻", "Exit", lambda: app.destroy()),
     ])
     loot_hud = LootHud(app)
+    home_hud = HomeLootHud(app)
     app.after(100, poll_results)
     # load the OCR model in the background so the first scan is not slow
     threading.Thread(target=vision.reader, daemon=True).start()

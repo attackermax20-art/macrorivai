@@ -65,7 +65,7 @@ def wait_for(snip, stop, pause=None, timeout=STEP_TIMEOUT):
     return False, best
 
 
-def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None):
+def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_home_loot=None):
     """Returns True when all steps were done, False if a screen never showed up.
 
     from_step lets the bot start mid-way (e.g. already on the Find a Match screen).
@@ -104,6 +104,8 @@ def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None):
                         log.log(f"My loot: could not read ({mine.get('error', 'timeout')})")
                     else:
                         log.log(f"My loot: {fmt_loot(mine)}")
+                        if show_home_loot:
+                            show_home_loot(mine)
             log.log(click_msg)
             mouse.click_point(point)
             sleep(AFTER_CLICK, stop, pause)
@@ -313,7 +315,7 @@ def detect_stage(stop, pause=None, timeout=DETECT_TIMEOUT):
 
 
 def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, read_percent, on_target=None,
-             read_home_loot=None):
+             read_home_loot=None, show_home_loot=None):
     """Keep attacking until Stop. Returns when stopped or when a screen can't be recognised."""
     rounds = 0
     while not stop.is_set():
@@ -337,7 +339,8 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
         else:
             if stage != "search":
                 step = {"home": 0, "find_match": 1, "confirm": 2}[stage]
-                if not run_start_sequence(stop, pause, from_step=step, read_home_loot=read_home_loot):
+                if not run_start_sequence(stop, pause, from_step=step, read_home_loot=read_home_loot,
+                                          show_home_loot=show_home_loot):
                     return
             if not run_search(stop, pause, mins, mode, read_loot, show_loot):
                 return
