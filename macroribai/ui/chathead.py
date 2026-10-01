@@ -1,9 +1,14 @@
 """Floating chat-head: a round bubble that stays on top. Click = expand round buttons toward the
 screen center (left when the bubble is on the right half, right when on the left half).
 Drag the bubble to move it. While expanded, an activity log panel shows under (or above) it."""
+import os
 import tkinter as tk
 
+from PIL import Image, ImageDraw, ImageTk
+
 from .. import log
+
+LOGO = os.path.join(os.path.dirname(os.path.dirname(__file__)), "assets", "logo_round.png")
 
 KEY = "#010203"          # transparent color (window background that becomes see-through)
 BUBBLE = 44              # main bubble diameter
@@ -40,9 +45,22 @@ class ChatHead(tk.Tk):
         self._open_left = True
         self._top = int(self.winfo_screenheight() * 0.4)
         self._hovered = None
+        self._logo = self._load_logo()
         self._build_log_panel()
         self._render()
         self.after(100, self._poll_log)
+
+    def _load_logo(self):
+        """Logo as a hard-edged circle; outside pixels = KEY so they become see-through."""
+        try:
+            img = Image.open(LOGO).convert("RGBA").resize((BUBBLE, BUBBLE), Image.LANCZOS)
+        except OSError:
+            return None
+        bg = Image.new("RGBA", img.size, (1, 2, 3, 255))
+        mask = Image.new("L", img.size, 0)
+        ImageDraw.Draw(mask).ellipse((0, 0, BUBBLE - 1, BUBBLE - 1), fill=255)
+        bg.paste(Image.alpha_composite(Image.new("RGBA", img.size, (18, 184, 184, 255)), img), (0, 0), mask)
+        return ImageTk.PhotoImage(bg.convert("RGB"))
 
     # ---------- activity log ----------
     def _build_log_panel(self):
@@ -120,9 +138,12 @@ class ChatHead(tk.Tk):
                 c.create_text(x, y, text=icon, fill="white", font=("Segoe UI Emoji", 12))
         x, y = self._bubble_center()
         r = BUBBLE / 2
-        c.create_oval(x - r, y - r, x + r, y + r, fill="#e8a317", outline="#fff3c4", width=2)
-        c.create_text(x, y, text="✕" if self.expanded else "M", fill="#2b1a00",
-                      font=("Segoe UI", 15, "bold"))
+        if self._logo:
+            c.create_image(x, y, image=self._logo)
+            c.create_oval(x - r, y - r, x + r, y + r, outline="white", width=2)
+        else:
+            c.create_oval(x - r, y - r, x + r, y + r, fill="#12b8b8", outline="white", width=2)
+            c.create_text(x, y, text="M", fill="white", font=("Segoe UI", 15, "bold"))
 
     # ---------- hit testing ----------
     def _hit(self, ex, ey):
