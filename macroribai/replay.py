@@ -91,6 +91,8 @@ def play(events, stop, pause=None, event=None):
                     break
                 time.sleep(min(0.005, target - now))
 
+            if event is not None and hasattr(event, "adjust"):
+                ev = event.adjust(ev)               # e.g. troop bar moved after a reward card
             pos = _to_screen(ev, region)
             _u.SetCursorPos(*pos)
             kind = ev.get("type", "button")

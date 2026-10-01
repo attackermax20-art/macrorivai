@@ -14,6 +14,8 @@ from PIL import ImageGrab
 from . import config, log, mouse, snips, vision
 
 CARD_SNIPS = ("Pick_reward_1", "Pick_reward_2", "Pick_reward_3")
+BAR_SNIP = "troop_bar"
+SLOTS = 11
 LOOT_NAMES = {"gold": "gold", "elixir": "elixir", "dark elixir": "dark", "darkelixir": "dark"}
 FRAME_MIN = 0.80        # how much of a frame line must be bright to count as a card edge
 
@@ -158,6 +160,24 @@ def handle(stop=None):
     return True
 
 
+def bar_shift(before, after, max_k=3):
+    """How many slots the troop-bar cards moved right between two screenshots (0 if none).
+    Compares each slot with the slot k places further right afterwards."""
+    h, w = before.shape[:2]
+    sw = w / SLOTS
+
+    def slot(img, i):
+        c = img[int(h * 0.1):int(h * 0.9), int(i * sw + sw * 0.15):int((i + 1) * sw - sw * 0.15)]
+        return cv2.resize(cv2.cvtColor(c, cv2.COLOR_BGR2GRAY), (24, 32)).astype(np.float32)
+
+    scores = []
+    for k in range(max_k + 1):
+        diffs = [np.abs(slot(before, i) - slot(after, i + k)).mean() for i in range(SLOTS - k)]
+        scores.append(float(np.mean(diffs)))
+    best = int(np.argmin(scores))
+    return best if best and scores[best] < scores[0] * 0.6 else 0
+
+
 class EventHook:
     """Plugged into the attack replay and the battle loop only when the event is ON in Settings.
     visible() is the cheap check (~6 ms); handle() reads, picks and clicks."""
@@ -167,6 +187,9 @@ class EventHook:
         self.every = every
         self._next = 0.0
         self._boxes = card_boxes()
+        self.shift = 0                  # troop-bar slots the cards moved right (new reward cards)
+        bar = snips.load_all().get(BAR_SNIP)
+        self._bar_rel = bar["images"][0]["rel"] if bar else None
 
     def visible(self):
         if not self._boxes or time.time() < self._next:
@@ -175,7 +198,31 @@ class EventHook:
         return popup_visible(self._boxes)
 
     def handle(self):
-        return handle(self.stop)
+        before = self._bar()
+        done = handle(self.stop)
+        after = self._bar()
+        if before is not None and after is not None:
+            k = bar_shift(before, after)
+            if k:
+                self.shift += k
+                log.log(f"Troop bar moved {k} slot(s) right - recording taps on the bar follow it")
+        return done
+
+    def _bar(self):
+        if not self._bar_rel:
+            return None
+        region = config.get("game_region")
+        x, y, w, h = snips.to_screen(self._bar_rel, region)
+        return cv2.cvtColor(np.array(ImageGrab.grab((x, y, x + w, y + h))), cv2.COLOR_RGB2BGR)
+
+    def adjust(self, ev):
+        """Recorded taps inside the troop bar move right by the slots new cards pushed them."""
+        if not self.shift or not self._bar_rel or "rx" not in ev:
+            return ev
+        bx, by, bw, bh = self._bar_rel
+        if not (by <= ev["ry"] <= by + bh):
+            return ev
+        return dict(ev, rx=ev["rx"] + self.shift * bw / SLOTS)
 
 
 def make_hook(stop=None):
