@@ -98,7 +98,7 @@ class FlashBox(tk.Toplevel):
 
 
 class SettingsWindow(ctk.CTkToplevel):
-    PAGES = ("Game Screen", "Snips", "Click Points", "Attacks", "Update")
+    PAGES = ("Game Screen", "Snips", "Click Points", "Attacks", "Halloween Event")
 
     def __init__(self, master):
         super().__init__(master)
@@ -173,7 +173,7 @@ class SettingsWindow(ctk.CTkToplevel):
         self._thumbs = []
         {"Game Screen": self._page_game_screen, "Snips": self._page_snips,
          "Click Points": self._page_points, "Attacks": self._page_attacks,
-         "Update": self._page_update}[name]()
+         "Halloween Event": self._page_update}[name]()
 
     def _header(self, title, subtitle):
         ctk.CTkLabel(self.content, text=title, text_color=TEXT,
@@ -419,7 +419,7 @@ class SettingsWindow(ctk.CTkToplevel):
 
     # ---------- page: Update (game events, each can be switched off) ----------
     def _page_update(self):
-        self._header("Update", "Features for game events. Turn one off and the bot works exactly as before.")
+        self._header("Halloween Event", "Features for game events. Turn one off and the bot works exactly as before.")
         sf = ctk.CTkScrollableFrame(self.content, fg_color="transparent",
                                     scrollbar_button_color="#d1d5db", scrollbar_button_hover_color="#b8bec6")
         sf.pack(fill="both", expand=True)
@@ -535,7 +535,7 @@ class SettingsWindow(ctk.CTkToplevel):
         def done(pts):
             rel = [[round((x - gx) / gw, 5), round((y - gy) / gh, 5)] for x, y in pts]
             config.update(leftovers_path=rel)
-            self.show_page("Update")
+            self.show_page("Halloween Event")
 
         self.after(250, lambda: PathOverlay(self, region, done, on_close=self._restore_windows))
 
@@ -548,7 +548,7 @@ class SettingsWindow(ctk.CTkToplevel):
     def clear_deploy_path(self):
         if messagebox.askyesno("Deploy path", "Remove the recorded deploy path?", parent=self):
             config.update(leftovers_path=None)
-            self.show_page("Update")
+            self.show_page("Halloween Event")
 
     # ---------- page: Attacks ----------
     def _page_attacks(self):

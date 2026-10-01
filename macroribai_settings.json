@@ -1550,8 +1550,8 @@
   "leftovers_drag_sec": 1.5,
   "leftovers_repeats": 5,
   "wall_upgrade_enabled": true,
-  "wall_min_gold": 10000000,
-  "wall_min_elixir": 10000000,
+  "wall_min_gold": 20000000,
+  "wall_min_elixir": 20000000,
   "wall_mode": "any",
   "snips": {
     "Attack_Loot": {
