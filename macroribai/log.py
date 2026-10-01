@@ -1,17 +1,38 @@
 """User-facing status: what the bot is doing now ("Home village detected", "Clicking attack button").
 
 Safe to call from any thread: messages go into a queue that the UI drains on its own thread.
+Every line is also written to logs/macroribai.log (with time) so a run can be checked afterwards.
 """
+import os
 import queue
+import threading
+import time
 
 _q = queue.Queue()
 _last = ""
+_file_lock = threading.Lock()
+LOG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs")
+LOG_FILE = os.path.join(LOG_DIR, "macroribai.log")
+MAX_BYTES = 2_000_000      # start a fresh file (keeping one old copy) when it gets this big
+
+
+def _write(msg):
+    try:
+        with _file_lock:
+            os.makedirs(LOG_DIR, exist_ok=True)
+            if os.path.exists(LOG_FILE) and os.path.getsize(LOG_FILE) > MAX_BYTES:
+                os.replace(LOG_FILE, LOG_FILE + ".old")
+            with open(LOG_FILE, "a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {msg}\n")
+    except OSError:
+        pass     # logging must never break the bot
 
 
 def log(msg):
     global _last
     _last = msg
     _q.put(msg)
+    _write(msg)
 
 
 def last():

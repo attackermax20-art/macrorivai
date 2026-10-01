@@ -5,3 +5,4 @@ __pycache__/
 debug/*
 !debug/.gitkeep
 recordings/
+logs/
