@@ -1,11 +1,12 @@
-"""Floating chat-head: a round bubble that stays on top. Click = expand round buttons to the left.
+"""Floating chat-head: a round bubble that stays on top. Click = expand round buttons toward the
+screen center (left when the bubble is on the right half, right when on the left half).
 Drag the bubble to move it."""
 import tkinter as tk
 
 KEY = "#010203"          # transparent color (window background that becomes see-through)
-BUBBLE = 60              # main bubble diameter
-BTN = 46                 # action button diameter
-GAP = 10
+BUBBLE = 44              # main bubble diameter
+BTN = 34                 # action button diameter
+GAP = 6
 PAD = 4                  # margin so circle edges are not clipped
 
 
@@ -31,8 +32,8 @@ class ChatHead(tk.Tk):
         self.canvas.bind("<Leave>", lambda e: self._hover(None))
 
         self.h = BUBBLE + 2 * PAD
-        sw = self.winfo_screenwidth()
-        self._right = sw - 20                   # right edge stays fixed when expanding
+        self._cx = self.winfo_screenwidth() - 20 - BUBBLE / 2   # bubble center x on screen (fixed)
+        self._open_left = True
         self._top = int(self.winfo_screenheight() * 0.4)
         self._hovered = None
         self._render()
@@ -45,19 +46,22 @@ class ChatHead(tk.Tk):
     def _render(self):
         w = self._width()
         self.canvas.config(width=w, height=self.h)
-        self.geometry(f"{w}x{self.h}+{self._right - w}+{self._top}")
+        self.geometry(f"{w}x{self.h}+{self._win_x()}+{self._top}")
         self._draw()
+
+    def _win_x(self):
+        return int(self._cx - self._bubble_center()[0])
 
     def _btn_centers(self):
         cy = self.h / 2
-        x = self._width() - PAD - BUBBLE - GAP - BTN / 2
-        out = []
-        for _ in self.buttons:
-            out.append((x, cy))
-            x -= BTN + GAP
-        return out
+        bx = self._bubble_center()[0]
+        step = -(BTN + GAP) if self._open_left else (BTN + GAP)
+        first = bx + (-1 if self._open_left else 1) * (BUBBLE / 2 + GAP + BTN / 2)
+        return [(first + i * step, cy) for i in range(len(self.buttons))]
 
     def _bubble_center(self):
+        if self.expanded and not self._open_left:
+            return PAD + BUBBLE / 2, self.h / 2
         return self._width() - PAD - BUBBLE / 2, self.h / 2
 
     def _draw(self):
@@ -68,12 +72,12 @@ class ChatHead(tk.Tk):
                 r = BTN / 2
                 fill = "#3a3f4b" if self._hovered == i else "#262a33"
                 c.create_oval(x - r, y - r, x + r, y + r, fill=fill, outline="#5b6270", width=2)
-                c.create_text(x, y, text=icon, fill="white", font=("Segoe UI Emoji", 16))
+                c.create_text(x, y, text=icon, fill="white", font=("Segoe UI Emoji", 12))
         x, y = self._bubble_center()
         r = BUBBLE / 2
-        c.create_oval(x - r, y - r, x + r, y + r, fill="#e8a317", outline="#fff3c4", width=3)
+        c.create_oval(x - r, y - r, x + r, y + r, fill="#e8a317", outline="#fff3c4", width=2)
         c.create_text(x, y, text="✕" if self.expanded else "M", fill="#2b1a00",
-                      font=("Segoe UI", 20, "bold"))
+                      font=("Segoe UI", 15, "bold"))
 
     # ---------- hit testing ----------
     def _hit(self, ex, ey):
@@ -98,7 +102,7 @@ class ChatHead(tk.Tk):
 
     # ---------- click vs drag ----------
     def _on_press(self, e):
-        self._press = (e.x_root, e.y_root, self._right, self._top, self._hit(e.x, e.y), False)
+        self._press = (e.x_root, e.y_root, self._cx, self._top, self._hit(e.x, e.y), False)
 
     def _on_drag(self, e):
         if not self._press or self._press[4] != "bubble":
@@ -108,8 +112,8 @@ class ChatHead(tk.Tk):
         if abs(dx) + abs(dy) > 4:
             self._press = (sx, sy, r0, t0, hit, True)
         if self._press[5]:
-            self._right, self._top = r0 + dx, t0 + dy
-            self.geometry(f"+{self._right - self._width()}+{self._top}")
+            self._cx, self._top = r0 + dx, t0 + dy
+            self.geometry(f"+{self._win_x()}+{self._top}")
 
     def _on_release(self, e):
         if not self._press:
@@ -120,6 +124,8 @@ class ChatHead(tk.Tk):
             return
         if hit == "bubble":
             self.expanded = not self.expanded
+            if self.expanded:
+                self._open_left = self._cx > self.winfo_screenwidth() / 2
             self._render()
         elif isinstance(hit, int) and hit == self._hit(e.x, e.y):
             self.buttons[hit][2]()
