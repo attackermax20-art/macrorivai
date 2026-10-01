@@ -15,20 +15,39 @@
   "wall_upgrade_enabled": false,
   "snips": {
     "Attack_Button": {
-      "file": "Attack_Button.png",
-      "rel": [
-        0.01637,
-        0.79639,
-        0.09989,
-        0.17252
-      ],
-      "base": [
-        1772,
-        997
+      "images": [
+        {
+          "file": "Attack_Button.png",
+          "rel": [
+            0.01637,
+            0.79639,
+            0.09989,
+            0.17252
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        }
       ]
     }
   },
-  "points": {},
+  "points": {
+    "Attack": {
+      "rel": [
+        0.06264,
+        0.88365
+      ],
+      "file": "Attack.png"
+    },
+    "Find_a_Match": {
+      "rel": [
+        0.16535,
+        0.73922
+      ],
+      "file": "Find_a_Match.png"
+    }
+  },
   "wall_grid": null,
   "active_attack": "4 valk eq"
 }

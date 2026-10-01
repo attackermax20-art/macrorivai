@@ -219,7 +219,7 @@ class SettingsWindow(ctk.CTkToplevel):
             w.destroy()
         self._thumbs = []
         q = self.search.get().strip().lower()
-        items = [(n, i) for n, i in (config.get("snips") or {}).items() if q in n.lower()]
+        items = [(n, i) for n, i in snips.load_all().items() if q in n.lower()]
         if not items:
             ctk.CTkLabel(self.snip_list, text="Wala pang snip. Click '+ New Snip' para gumawa." if not q
                          else "Walang tugma.", text_color=MUTED).pack(pady=30)
@@ -229,32 +229,46 @@ class SettingsWindow(ctk.CTkToplevel):
 
     def _snip_row(self, name, info):
         row = self._card(self.snip_list)
-        row.grid_columnconfigure(1, weight=1, minsize=260)
-        try:
-            img = Image.open(os.path.join(snips.SNIP_DIR, info["file"]))
-            img.thumbnail((56, 56))
-            thumb = ctk.CTkImage(img, size=img.size)
-            self._thumbs.append(thumb)
-            ctk.CTkLabel(row, image=thumb, text="", width=60, height=60).grid(
-                row=0, column=0, rowspan=2, padx=12, pady=10)
-        except OSError:
-            ctk.CTkLabel(row, text="(no image)", text_color=MUTED, width=60).grid(
-                row=0, column=0, rowspan=2, padx=12, pady=10)
-        rx, ry, rw, rh = info["rel"]
-        ctk.CTkLabel(row, text=name, font=ctk.CTkFont("Segoe UI", 14, "bold")).grid(
-            row=0, column=1, sticky="sw", pady=(10, 0))
-        ctk.CTkLabel(row, text=f"x {rx:.3f}  y {ry:.3f}  w {rw:.3f}  h {rh:.3f}", text_color=MUTED,
-                     font=ctk.CTkFont("Consolas", 11)).grid(row=1, column=1, sticky="nw", pady=(0, 10))
+        row.grid_columnconfigure(0, weight=1)
+        n = len(info["images"])
+        head = ctk.CTkFrame(row, fg_color="transparent")
+        head.grid(row=0, column=0, sticky="w", padx=14, pady=(10, 4))
+        ctk.CTkLabel(head, text=name, font=ctk.CTkFont("Segoe UI", 14, "bold")).pack(side="left")
+        ctk.CTkLabel(head, text=f"  {n} image{'s' if n != 1 else ''}", text_color=MUTED,
+                     font=ctk.CTkFont("Segoe UI", 12)).pack(side="left")
+
         btns = ctk.CTkFrame(row, fg_color="transparent")
-        btns.grid(row=0, column=2, rowspan=2, padx=12)
+        btns.grid(row=0, column=1, sticky="e", padx=12, pady=(10, 4))
         small = {"width": 74, "height": 28, "font": ctk.CTkFont("Segoe UI", 12)}
         ghost = {"fg_color": "transparent", "border_width": 1, "border_color": "#4a5060", "hover_color": "#333844"}
+        ctk.CTkButton(btns, text="+ Image", command=lambda: self.snip(name), fg_color=ACCENT,
+                      hover_color=ACCENT_HOVER, **small).pack(side="left", padx=3)
         ctk.CTkButton(btns, text="Preview", command=lambda: self.preview_snip(name), **small, **ghost).pack(side="left", padx=3)
         ctk.CTkButton(btns, text="Rename", command=lambda: self.rename_snip(name), **small, **ghost).pack(side="left", padx=3)
-        ctk.CTkButton(btns, text="Re-snip", command=lambda: self.snip(name), **small, **ghost).pack(side="left", padx=3)
         self._danger_btn(btns, "Delete", lambda: self.delete_snip(name), **small).pack(side="left", padx=3)
 
-    # Create / Update (image + coords)
+        # image strip: each variant with its coords and its own remove (✕)
+        strip = ctk.CTkFrame(row, fg_color="transparent")
+        strip.grid(row=1, column=0, columnspan=2, sticky="w", padx=10, pady=(0, 10))
+        for i, im in enumerate(info["images"]):
+            cell = ctk.CTkFrame(strip, fg_color="#1e2128", corner_radius=8)
+            cell.pack(side="left", padx=4)
+            try:
+                img = Image.open(os.path.join(snips.SNIP_DIR, im["file"]))
+                img.thumbnail((64, 64))
+                thumb = ctk.CTkImage(img, size=img.size)
+                self._thumbs.append(thumb)
+                ctk.CTkLabel(cell, image=thumb, text="", width=70, height=70).pack(padx=6, pady=(6, 0))
+            except OSError:
+                ctk.CTkLabel(cell, text="(missing)", text_color=MUTED, width=70, height=70).pack(padx=6, pady=(6, 0))
+            rx, ry, rw, rh = im["rel"]
+            ctk.CTkLabel(cell, text=f"x{rx:.3f} y{ry:.3f}", text_color=MUTED,
+                         font=ctk.CTkFont("Consolas", 9)).pack()
+            ctk.CTkButton(cell, text="✕ Remove", width=70, height=22, font=ctk.CTkFont("Segoe UI", 10),
+                          fg_color="transparent", text_color="#ff8a80", hover_color="#3a2222",
+                          command=lambda i=i: self.remove_snip_image(name, i)).pack(pady=(0, 6))
+
+    # Create (new snip, or one more image for an existing snip)
     def snip(self, name=None):
         region = config.get("game_region")
         if not region:
@@ -277,20 +291,33 @@ class SettingsWindow(ctk.CTkToplevel):
             name = self._ask_name("New Snip", "Pangalan ng snip (hal. attack_button):")
             if not name:
                 return
-            if name in (config.get("snips") or {}) and not messagebox.askyesno(
-                    "Snip", f"May '{name}' na. Palitan?", parent=self):
+            if name in snips.load_all() and not messagebox.askyesno(
+                    "Snip", f"May '{name}' na. Idagdag ito bilang isa pang image ng '{name}'?", parent=self):
                 return
-        snips.save(name, img, box, config.get("game_region"))
+        snips.add_image(name, img, box, config.get("game_region"))
         self.show_page("Snips")
 
-    # Read (verify on screen)
+    # Read (verify on screen): outlines every image's spot
     def preview_snip(self, name):
         region = config.get("game_region")
-        info = (config.get("snips") or {}).get(name)
+        info = snips.load_all().get(name)
         if not region or not info:
             messagebox.showwarning("Preview", "Kailangan ng Area Screen para ma-preview.", parent=self)
             return
-        FlashBox(self, snips.to_screen(info["rel"], region), name)
+        for i, im in enumerate(info["images"], 1):
+            FlashBox(self, snips.to_screen(im["rel"], region), f"{name} #{i}")
+
+    # Delete one image
+    def remove_snip_image(self, name, index):
+        info = snips.load_all().get(name)
+        if not info:
+            return
+        last = len(info["images"]) == 1
+        msg = (f"Ito na lang ang image ng '{name}'. Mabubura rin ang snip mismo. Ituloy?" if last
+               else f"Alisin ang image #{index + 1} ng '{name}'?")
+        if messagebox.askyesno("Remove image", msg, parent=self):
+            snips.remove_image(name, index)
+            self._fill_snip_list()
 
     # Update (name)
     def rename_snip(self, name):
@@ -304,7 +331,7 @@ class SettingsWindow(ctk.CTkToplevel):
 
     # Delete
     def delete_snip(self, name):
-        if messagebox.askyesno("Delete snip", f"Burahin ang '{name}'?\nMabubura rin ang larawan nito.", parent=self):
+        if messagebox.askyesno("Delete snip", f"Burahin ang '{name}'?\nMabubura rin ang lahat ng image nito.", parent=self):
             snips.delete(name)
             self._fill_snip_list()
 
