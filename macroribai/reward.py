@@ -1,8 +1,8 @@
 """'Pick a Reward!' during battle: 3 cards (troops or loot) appear and one must be picked.
 
-Cards sit where the Pick_reward_1/2/3 snips were taken (left, middle, right). The popup is
-detected by the cards' bright frames; each card is then read (name at the bottom, loot amount
-or troop count) and the best one is clicked according to Settings > Update.
+Also shown after every battle (loot only). The 3 cards are found on screen by their bright
+frames, so both layouts work; each card is then read (name at the bottom, loot amount or troop
+count, "Full!" ribbon) and the best one is clicked according to Settings > Update.
 """
 import re
 import time
@@ -21,12 +21,39 @@ FRAME_MIN = 0.80        # how much of a frame line must be bright to count as a 
 
 
 def card_boxes():
-    """Screen boxes (x, y, w, h) of the 3 cards, or None if the snips/area are missing."""
-    region = config.get("game_region")
-    all_s = snips.load_all()
-    if not region or any(n not in all_s for n in CARD_SNIPS):
-        return None
-    return [snips.to_screen(all_s[n]["images"][0]["rel"], region) for n in CARD_SNIPS]
+    """The game area (cards are searched in its middle part), or None without an Area Screen."""
+    return config.get("game_region")
+
+
+def find_cards(region=None):
+    """Screen boxes (x, y, w, h) of the 3 reward cards, left to right, or [] if not exactly 3.
+    Cards are tall rectangles with a bright (or grey, when 'Full!') frame in the middle of the screen."""
+    region = region or config.get("game_region")
+    if not region:
+        return []
+    gx, gy, gw, gh = region
+    x0, y0 = gx + int(gw * 0.15), gy + int(gh * 0.20)
+    x1, y1 = gx + int(gw * 0.85), gy + int(gh * 0.90)
+    roi = cv2.cvtColor(np.array(ImageGrab.grab((x0, y0, x1, y1))), cv2.COLOR_RGB2BGR)
+    hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
+    mask = ((hsv[..., 2] > 120) & (hsv[..., 1] < 70)).astype(np.uint8) * 255
+    cnts, _ = cv2.findContours(mask, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+    boxes = []
+    for c in cnts:
+        x, y, w, h = cv2.boundingRect(c)
+        if gw * 0.13 < w < gw * 0.22 and gh * 0.35 < h < gh * 0.55 and 0.5 < w / h < 0.8:
+            boxes.append((x + x0, y + y0, w, h))
+    cards = []
+    for b in sorted(boxes, key=lambda b: -b[2] * b[3]):      # outer frame first, drop the inner one
+        if all(abs(b[0] - c[0]) > gw * 0.05 for c in cards):
+            cards.append(b)
+    cards.sort()
+    if len(cards) != 3:
+        return []
+    ys = [c[1] for c in cards]
+    if max(ys) - min(ys) > gh * 0.05:                          # all three on one row
+        return []
+    return cards
 
 
 def _bright(px):
@@ -59,11 +86,8 @@ def grab_cards(boxes):
 
 
 def popup_visible(boxes=None):
-    """Fast check (a few ms): are all three reward cards on screen?"""
-    boxes = boxes or card_boxes()
-    if not boxes:
-        return False
-    return all(has_frame(c) for c in grab_cards(boxes))
+    """Fast check (~10 ms): are three reward cards on screen?"""
+    return bool(find_cards())
 
 
 def read_card(card):
@@ -75,6 +99,7 @@ def read_card(card):
         ys = [p[1] for p in quad]
         words.append((text.strip(), (min(ys) + max(ys)) / 2))
     # the name is the bottom-most word(s) in the lower part of the card
+    full = any(re.fullmatch(r"\s*full\W*", t, re.I) for t, y in words if y < h * 0.3)
     lower = [t for t, y in words if y > h * 0.6 and re.search(r"[A-Za-z]{2,}", t)]
     name = " ".join(lower).strip()
     key = re.sub(r"[^a-z ]", "", name.lower()).strip()
@@ -86,7 +111,7 @@ def read_card(card):
             if len(d) >= 3 and h * 0.35 < y < h * 0.68:
                 amount = int(d)
         return {"kind": "loot", "name": kind.capitalize() if kind != "dark" else "Dark Elixir",
-                "resource": kind, "amount": amount}
+                "resource": kind, "amount": amount, "full": full}
     return {"kind": "troop" if name else "?", "name": name or "?", "count": read_count(card)}
 
 
@@ -102,13 +127,15 @@ def read_count(card):
 
 def describe(c):
     if c["kind"] == "loot":
-        return f"{c['name']} {c['amount']:,}" if c.get("amount") is not None else c["name"]
+        txt = f"{c['name']} {c['amount']:,}" if c.get("amount") is not None else c["name"]
+        return txt + (" (Full)" if c.get("full") else "")
     return f"{c['name']} x{c['count']}" if c.get("count") else c["name"]
 
 
-def choose(cards, prefer="loot", troop_list=(), fallback="most"):
-    """Index of the card to take, and why."""
-    loots = [(i, c) for i, c in enumerate(cards) if c["kind"] == "loot"]
+def choose(cards, prefer="loot", troop_list=(), fallback="most", loot_types=("gold", "elixir")):
+    """Index of the card to take, and why. Loot: only `loot_types`, never one marked Full!."""
+    loots = [(i, c) for i, c in enumerate(cards) if c["kind"] == "loot"
+             and c.get("resource", "gold") in loot_types and not c.get("full")]
     troops = [(i, c) for i, c in enumerate(cards) if c["kind"] == "troop"]
     wanted = [t.strip().lower() for t in troop_list if t.strip()]
 
@@ -135,27 +162,31 @@ def choose(cards, prefer="loot", troop_list=(), fallback="most"):
         got = pick()
         if got:
             return got
+    for i, c in enumerate(cards):                   # nothing wanted: anything that isn't Full
+        if not c.get("full") and c["kind"] != "?":
+            return i, "nothing preferred - first usable card"
     return 0, "first card (could not read)"
 
 
 def handle(stop=None):
     """Read the 3 cards, click the chosen one and wait for the popup to close. Returns True if handled."""
-    boxes = card_boxes()
-    if not boxes or not popup_visible(boxes):
+    boxes = find_cards()
+    if not boxes:
         return False
     cards = [read_card(c) for c in grab_cards(boxes)]
     i, why = choose(cards, config.get("reward_prefer") or "loot",
                     [t for t in (config.get("reward_troops") or "").split(",")],
-                    config.get("reward_fallback") or "most")
+                    config.get("reward_fallback") or "most",
+                    tuple(config.get("reward_loot_types") or ("gold", "elixir")))
     log.log("Reward: " + " | ".join(describe(c) for c in cards) + f" -> {describe(cards[i])} ({why})")
     if stop is not None and stop.is_set():
         return True
-    if not popup_visible(boxes):               # check again right before clicking
+    if not find_cards():                       # check again right before clicking
         return True
     x, y, w, h = boxes[i]
     mouse.click_xy(x + w / 2, y + h / 2)
     end = time.time() + 5
-    while time.time() < end and popup_visible(boxes):
+    while time.time() < end and find_cards():
         time.sleep(0.2)
     return True
 
@@ -230,6 +261,6 @@ def make_hook(stop=None):
     if not config.get("reward_enabled"):
         return None
     if not card_boxes():
-        log.log("Reward event is ON but Pick_reward_1/2/3 snips are missing")
+        log.log("Reward event is ON but there is no Area Screen")
         return None
     return EventHook(stop)

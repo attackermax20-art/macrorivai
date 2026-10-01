@@ -32,6 +32,7 @@ DEFAULTS = {
     "reward_prefer": "loot",     # "loot" or "troops"
     "reward_troops": "",         # favourite troops, comma separated, best first
     "reward_fallback": "most",
+    "reward_loot_types": ["gold", "elixir"],   # loot cards worth taking (never Dark, never a Full! one)
     "leftovers_enabled": False,  # after the recording, deploy troops still left in the troop bar
     "leftovers_path": None,      # [[rx, ry], ...] drag path for leftovers (Settings > Update)
     "leftovers_drag_sec": 1.5,   # seconds per drag along the path

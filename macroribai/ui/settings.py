@@ -468,11 +468,9 @@ class SettingsWindow(ctk.CTkToplevel):
 
         self._leftovers_card(sf)
 
-        have = [n for n in ("Pick_reward_1", "Pick_reward_2", "Pick_reward_3") if n in snips.load_all()]
-        ok = len(have) == 3
-        ctk.CTkLabel(card, text=("✓ Card snips found: Pick_reward_1, 2, 3" if ok else
-                                 "Missing snips: make Pick_reward_1, Pick_reward_2, Pick_reward_3 (left to right)"),
-                     text_color=ACCENT if ok else DANGER_TEXT, font=ctk.CTkFont("Segoe UI", 11)).grid(
+        ctk.CTkLabel(card, text="Loot: only Gold or Elixir, never a card marked Full! · cards are found "
+                                "automatically (in battle and after the battle)", text_color=MUTED, wraplength=430,
+                     justify="left", font=ctk.CTkFont("Segoe UI", 11)).grid(
             row=3, column=0, columnspan=2, sticky="w", padx=14, pady=(0, 12))
 
     def _leftovers_card(self, parent=None):
