@@ -103,7 +103,6 @@ if __name__ == "__main__":
         bot_stop.clear()
         bot_pause.clear()
         bot_running.set()
-        recorder.begin()
         log.log(f"Looking for {flow.fmt_loot(mins)} ({mode}) · attack: {attack or 'none'}"
                 + (f" · end at {end_pct}%" if end_pct else "")
                 + (f" · stop at my {flow.fmt_loot(stop_at[0])} ({stop_at[1]})" if stop_at else ""))
@@ -117,7 +116,6 @@ if __name__ == "__main__":
                 log.log(f"Error: {e}")
             finally:
                 bot_running.clear()
-                recorder.end()   # keep the last minute available for Ctrl+Shift+R
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -180,7 +178,7 @@ if __name__ == "__main__":
             try:
                 path = recorder.save()
                 log.log(f"Recording saved: recordings/{os.path.basename(path)}" if path
-                        else "Nothing recorded yet (recording starts when you press Play)")
+                        else "Nothing recorded yet")
                 winsound.MessageBeep(winsound.MB_OK)
             except Exception as e:  # show the problem instead of failing silently
                 log.log(f"Recording error: {e}")
@@ -303,7 +301,8 @@ if __name__ == "__main__":
     app.after(100, poll_results)
     # load the OCR model in the background so the first scan is not slow
     threading.Thread(target=vision.reader, daemon=True).start()
-    recorder = Recorder(status_fn=log.last)   # records while the bot runs, saved with Ctrl+Shift+R
+    recorder = Recorder(status_fn=log.last)
+    recorder.begin()   # always keeps the last minute (even before Play); saved with Ctrl+Shift+R
     threading.Thread(target=hotkey_watcher, daemon=True).start()
     log.log("Macroribai ready · Shift+Esc = stop · Ctrl+Shift+R = save last minute")
     app.mainloop()
