@@ -166,7 +166,7 @@ def scroll_down(box, px=None, rows=None):
         top = min(b[1] for _, b in rows)
         bottom = max(b[1] + b[3] / 2 for _, b in rows)
         cx = x + min(b[0] for _, b in rows) + 20          # on the names column
-        start = y + bottom
+        start = y + top + (bottom - top) * 0.7   # well inside the list, not at the very bottom
         end = max(y + top + 5, start - px)
         if start - end < 10:
             return False

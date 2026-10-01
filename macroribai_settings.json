@@ -28,6 +28,10 @@
   "reward_prefer": "loot",
   "reward_troops": "",
   "reward_fallback": "most",
+  "reward_loot_types": [
+    "gold",
+    "elixir"
+  ],
   "leftovers_enabled": false,
   "leftovers_path": [
     [
