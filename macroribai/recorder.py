@@ -30,15 +30,25 @@ class Recorder:
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread = None
+        self._active = threading.Event()   # capturing right now
         self.saving = threading.Event()
 
-    def start(self):
+    def begin(self):
+        """Start a fresh recording (called on Play). Old frames are dropped."""
+        with self._lock:
+            self.frames.clear()
+        self._active.set()
         if self._thread is None:
             self._thread = threading.Thread(target=self._run, daemon=True)
             self._thread.start()
 
+    def end(self):
+        """Stop capturing (bot stopped) but keep the last minute so it can still be saved."""
+        self._active.clear()
+
     def stop(self):
         self._stop.set()
+        self._active.set()   # wake the thread so it can exit
 
     def _run(self):
         user32 = ctypes.windll.user32
@@ -48,6 +58,10 @@ class Recorder:
             sx, sy = SIZE[0] / mon["width"], SIZE[1] / mon["height"]
             next_t = time.time()
             while not self._stop.is_set():
+                if not self._active.is_set():
+                    self._active.wait()
+                    next_t = time.time()
+                    continue
                 try:
                     img = np.asarray(sct.grab(mon))[:, :, :3]
                     if img.shape[1] != SIZE[0] or img.shape[0] != SIZE[1]:
