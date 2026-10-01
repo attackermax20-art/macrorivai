@@ -1,13 +1,20 @@
-"""Small window shown on Play: minimum loot + match mode, then Start."""
+"""Small window shown on Play: minimum loot + match mode, then Start.
+
+Borderless (no minimize / maximize / close buttons), rounded card, draggable by its header.
+"""
+import os
 import tkinter as tk
 
 import customtkinter as ctk
+from PIL import Image
 
-from .. import config
-from .settings import ACCENT, ACCENT_HOVER, BORDER, MUTED, TEXT
+from .. import config, snips
+from .settings import ACCENT, ACCENT_HOVER, BORDER, LOGO, MUTED, TEXT
 
+KEY = "#010203"   # see-through colour around the rounded card
 ROWS = (("min_gold", "Gold", "#c99a00"), ("min_elixir", "Elixir", "#c23bb5"), ("min_dark", "Dark Elixir", "#5b3f8c"))
-MODES = {"any": "Any one of them", "all": "All of them"}
+MODES = {"any": "Any", "all": "All"}
+MODE_HINT = {"any": "Attack if ANY one minimum is met", "all": "Attack only if ALL minimums are met"}
 
 
 def _parse(text):
@@ -15,57 +22,112 @@ def _parse(text):
     return int(digits) if digits else 0
 
 
+def _loot_icons(size=26):
+    """Gold / Elixir / Dark icons cut from the user's Attack_Loot snip (left part of each row)."""
+    info = snips.load_all().get("Attack_Loot")
+    if not info:
+        return [None, None, None]
+    try:
+        img = Image.open(os.path.join(snips.SNIP_DIR, info["images"][0]["file"])).convert("RGB")
+    except OSError:
+        return [None, None, None]
+    w, h = img.size
+    rh, iw = h / 3, w * 0.22
+    out = []
+    for i in range(3):
+        side = min(rh, iw)
+        cx, cy = iw / 2, i * rh + rh / 2
+        icon = img.crop((int(cx - side / 2), int(cy - side / 2), int(cx + side / 2), int(cy + side / 2)))
+        out.append(ctk.CTkImage(icon, size=(size, size)))
+    return out
+
+
 class StartDialog(ctk.CTkToplevel):
     def __init__(self, master, on_start):
         """on_start(mins: dict, mode: "any"|"all") is called after the values are saved."""
         super().__init__(master)
         self.on_start = on_start
-        self.title("Start")
-        self.resizable(False, False)
-        self.configure(fg_color="white")
+        self.overrideredirect(True)          # no title bar: no minimize / maximize / close
         self.attributes("-topmost", True)
+        self.configure(fg_color=KEY)
+        self.attributes("-transparentcolor", KEY)
 
-        ctk.CTkLabel(self, text="Minimum loot", text_color=TEXT,
-                     font=ctk.CTkFont("Segoe UI", 16, "bold")).pack(anchor="w", padx=18, pady=(14, 0))
-        ctk.CTkLabel(self, text="0 = ignore", text_color=MUTED,
-                     font=ctk.CTkFont("Segoe UI", 11)).pack(anchor="w", padx=18)
+        card = ctk.CTkFrame(self, fg_color="white", corner_radius=16, border_width=1, border_color=BORDER)
+        card.pack(padx=2, pady=2)
 
-        form = ctk.CTkFrame(self, fg_color="#f8fafb", corner_radius=10, border_width=1, border_color=BORDER)
-        form.pack(fill="x", padx=14, pady=8)
+        # header (drag here to move the window)
+        head = ctk.CTkFrame(card, fg_color="transparent")
+        head.pack(fill="x", padx=18, pady=(16, 6))
+        try:
+            self._logo = ctk.CTkImage(Image.open(LOGO), size=(34, 34))
+            ctk.CTkLabel(head, image=self._logo, text="").pack(side="left")
+        except OSError:
+            pass
+        titles = ctk.CTkFrame(head, fg_color="transparent")
+        titles.pack(side="left", padx=10)
+        ctk.CTkLabel(titles, text="Start Attack", text_color=TEXT, height=20,
+                     font=ctk.CTkFont("Segoe UI", 16, "bold")).pack(anchor="w")
+        ctk.CTkLabel(titles, text="Minimum loot to look for  ·  0 = ignore", text_color=MUTED, height=16,
+                     font=ctk.CTkFont("Segoe UI", 11)).pack(anchor="w")
+        for w in (head, titles, *titles.winfo_children()):
+            w.bind("<ButtonPress-1>", self._drag_start)
+            w.bind("<B1-Motion>", self._drag_move)
+
+        # loot rows
+        self._icons = _loot_icons()
         self.entries = {}
+        rows = ctk.CTkFrame(card, fg_color="transparent")
+        rows.pack(fill="x", padx=14, pady=(6, 2))
         for i, (key, label, color) in enumerate(ROWS):
-            ctk.CTkLabel(form, text="●", text_color=color, font=ctk.CTkFont("Segoe UI", 14)).grid(
-                row=i, column=0, padx=(12, 4), pady=6)
-            ctk.CTkLabel(form, text=label, text_color=TEXT, font=ctk.CTkFont("Segoe UI", 12)).grid(
-                row=i, column=1, sticky="w")
-            e = ctk.CTkEntry(form, width=130, height=28, justify="right", fg_color="white",
-                             border_color="#d1d5db", text_color=TEXT)
+            r = ctk.CTkFrame(rows, fg_color="#f6f8fa", corner_radius=10)
+            r.pack(fill="x", pady=3)
+            if self._icons[i]:
+                ctk.CTkLabel(r, image=self._icons[i], text="").pack(side="left", padx=(10, 6), pady=6)
+            else:
+                ctk.CTkLabel(r, text="●", text_color=color, font=ctk.CTkFont("Segoe UI", 18)).pack(
+                    side="left", padx=(12, 6), pady=6)
+            ctk.CTkLabel(r, text=label, text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13)).pack(side="left")
+            e = ctk.CTkEntry(r, width=140, height=32, justify="right", corner_radius=8, fg_color="white",
+                             border_width=1, border_color="#d6dbe1", text_color=TEXT,
+                             font=ctk.CTkFont("Segoe UI", 14, "bold"))
             e.insert(0, f"{int(config.get(key) or 0):,}")
-            e.grid(row=i, column=2, padx=12, pady=6)
+            e.pack(side="right", padx=8, pady=6)
             e.bind("<FocusOut>", lambda ev, w=e: self._reformat(w))
+            e.bind("<FocusIn>", lambda ev, w=e: w.configure(border_color=ACCENT))
+            e.bind("<FocusOut>", lambda ev, w=e: w.configure(border_color="#d6dbe1"), add="+")
             self.entries[key] = e
 
-        ctk.CTkLabel(self, text="Attack when loot meets", text_color=TEXT,
-                     font=ctk.CTkFont("Segoe UI", 12, "bold")).pack(anchor="w", padx=18, pady=(4, 2))
+        # match mode
+        mode_row = ctk.CTkFrame(card, fg_color="transparent")
+        mode_row.pack(fill="x", padx=18, pady=(10, 0))
+        ctk.CTkLabel(mode_row, text="Match", text_color=TEXT,
+                     font=ctk.CTkFont("Segoe UI", 13, "bold")).pack(side="left")
         self.mode = tk.StringVar(value=config.get("loot_mode") or "any")
-        modes = ctk.CTkFrame(self, fg_color="transparent")
-        modes.pack(fill="x", padx=16)
-        for value, text in MODES.items():
-            ctk.CTkRadioButton(modes, text=text, value=value, variable=self.mode, text_color=TEXT,
-                               fg_color=ACCENT, hover_color=ACCENT_HOVER,
-                               font=ctk.CTkFont("Segoe UI", 12)).pack(side="left", padx=(2, 14), pady=4)
+        ctk.CTkSegmentedButton(mode_row, values=list(MODES.values()), width=140, height=30,
+                               selected_color=ACCENT, selected_hover_color=ACCENT_HOVER,
+                               unselected_color="#eef1f4", unselected_hover_color="#e2e6ea",
+                               fg_color="#eef1f4", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 12, "bold"),
+                               command=self._mode_changed,
+                               variable=tk.StringVar(value=MODES[self.mode.get()])).pack(side="right")
+        self.hint = ctk.CTkLabel(card, text=MODE_HINT[self.mode.get()], text_color=MUTED,
+                                 font=ctk.CTkFont("Segoe UI", 11))
+        self.hint.pack(anchor="e", padx=18)
 
-        btns = ctk.CTkFrame(self, fg_color="transparent")
-        btns.pack(fill="x", padx=14, pady=(10, 14))
-        ctk.CTkButton(btns, text="Start", fg_color=ACCENT, hover_color=ACCENT_HOVER, width=110,
-                      font=ctk.CTkFont("Segoe UI", 13, "bold"), command=self._start).pack(side="right")
-        ctk.CTkButton(btns, text="Cancel", width=80, fg_color="transparent", border_width=1,
-                      border_color="#d1d5db", text_color=TEXT, hover_color="#eef2f5",
-                      command=self.destroy).pack(side="right", padx=8)
+        # actions
+        btns = ctk.CTkFrame(card, fg_color="transparent")
+        btns.pack(fill="x", padx=14, pady=(12, 16))
+        ctk.CTkButton(btns, text="Cancel", width=100, height=38, corner_radius=10, fg_color="transparent",
+                      border_width=1, border_color="#d6dbe1", text_color=TEXT, hover_color="#eef2f5",
+                      font=ctk.CTkFont("Segoe UI", 13), command=self.destroy).pack(side="left", padx=4)
+        ctk.CTkButton(btns, text="▶  Start", height=38, corner_radius=10, fg_color=ACCENT,
+                      hover_color=ACCENT_HOVER, font=ctk.CTkFont("Segoe UI", 14, "bold"),
+                      command=self._start).pack(side="left", fill="x", expand=True, padx=4)
+
         self.bind("<Return>", lambda e: self._start())
         self.bind("<Escape>", lambda e: self.destroy())
         self.after(50, self._center)
 
+    # ---------- window ----------
     def _center(self):
         self.update_idletasks()
         w, h = self.winfo_width(), self.winfo_height()
@@ -73,11 +135,26 @@ class StartDialog(ctk.CTkToplevel):
         y = (self.winfo_screenheight() - h) // 3
         self.geometry(f"+{x}+{y}")
         self.focus_force()
+        first = self.entries["min_gold"]
+        first.focus_set()
+        first.select_range(0, "end")
 
+    def _drag_start(self, e):
+        self._drag = (e.x_root - self.winfo_x(), e.y_root - self.winfo_y())
+
+    def _drag_move(self, e):
+        dx, dy = self._drag
+        self.geometry(f"+{e.x_root - dx}+{e.y_root - dy}")
+
+    # ---------- values ----------
     def _reformat(self, entry):
         v = _parse(entry.get())
         entry.delete(0, "end")
         entry.insert(0, f"{v:,}")
+
+    def _mode_changed(self, label):
+        self.mode.set(next(k for k, v in MODES.items() if v == label))
+        self.hint.configure(text=MODE_HINT[self.mode.get()])
 
     def _start(self):
         mins = {key: _parse(e.get()) for key, e in self.entries.items()}
