@@ -8,6 +8,14 @@ from PIL import Image, ImageDraw, ImageTk
 
 from .. import log
 
+
+def _click_through(win):
+    """Let mouse clicks pass through a window (WS_EX_LAYERED | WS_EX_TRANSPARENT)."""
+    import ctypes
+    hwnd = ctypes.windll.user32.GetParent(win.winfo_id()) or win.winfo_id()
+    style = ctypes.windll.user32.GetWindowLongW(hwnd, -20)
+    ctypes.windll.user32.SetWindowLongW(hwnd, -20, style | 0x80000 | 0x20)
+
 LOGO = os.path.join(os.path.dirname(os.path.dirname(__file__)), "assets", "logo_round.png")
 
 KEY = "#010203"          # transparent color (window background that becomes see-through)
@@ -15,7 +23,8 @@ BUBBLE = 44              # main bubble diameter
 BTN = 34                 # action button diameter
 GAP = 6
 PAD = 4                  # margin so circle edges are not clipped
-LOG_W, LOG_H = 260, 30
+STATUS_H = 18
+STATUS_FONT = ("Segoe UI", 8, "bold")
 
 
 class ChatHead(tk.Tk):
@@ -63,33 +72,52 @@ class ChatHead(tk.Tk):
 
     # ---------- current status ----------
     def _build_log_panel(self):
+        """Small floating text only: no box, see-through background, clicks pass through it."""
         p = self.log_panel = tk.Toplevel(self)
         p.overrideredirect(True)
         p.attributes("-topmost", True)
-        p.attributes("-alpha", 0.92)
-        p.config(bg="#5b6270")
-        self.status_label = tk.Label(p, text="", bg="#1b1e25", fg="#d7dbe3", font=("Segoe UI", 10),
-                                     anchor="w", padx=8)
-        self.status_label.pack(fill="both", expand=True, padx=1, pady=1)
+        p.config(bg=KEY)
+        p.attributes("-transparentcolor", KEY)
+        self.status_canvas = tk.Canvas(p, bg=KEY, highlightthickness=0, width=1, height=STATUS_H)
+        self.status_canvas.pack()
+        self._status = ""
         p.withdraw()
+        p.update_idletasks()
+        _click_through(p)
+
+    def _draw_status(self):
+        c = self.status_canvas
+        c.delete("all")
+        if not self._status:
+            return 0
+        tid = c.create_text(2, STATUS_H / 2, text=self._status, anchor="w", font=STATUS_FONT)
+        w = c.bbox(tid)[2] + 4
+        c.delete("all")
+        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):  # dark outline so it reads on any background
+            c.create_text(2 + dx, STATUS_H / 2 + dy, text=self._status, anchor="w", font=STATUS_FONT, fill="#111111")
+        c.create_text(2, STATUS_H / 2, text=self._status, anchor="w", font=STATUS_FONT, fill="white")
+        c.config(width=w)
+        return w
 
     def _place_log_panel(self):
-        if not self.expanded:
+        w = self._draw_status()
+        if not self.expanded or not w:
             self.log_panel.withdraw()
             return
-        win_x, w = self._win_x(), self._width()
-        x = win_x + w - LOG_W if self._open_left else win_x
-        x = max(0, min(x, self.winfo_screenwidth() - LOG_W))
-        below = self._top + self.h + 4
-        y = below if below + LOG_H <= self.winfo_screenheight() - 40 else self._top - LOG_H - 4
-        self.log_panel.geometry(f"{LOG_W}x{LOG_H}+{x}+{y}")
+        bx = self._cx
+        x = int(bx + BUBBLE / 2 - w) if self._open_left else int(bx - BUBBLE / 2)
+        x = max(0, min(x, self.winfo_screenwidth() - w))
+        below = self._top + self.h
+        y = below if below + STATUS_H <= self.winfo_screenheight() - 40 else self._top - STATUS_H
+        self.log_panel.geometry(f"{w}x{STATUS_H}+{x}+{y}")
         self.log_panel.deiconify()
         self.log_panel.lift()
 
     def _poll_log(self):
         lines = log.drain()
         if lines:
-            self.status_label.config(text=lines[-1])  # only what is happening now
+            self._status = lines[-1]  # only what is happening now
+            self._place_log_panel()
         self.after(100, self._poll_log)
 
     # ---------- layout ----------
