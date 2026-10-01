@@ -341,6 +341,8 @@ def run_battle(stop, pause, target_pct, read_percent, event=None):
 # ---------------------------------------------------------------------------
 # (stage, snips that prove it) in the order they are checked
 STAGES = [
+    ("reload", ("Connection_lost_reload",)),     # connection lost / reload game
+    ("surrender_confirm", ("okay_surrender",)),  # surrender popup is open
     ("return_home", ("return_home",)),
     ("battle", ("end_battle",)),
     ("search", ("next",)),
@@ -349,18 +351,23 @@ STAGES = [
     ("home", ("Home_screen",)),
     ("battle_new", ("surrender",)),      # in battle, nothing deployed yet (button still says Surrender)
 ]
-STAGE_LABEL = {"return_home": "Battle over", "battle": "In battle", "battle_new": "In battle (not deployed yet)",
+STAGE_LABEL = {"reload": "Connection lost", "surrender_confirm": "Surrender confirm",
+               "reward": "Pick a Reward", "return_home": "Battle over", "battle": "In battle", "battle_new": "In battle (not deployed yet)",
                "search": "Enemy base (searching)",
                "confirm": "Confirm attack", "find_match": "Find a Match", "home": "Home village"}
 DETECT_TIMEOUT = 30.0   # e.g. clouds or loading screens
 
 
-def detect_stage(stop, pause=None, timeout=DETECT_TIMEOUT):
+def detect_stage(stop, pause=None, timeout=DETECT_TIMEOUT, event=None):
     """Which screen the game is on. Waits through clouds/loading. Returns stage name or None."""
     end = time.time() + timeout
     while time.time() < end:
         if checkpoint(stop, pause):
             end = time.time() + timeout
+        if event is not None:
+            event._next = 0                      # check now, not on its timer
+            if event.visible():
+                return "reward"
         for stage, names in STAGES:
             for name in names:
                 if detect.find_snip(name)[0]:
@@ -377,7 +384,7 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
     while not stop.is_set():
         try:
             log.log("Scanning screen...")
-            stage = detect_stage(stop, pause)
+            stage = detect_stage(stop, pause, event=event)
         except Stopped:
             break
         if stage is None:
@@ -385,7 +392,28 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
             return
         log.log(f"Screen: {STAGE_LABEL[stage]}")
 
-        if stage == "return_home":
+        if stage == "reload":
+            try:
+                point = _point("Connection_lost_reload", "connection_lost_reload")
+                if not point or not verify.click(point, lambda: checkpoint(stop, pause), label="Reload",
+                                                 snip="Connection_lost_reload"):
+                    log.log("Connection lost: no reload click point - stopped")
+                    return
+                log.log("Reloading the game...")
+                sleep(10.0, stop, pause)
+                ok = True
+            except Stopped:
+                break
+        elif stage == "reward":
+            event.handle()
+            ok = True
+        elif stage == "surrender_confirm":
+            try:
+                ok = (_click_when_seen((CONFIRM_SNIP,), "Surrender confirm", stop, pause)
+                      and _go_home(stop, pause))
+            except Stopped:
+                break
+        elif stage == "return_home":
             try:
                 ok = _go_home(stop, pause)
             except Stopped:
