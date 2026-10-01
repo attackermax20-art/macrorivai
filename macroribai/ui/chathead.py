@@ -1,0 +1,125 @@
+"""Floating chat-head: a round bubble that stays on top. Click = expand round buttons to the left.
+Drag the bubble to move it."""
+import tkinter as tk
+
+KEY = "#010203"          # transparent color (window background that becomes see-through)
+BUBBLE = 60              # main bubble diameter
+BTN = 46                 # action button diameter
+GAP = 10
+PAD = 4                  # margin so circle edges are not clipped
+
+
+class ChatHead(tk.Tk):
+    def __init__(self, buttons):
+        """buttons: list of (icon, tooltip, callback). Shown right-to-left, nearest first."""
+        super().__init__()
+        self.buttons = buttons
+        self.expanded = False
+        self._press = None
+
+        self.overrideredirect(True)
+        self.attributes("-topmost", True)
+        self.config(bg=KEY)
+        self.attributes("-transparentcolor", KEY)
+
+        self.canvas = tk.Canvas(self, bg=KEY, highlightthickness=0)
+        self.canvas.pack()
+        self.canvas.bind("<ButtonPress-1>", self._on_press)
+        self.canvas.bind("<B1-Motion>", self._on_drag)
+        self.canvas.bind("<ButtonRelease-1>", self._on_release)
+        self.canvas.bind("<Motion>", self._on_motion)
+        self.canvas.bind("<Leave>", lambda e: self._hover(None))
+
+        self.h = BUBBLE + 2 * PAD
+        sw = self.winfo_screenwidth()
+        self._right = sw - 20                   # right edge stays fixed when expanding
+        self._top = int(self.winfo_screenheight() * 0.4)
+        self._hovered = None
+        self._render()
+
+    # ---------- layout ----------
+    def _width(self):
+        n = len(self.buttons) if self.expanded else 0
+        return BUBBLE + 2 * PAD + n * (BTN + GAP)
+
+    def _render(self):
+        w = self._width()
+        self.canvas.config(width=w, height=self.h)
+        self.geometry(f"{w}x{self.h}+{self._right - w}+{self._top}")
+        self._draw()
+
+    def _btn_centers(self):
+        cy = self.h / 2
+        x = self._width() - PAD - BUBBLE - GAP - BTN / 2
+        out = []
+        for _ in self.buttons:
+            out.append((x, cy))
+            x -= BTN + GAP
+        return out
+
+    def _bubble_center(self):
+        return self._width() - PAD - BUBBLE / 2, self.h / 2
+
+    def _draw(self):
+        c = self.canvas
+        c.delete("all")
+        if self.expanded:
+            for i, ((x, y), (icon, _tip, _cb)) in enumerate(zip(self._btn_centers(), self.buttons)):
+                r = BTN / 2
+                fill = "#3a3f4b" if self._hovered == i else "#262a33"
+                c.create_oval(x - r, y - r, x + r, y + r, fill=fill, outline="#5b6270", width=2)
+                c.create_text(x, y, text=icon, fill="white", font=("Segoe UI Emoji", 16))
+        x, y = self._bubble_center()
+        r = BUBBLE / 2
+        c.create_oval(x - r, y - r, x + r, y + r, fill="#e8a317", outline="#fff3c4", width=3)
+        c.create_text(x, y, text="✕" if self.expanded else "M", fill="#2b1a00",
+                      font=("Segoe UI", 20, "bold"))
+
+    # ---------- hit testing ----------
+    def _hit(self, ex, ey):
+        bx, by = self._bubble_center()
+        if (ex - bx) ** 2 + (ey - by) ** 2 <= (BUBBLE / 2) ** 2:
+            return "bubble"
+        if self.expanded:
+            for i, (x, y) in enumerate(self._btn_centers()):
+                if (ex - x) ** 2 + (ey - y) ** 2 <= (BTN / 2) ** 2:
+                    return i
+        return None
+
+    def _hover(self, idx):
+        if idx != self._hovered:
+            self._hovered = idx
+            self._draw()
+
+    def _on_motion(self, e):
+        hit = self._hit(e.x, e.y)
+        self._hover(hit if isinstance(hit, int) else None)
+        self.canvas.config(cursor="hand2" if hit is not None else "")
+
+    # ---------- click vs drag ----------
+    def _on_press(self, e):
+        self._press = (e.x_root, e.y_root, self._right, self._top, self._hit(e.x, e.y), False)
+
+    def _on_drag(self, e):
+        if not self._press or self._press[4] != "bubble":
+            return
+        sx, sy, r0, t0, hit, _ = self._press
+        dx, dy = e.x_root - sx, e.y_root - sy
+        if abs(dx) + abs(dy) > 4:
+            self._press = (sx, sy, r0, t0, hit, True)
+        if self._press[5]:
+            self._right, self._top = r0 + dx, t0 + dy
+            self.geometry(f"+{self._right - self._width()}+{self._top}")
+
+    def _on_release(self, e):
+        if not self._press:
+            return
+        _, _, _, _, hit, dragged = self._press
+        self._press = None
+        if dragged:
+            return
+        if hit == "bubble":
+            self.expanded = not self.expanded
+            self._render()
+        elif isinstance(hit, int) and hit == self._hit(e.x, e.y):
+            self.buttons[hit][2]()
