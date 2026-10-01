@@ -215,7 +215,7 @@ def run_search(stop, pause, mins, mode, read_loot, show_loot):
         return False
 
 
-def run_attack(stop, pause, folder):
+def run_attack(stop, pause, folder, event=None):
     """Replay the chosen recorded attack. Returns True when it played to the end."""
     atk = attacks.load(folder) if folder else None
     if not atk or not atk["events"]:
@@ -223,7 +223,7 @@ def run_attack(stop, pause, folder):
         return False
     log.log(f"Performing attack: {atk['name']} ({atk['duration']:.0f}s)")
     try:
-        replay.play(atk["events"], stop, pause)
+        replay.play(atk["events"], stop, pause, event=event)
     except replay.Stopped:
         log.log("Stopped")
         return False
@@ -287,7 +287,7 @@ def _go_home(stop, pause):
     return False
 
 
-def run_battle(stop, pause, target_pct, read_percent):
+def run_battle(stop, pause, target_pct, read_percent, event=None):
     """After deploying: end at `target_pct`% (None = let it finish), then Return Home.
 
     read_percent() -> int or None. Returns True when back home.
@@ -298,6 +298,9 @@ def run_battle(stop, pause, target_pct, read_percent):
         while time.time() < end:
             if checkpoint(stop, pause):
                 end = time.time() + BATTLE_TIMEOUT
+            if event is not None and event.visible():      # optional event (Settings > Update)
+                event.handle()
+                continue
             if detect.find_snip(RETURN_SNIP)[0]:            # battle already over
                 log.log("Battle ended")
                 return _go_home(stop, pause)
@@ -356,7 +359,8 @@ def detect_stage(stop, pause=None, timeout=DETECT_TIMEOUT):
 
 
 def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, read_percent, on_target=None,
-             read_home_loot=None, show_home_loot=None, stop_at=None, wall_gold=None, show_walls=None):
+             read_home_loot=None, show_home_loot=None, stop_at=None, wall_gold=None, show_walls=None,
+             event=None):
     """Keep attacking until Stop. Returns when stopped or when a screen can't be recognised."""
     rounds = 0
     while not stop.is_set():
@@ -376,11 +380,11 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
             except Stopped:
                 break
         elif stage == "battle":
-            ok = run_battle(stop, pause, end_pct, read_percent)
+            ok = run_battle(stop, pause, end_pct, read_percent, event)
         elif stage == "battle_new":
-            if not run_attack(stop, pause, attack):
+            if not run_attack(stop, pause, attack, event):
                 return
-            ok = run_battle(stop, pause, end_pct, read_percent)
+            ok = run_battle(stop, pause, end_pct, read_percent, event)
         else:
             if stage != "search":
                 step = {"home": 0, "find_match": 1, "confirm": 2}[stage]
@@ -392,9 +396,9 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
                 return
             if on_target:
                 on_target()
-            if not run_attack(stop, pause, attack):
+            if not run_attack(stop, pause, attack, event):
                 return
-            ok = run_battle(stop, pause, end_pct, read_percent)
+            ok = run_battle(stop, pause, end_pct, read_percent, event)
             if ok:
                 rounds += 1
                 log.log(f"Attack #{rounds} done")

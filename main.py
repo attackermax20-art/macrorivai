@@ -15,7 +15,7 @@ import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 from PIL import ImageGrab  # noqa: E402
 
-from macroribai import config, detect, log, snips, vision, walls  # noqa: E402
+from macroribai import config, detect, log, reward, snips, vision, walls  # noqa: E402
 from macroribai.bot import flow  # noqa: E402
 from macroribai.recorder import Recorder  # noqa: E402
 from macroribai.loot import read_loot, read_number_area, read_percent  # noqa: E402
@@ -116,7 +116,8 @@ if __name__ == "__main__":
                 flow.run_loop(bot_stop, bot_pause, mins, mode, attack, end_pct, read_enemy_loot, show_loot,
                               read_battle_percent, on_target=lambda: winsound.MessageBeep(winsound.MB_ICONASTERISK),
                               read_home_loot=read_home_loot, show_home_loot=show_home_loot, stop_at=stop_at,
-                              wall_gold=wall_gold, show_walls=show_walls)
+                              wall_gold=wall_gold, show_walls=show_walls,
+                              event=reward.make_hook(bot_stop))   # None when the event is OFF
             except Exception as e:  # show the problem instead of failing silently
                 log.log(f"Error: {e}")
             finally:

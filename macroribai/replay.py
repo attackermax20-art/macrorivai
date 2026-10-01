@@ -33,8 +33,11 @@ def _to_screen(ev, region):
     return min(gx + gw - 1, int(gx + rx * gw)), min(gy + gh - 1, int(gy + ry * gh))
 
 
-def play(events, stop, pause=None):
-    """Blocks until done. Raises Stopped if `stop` is set. Never leaves a button held down."""
+def play(events, stop, pause=None, event=None):
+    """Blocks until done. Raises Stopped if `stop` is set. Never leaves a button held down.
+
+    event: optional EventHook (e.g. 'Pick a Reward'); None = plain replay, exactly as before.
+    When its popup shows up, the replay pauses, the hook handles it, then the replay goes on."""
     region = config.get("game_region")
     if not region:
         raise ValueError("missing: Area Screen")
@@ -70,6 +73,17 @@ def play(events, stop, pause=None):
                     for b in held:
                         _u.mouse_event(_DOWN[b], 0, 0, 0, 0)
                     shift = time.time() - paused_at     # the timeline waits while paused
+                    start += shift
+                    target += shift
+                if event is not None and event.visible():
+                    paused_at = time.time()
+                    for b in held:                      # don't drag troops onto the popup
+                        _u.mouse_event(_UP[b], 0, 0, 0, 0)
+                    event.handle()
+                    _u.SetCursorPos(*pos)
+                    for b in held:
+                        _u.mouse_event(_DOWN[b], 0, 0, 0, 0)
+                    shift = time.time() - paused_at     # the timeline waits for the event
                     start += shift
                     target += shift
                 now = time.time()

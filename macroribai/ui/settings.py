@@ -98,7 +98,7 @@ class FlashBox(tk.Toplevel):
 
 
 class SettingsWindow(ctk.CTkToplevel):
-    PAGES = ("Game Screen", "Snips", "Click Points", "Attacks")
+    PAGES = ("Game Screen", "Snips", "Click Points", "Attacks", "Update")
 
     def __init__(self, master):
         super().__init__(master)
@@ -172,7 +172,8 @@ class SettingsWindow(ctk.CTkToplevel):
             w.destroy()
         self._thumbs = []
         {"Game Screen": self._page_game_screen, "Snips": self._page_snips,
-         "Click Points": self._page_points, "Attacks": self._page_attacks}[name]()
+         "Click Points": self._page_points, "Attacks": self._page_attacks,
+         "Update": self._page_update}[name]()
 
     def _header(self, title, subtitle):
         ctk.CTkLabel(self.content, text=title, text_color=TEXT,
@@ -415,6 +416,59 @@ class SettingsWindow(ctk.CTkToplevel):
             w.withdraw()
         self.withdraw()
         root.withdraw()
+
+    # ---------- page: Update (game events, each can be switched off) ----------
+    def _page_update(self):
+        self._header("Update", "Features for game events. Turn one off and the bot works exactly as before.")
+        card = self._card()
+        card.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(card, text="Pick a Reward", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 14, "bold")).grid(
+            row=0, column=0, sticky="w", padx=14, pady=(12, 0))
+        ctk.CTkLabel(card, text="3 cards during battle (troops or loot): pauses the attack, picks one, continues.",
+                     text_color=MUTED, font=ctk.CTkFont("Segoe UI", 11)).grid(row=1, column=0, sticky="w", padx=14)
+        on = tk.BooleanVar(value=bool(config.get("reward_enabled")))
+        ctk.CTkSwitch(card, text="", variable=on, progress_color=ACCENT, width=46,
+                      command=lambda: config.update(reward_enabled=bool(on.get()))).grid(
+            row=0, column=1, rowspan=2, padx=14)
+
+        opts = ctk.CTkFrame(card, fg_color="transparent")
+        opts.grid(row=2, column=0, columnspan=2, sticky="ew", padx=14, pady=(10, 12))
+        opts.grid_columnconfigure(1, weight=1)
+        seg = {"selected_color": ACCENT, "selected_hover_color": ACCENT_HOVER, "unselected_color": "#e6eaee",
+               "unselected_hover_color": "#dde2e7", "fg_color": "#e6eaee", "text_color": TEXT,
+               "font": ctk.CTkFont("Segoe UI", 11, "bold"), "height": 28}
+        lab = {"text_color": TEXT, "font": ctk.CTkFont("Segoe UI", 12)}
+
+        ctk.CTkLabel(opts, text="Take first", **lab).grid(row=0, column=0, sticky="w", pady=4)
+        prefer = {"loot": "Loot", "troops": "Troops"}
+        ctk.CTkSegmentedButton(opts, values=list(prefer.values()), width=160,
+                               variable=tk.StringVar(value=prefer[config.get("reward_prefer") or "loot"]),
+                               command=lambda v: config.update(
+                                   reward_prefer=next(k for k, t in prefer.items() if t == v)), **seg).grid(
+            row=0, column=1, sticky="w", padx=10, pady=4)
+
+        ctk.CTkLabel(opts, text="Favourite troops", **lab).grid(row=1, column=0, sticky="w", pady=4)
+        troops = ctk.CTkEntry(opts, height=30, placeholder_text="e.g. Lavaloon, Hog Wizard (best first)",
+                              fg_color="white", border_color="#d1d5db", text_color=TEXT)
+        if config.get("reward_troops"):
+            troops.insert(0, config.get("reward_troops"))
+        troops.grid(row=1, column=1, sticky="ew", padx=10, pady=4)
+        troops.bind("<KeyRelease>", lambda e: config.update(reward_troops=troops.get()))
+
+        ctk.CTkLabel(opts, text="Otherwise take", **lab).grid(row=2, column=0, sticky="w", pady=4)
+        fallback = {"most": "Most troops", "first": "First card"}
+        ctk.CTkSegmentedButton(opts, values=list(fallback.values()), width=200,
+                               variable=tk.StringVar(value=fallback[config.get("reward_fallback") or "most"]),
+                               command=lambda v: config.update(
+                                   reward_fallback=next(k for k, t in fallback.items() if t == v)), **seg).grid(
+            row=2, column=1, sticky="w", padx=10, pady=4)
+
+        have = [n for n in ("Pick_reward_1", "Pick_reward_2", "Pick_reward_3") if n in snips.load_all()]
+        ok = len(have) == 3
+        ctk.CTkLabel(card, text=("✓ Card snips found: Pick_reward_1, 2, 3" if ok else
+                                 "Missing snips: make Pick_reward_1, Pick_reward_2, Pick_reward_3 (left to right)"),
+                     text_color=ACCENT if ok else DANGER_TEXT, font=ctk.CTkFont("Segoe UI", 11)).grid(
+            row=3, column=0, columnspan=2, sticky="w", padx=14, pady=(0, 12))
 
     # ---------- page: Attacks ----------
     def _page_attacks(self):

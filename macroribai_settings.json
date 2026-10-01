@@ -22,8 +22,8 @@
   "auto_stop_dark": 500000,
   "loot_mode": "any",
   "wall_upgrade_enabled": true,
-  "wall_min_gold": 12000000,
-  "wall_min_elixir": 17000000,
+  "wall_min_gold": 22000000,
+  "wall_min_elixir": 22000000,
   "wall_mode": "any",
   "snips": {
     "Attack_Loot": {
