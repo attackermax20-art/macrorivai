@@ -2,6 +2,7 @@
 import ctypes
 import queue
 import threading
+import time
 import winsound
 
 try:  # keep tkinter pixels == real pixels on scaled displays
@@ -164,6 +165,20 @@ if __name__ == "__main__":
         if area:
             results.put(("hud", area, (values, dict(last_layout))))   # HUD is drawn on the UI thread
 
+    def emergency_stop_watcher():
+        """Shift+Esc anywhere (even while the game has focus) force-stops the bot."""
+        key_down = ctypes.windll.user32.GetAsyncKeyState
+        was_down = False
+        while True:
+            down = bool(key_down(0x10) & 0x8000) and bool(key_down(0x1B) & 0x8000)   # Shift + Esc
+            if down and not was_down and bot_running.is_set():
+                bot_stop.set()
+                bot_pause.clear()
+                log.log("EMERGENCY STOP (Shift+Esc)")
+                winsound.MessageBeep(winsound.MB_ICONHAND)
+            was_down = down
+            time.sleep(0.03)
+
     def toggle_pause():
         if not bot_running.is_set():
             log.log("Not running")
@@ -246,5 +261,6 @@ if __name__ == "__main__":
     app.after(100, poll_results)
     # load the OCR model in the background so the first scan is not slow
     threading.Thread(target=vision.reader, daemon=True).start()
-    log.log("Macroribai ready")
+    threading.Thread(target=emergency_stop_watcher, daemon=True).start()
+    log.log("Macroribai ready · Shift+Esc = emergency stop")
     app.mainloop()
