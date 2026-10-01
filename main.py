@@ -238,8 +238,11 @@ if __name__ == "__main__":
             log.log(f"Wall search: {e}")
             return
         if found:
-            log.log(f"Found {len(found)} wall row(s): " + ", ".join(t for t, _ in found))
-            results.put(("flash", None, [(box, text) for text, box in found]))
+            def desc(w):
+                price = f"{w['price']:,}" if w["price"] is not None else "?"
+                return f"{w['label']} {price} {w['currency'] or ''}".strip()
+            log.log(f"Found {len(found)} wall row(s): " + " | ".join(desc(w) for w in found))
+            results.put(("flash", None, [(w["box"], desc(w)) for w in found]))
 
     def scan_screen():
         """Which saved snips are visible right now -> which screen the game is on."""
