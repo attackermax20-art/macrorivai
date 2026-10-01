@@ -12,13 +12,15 @@ import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 from PIL import ImageGrab  # noqa: E402
 
-from macroribai import config, log, snips, vision  # noqa: E402
+from macroribai import config, detect, log, mouse, snips, vision  # noqa: E402
 from macroribai.loot import read_loot  # noqa: E402
 from macroribai.ui.chathead import ChatHead  # noqa: E402
 from macroribai.ui.loot_hud import LootHud  # noqa: E402
 from macroribai.ui.settings import SettingsWindow  # noqa: E402
 
 LOOT_SNIP = "Attack_Loot"
+HOME_SNIP = "Attack_Button"   # visible only in the home village
+ATTACK_POINT = "Attack"       # click point the user picked on the Attack button
 
 
 def todo(name):
@@ -69,23 +71,39 @@ if __name__ == "__main__":
             settings_win.destroy()
         todo("Start")()
 
-    def test_scan():
-        if scanning.is_set():
-            return
+    def scan_loot():
+        """Read enemy loot and show it beside the loot area (used later by the bot)."""
         area = loot_area()
         if not area:
             return
-        scanning.set()
         log.log("Scanning loot...")
+        x, y, w, h = area
+        shot = ImageGrab.grab((x, y, x + w, y + h))
+        bgr = cv2.cvtColor(np.array(shot), cv2.COLOR_RGB2BGR)
+        results.put(("loot", area, read_loot(bgr)))
+
+    def test_home_attack():
+        """Test: if the home village is showing (Attack button visible), click Attack."""
+        log.log("Checking home village...")
+        found, score = detect.find_snip(HOME_SNIP)
+        if not found:
+            log.log(f"Home village not detected ({score:.2f})")
+            return
+        log.log(f"Home village detected ({score:.2f})")
+        log.log("Clicking attack button")
+        mouse.click_point(ATTACK_POINT)
+        log.log("Attack button clicked")
+
+    def test_button():
+        if scanning.is_set():
+            return
+        scanning.set()
 
         def work():
             try:
-                x, y, w, h = area
-                shot = ImageGrab.grab((x, y, x + w, y + h))
-                bgr = cv2.cvtColor(np.array(shot), cv2.COLOR_RGB2BGR)
-                results.put(("loot", area, read_loot(bgr)))
+                test_home_attack()
             except Exception as e:  # show the problem instead of failing silently
-                results.put(("error", None, str(e)))
+                log.log(f"Error: {e}")
             finally:
                 scanning.clear()
 
@@ -107,7 +125,7 @@ if __name__ == "__main__":
 
     app = ChatHead([
         ("▶", "Start", start),
-        ("🔍", "Test loot scan", test_scan),
+        ("🔍", "Test", test_button),
         ("⚙", "Settings", open_settings),
         ("⏻", "Exit", lambda: app.destroy()),
     ])

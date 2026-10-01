@@ -1,0 +1,43 @@
+"""Is a snip visible on screen right now? (template matching near where it was snipped)"""
+import cv2
+import numpy as np
+from PIL import ImageGrab
+
+from . import config, snips
+
+MATCH_THRESHOLD = 0.80   # 1.0 = identical
+SEARCH_MARGIN = 0.5      # look this much (x snip size) around the saved spot
+
+
+def _load(path):
+    img = cv2.imread(path, cv2.IMREAD_COLOR)
+    if img is None:
+        raise FileNotFoundError(path)
+    return img
+
+
+def find_snip(name, threshold=MATCH_THRESHOLD):
+    """Return (found, best_score). Any of the snip's images counts as a match."""
+    region = config.get("game_region")
+    info = snips.load_all().get(name)
+    if not region or not info:
+        raise ValueError(f"kulang: {'Area Screen' if not region else f'snip {name}'}")
+    gx, gy, gw, gh = region
+    best = 0.0
+    for im in info["images"]:
+        tpl = _load(f"{snips.SNIP_DIR}\\{im['file']}")
+        scale = gw / im["base"][0]            # window may be bigger/smaller than when snipped
+        if abs(scale - 1) > 0.01:
+            tpl = cv2.resize(tpl, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        th, tw = tpl.shape[:2]
+        x, y, w, h = snips.to_screen(im["rel"], region)
+        mx, my = int(w * SEARCH_MARGIN), int(h * SEARCH_MARGIN)
+        box = (max(gx, x - mx), max(gy, y - my), min(gx + gw, x + w + mx), min(gy + gh, y + h + my))
+        shot = cv2.cvtColor(np.array(ImageGrab.grab(box)), cv2.COLOR_RGB2BGR)
+        if shot.shape[0] < th or shot.shape[1] < tw:
+            continue
+        score = float(cv2.minMaxLoc(cv2.matchTemplate(shot, tpl, cv2.TM_CCOEFF_NORMED))[1])
+        best = max(best, score)
+        if best >= threshold:
+            break
+    return best >= threshold, best
