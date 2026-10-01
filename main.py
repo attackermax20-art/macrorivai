@@ -12,7 +12,7 @@ import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 from PIL import ImageGrab  # noqa: E402
 
-from macroribai import config, detect, log, mouse, snips, vision  # noqa: E402
+from macroribai import config, detect, log, mouse, points, snips, vision  # noqa: E402
 from macroribai.loot import read_loot  # noqa: E402
 from macroribai.ui.chathead import ChatHead  # noqa: E402
 from macroribai.ui.loot_hud import LootHud  # noqa: E402
@@ -97,8 +97,9 @@ if __name__ == "__main__":
             log.log(f"Home village not detected ({score:.2f})")
             return
         log.log(f"Home village detected ({score:.2f})")
+        point = points.for_snip(HOME_SNIP) or ATTACK_POINT   # point assigned in Settings wins
         log.log("Clicking attack button")
-        mouse.click_point(ATTACK_POINT)
+        mouse.click_point(point)
         log.log("Attack button clicked")
 
     def scan_screen():

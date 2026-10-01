@@ -28,6 +28,7 @@ BORDER = "#e3e7ec"
 TEXT = "#1f2937"
 MUTED = "#6b7280"
 NAV_HOVER = "#e6eaee"
+NO_SNIP = "(none)"
 GHOST = {"fg_color": "transparent", "border_width": 1, "border_color": "#d1d5db",
          "hover_color": "#eef2f5", "text_color": TEXT}
 LOGO = os.path.join(os.path.dirname(os.path.dirname(__file__)), "assets", "logo_round.png")
@@ -101,6 +102,7 @@ class SettingsWindow(ctk.CTkToplevel):
         self.geometry("760x480")
         self.minsize(700, 420)
         self.configure(fg_color=CONTENT_BG)
+        self.attributes("-alpha", 0.96)  # slightly see-through
         self.attributes("-topmost", True)  # open in front; afterwards stay on top only if pinned
         self.after(200, lambda: self.attributes("-topmost", bool(config.get("settings_pinned"))))
         self._logo = None
@@ -371,6 +373,8 @@ class SettingsWindow(ctk.CTkToplevel):
                else f"Alisin ang image #{index + 1} ng '{name}'?")
         if messagebox.askyesno("Remove image", msg, parent=self):
             snips.remove_image(name, index)
+            if last:
+                points.relink_snip(name, None)
             self._fill_snip_list()
 
     # Update (name)
@@ -381,12 +385,14 @@ class SettingsWindow(ctk.CTkToplevel):
         if not snips.rename(name, new):
             messagebox.showwarning("Rename", f"May '{new}' na.", parent=self)
             return
+        points.relink_snip(name, new)
         self._fill_snip_list()
 
     # Delete
     def delete_snip(self, name):
         if messagebox.askyesno("Delete snip", f"Burahin ang '{name}'?\nMabubura rin ang lahat ng image nito.", parent=self):
             snips.delete(name)
+            points.relink_snip(name, None)
             self._fill_snip_list()
 
     def _hide_for_capture(self):
@@ -449,17 +455,31 @@ class SettingsWindow(ctk.CTkToplevel):
                 thumb = None
         if thumb:
             ctk.CTkLabel(row, image=thumb, text="", width=60, height=60).grid(
-                row=0, column=0, rowspan=2, padx=12, pady=10)
+                row=0, column=0, rowspan=3, padx=12, pady=10)
         else:
             ctk.CTkLabel(row, text="+", text_color=ACCENT, width=60, font=ctk.CTkFont("Segoe UI", 24)).grid(
-                row=0, column=0, rowspan=2, padx=12, pady=10)
+                row=0, column=0, rowspan=3, padx=12, pady=10)
         rx, ry = info["rel"]
         ctk.CTkLabel(row, text=name, text_color=TEXT, font=ctk.CTkFont("Segoe UI", 14, "bold")).grid(
             row=0, column=1, sticky="sw", pady=(10, 0))
         ctk.CTkLabel(row, text=f"x {rx:.4f}  y {ry:.4f}", text_color=MUTED,
-                     font=ctk.CTkFont("Consolas", 11)).grid(row=1, column=1, sticky="nw", pady=(0, 10))
+                     font=ctk.CTkFont("Consolas", 11)).grid(row=1, column=1, sticky="nw")
+        # which snip this click belongs to (e.g. "Attack" point -> "Attack_Button" snip)
+        info_line = ctk.CTkFrame(row, fg_color="transparent")
+        info_line.grid(row=2, column=1, columnspan=2, sticky="w", pady=(2, 10))
+        ctk.CTkLabel(info_line, text="Snip:", text_color=MUTED,
+                     font=ctk.CTkFont("Segoe UI", 11)).pack(side="left")
+        choices = [NO_SNIP] + list(snips.load_all())
+        current = info.get("snip") if info.get("snip") in choices else NO_SNIP
+        ctk.CTkOptionMenu(info_line, values=choices, width=130, height=24,
+                          font=ctk.CTkFont("Segoe UI", 11), dropdown_font=ctk.CTkFont("Segoe UI", 11),
+                          fg_color="white", button_color=ACCENT, button_hover_color=ACCENT_HOVER,
+                          text_color=TEXT, dropdown_fg_color="white", dropdown_text_color=TEXT,
+                          dropdown_hover_color=NAV_HOVER, variable=tk.StringVar(value=current),
+                          command=lambda v: points.assign_snip(name, None if v == NO_SNIP else v)
+                          ).pack(side="left", padx=(4, 0))
         btns = ctk.CTkFrame(row, fg_color="transparent")
-        btns.grid(row=0, column=2, rowspan=2, padx=(4, 10))
+        btns.grid(row=0, column=2, rowspan=2, padx=(4, 10), pady=(10, 0))
         small = {"width": 62, "height": 26, "font": ctk.CTkFont("Segoe UI", 11)}
         ghost = GHOST
         ctk.CTkButton(btns, text="Preview", command=lambda: self.preview_point(name), **small, **ghost).pack(side="left", padx=2)
