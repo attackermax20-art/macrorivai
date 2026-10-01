@@ -26,8 +26,8 @@
   "reward_troops": "",
   "reward_fallback": "most",
   "wall_upgrade_enabled": true,
-  "wall_min_gold": 21000000,
-  "wall_min_elixir": 21000000,
+  "wall_min_gold": 10000000,
+  "wall_min_elixir": 10000000,
   "wall_mode": "any",
   "snips": {
     "Attack_Loot": {
@@ -551,6 +551,36 @@
             0.57372,
             0.19131,
             0.14243
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        }
+      ]
+    },
+    "troop_bar": {
+      "images": [
+        {
+          "file": "troop_bar_1.png",
+          "rel": [
+            0.07167,
+            0.82548,
+            0.85497,
+            0.16249
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        },
+        {
+          "file": "troop_bar_2.png",
+          "rel": [
+            0.07167,
+            0.82548,
+            0.85497,
+            0.16249
           ],
           "base": [
             1772,

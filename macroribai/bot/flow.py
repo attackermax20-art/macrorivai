@@ -6,7 +6,7 @@ that snip (Settings > Click Points > Snip). Stops early if `stop` is set.
 import threading
 import time
 
-from .. import attacks, config, detect, log, mouse, points, replay, verify, walls
+from .. import attacks, config, detect, leftovers, log, mouse, points, replay, verify, walls
 
 # (what the user sees, snip that proves we're on that screen, what we click)
 START_STEPS = [
@@ -231,6 +231,12 @@ def run_attack(stop, pause, folder, event=None):
     except replay.Stopped:
         log.log("Stopped")
         return False
+    if config.get("leftovers_enabled"):          # event helper (Settings > Update), OFF = as before
+        try:
+            leftovers.deploy(folder, lambda: checkpoint(stop, pause))
+        except Stopped:
+            log.log("Stopped")
+            return False
     log.log("Attack deployed")
     return True
 
