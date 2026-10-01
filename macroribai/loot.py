@@ -1,7 +1,8 @@
 """Read enemy loot (Gold / Elixir / Dark Elixir) from the 'Attack_Loot' snip area.
 
 The area holds 3 stacked rows: icon on the left, number on the right. Each row is
-cropped, the bright number text is isolated, then OCR reads digits only.
+cropped and only digit-shaped, near-white blobs on one baseline are kept (busy
+backgrounds such as troops are dropped), then OCR reads digits only.
 """
 import re
 
@@ -11,7 +12,8 @@ import numpy as np
 from . import vision
 
 ROWS = ("gold", "elixir", "dark")
-NUMBER_X = 0.22   # numbers start right of the icons (fraction of the area width)
+NUMBER_X = 0.22          # numbers start right of the icons (fraction of the area width)
+V_MIN, S_MAX = 185, 70   # digit colour: bright, almost no saturation (tested on busy bases)
 
 
 def _row_crops(bgr):
@@ -21,23 +23,31 @@ def _row_crops(bgr):
     return [bgr[int(i * rh):int((i + 1) * rh), x0:] for i in range(3)]
 
 
-def _prep(crop, gap=8):
-    """Keep only the bright (white/cream) digits -> black text on white, upscaled.
-
-    Small blobs (sparkles, leaves) are dropped, and a gap is put between glyphs so
-    narrow digits like '111' are not read as one.
-    """
-    big = cv2.resize(crop, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
-    hsv = cv2.cvtColor(big, cv2.COLOR_BGR2HSV)
-    m = cv2.inRange(hsv, (0, 0, 175), (180, 90, 255))   # bright, low saturation
+def _digit_mask(crop):
+    """Mask of the digits only + (center_y, digit_height) in crop px, or None if none found."""
+    hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+    m = cv2.inRange(hsv, (0, 0, V_MIN), (180, S_MAX, 255))
+    H = crop.shape[0]
     n, lab, st, _ = cv2.connectedComponentsWithStats(m)
-    if n > 1:
-        hmax = st[1:, cv2.CC_STAT_HEIGHT].max()
-        keep = np.zeros_like(m)
-        for i in range(1, n):
-            if st[i, cv2.CC_STAT_HEIGHT] >= 0.6 * hmax:   # digit-height blobs only
-                keep[lab == i] = 255
-        m = keep
+    cand = []
+    for i in range(1, n):
+        x, y, w, h, area = st[i]
+        if 0.30 * H <= h <= 0.80 * H and w <= 1.2 * h and area >= 0.15 * w * h:   # digit-shaped
+            cand.append((i, y + h / 2, h))
+    keep = np.zeros_like(m)
+    if not cand:
+        return keep, None
+    mid = float(np.median([c[1] for c in cand]))
+    hmed = float(np.median([c[2] for c in cand]))
+    for i, cy, h in cand:
+        if abs(cy - mid) <= 0.2 * H and 0.7 * hmed <= h <= 1.3 * hmed:              # same baseline/size
+            keep[lab == i] = 255
+    return keep, (mid, hmed)
+
+
+def _prep(mask, gap=8):
+    """Upscale, put a gap between glyphs (so '111' stays 3 digits), black-on-white for OCR."""
+    m = cv2.resize(mask, None, fx=3, fy=3, interpolation=cv2.INTER_NEAREST)
     cols = np.where(m.max(axis=0) > 0)[0]
     if len(cols):
         runs, start = [], cols[0]
@@ -62,6 +72,17 @@ def _read_number(img):
     return int(digits) if digits else None
 
 
-def read_loot(bgr):
-    """bgr: numpy image of the loot area. Returns {"gold": int|None, "elixir": ..., "dark": ...}."""
-    return {name: _read_number(_prep(crop)) for name, crop in zip(ROWS, _row_crops(bgr))}
+def read_loot(bgr, layout=None):
+    """bgr: numpy image of the loot area. Returns {"gold": int|None, "elixir": ..., "dark": ...}.
+
+    If `layout` (a dict) is given it is filled with {name: (center_y, digit_height)} in
+    area pixels, so the HUD can line up with each number at the same size.
+    """
+    out = {}
+    rh = bgr.shape[0] / 3
+    for i, (name, crop) in enumerate(zip(ROWS, _row_crops(bgr))):
+        mask, pos = _digit_mask(crop)
+        out[name] = _read_number(_prep(mask)) if pos else None
+        if layout is not None and pos:
+            layout[name] = (i * rh + pos[0], pos[1])
+    return out

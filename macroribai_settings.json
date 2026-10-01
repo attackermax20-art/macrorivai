@@ -12,6 +12,7 @@
   "min_gold": 1000000,
   "min_elixir": 1000000,
   "min_dark": 0,
+  "loot_mode": "any",
   "wall_upgrade_enabled": false,
   "snips": {
     "Attack_Loot": {

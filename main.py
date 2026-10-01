@@ -61,6 +61,7 @@ if __name__ == "__main__":
     app = None
     settings_win = None
     start_dialog = None
+    last_layout = {}
     loot_hud = None
     results = queue.Queue()     # worker threads -> UI thread
     scanning = threading.Event()
@@ -118,12 +119,16 @@ if __name__ == "__main__":
             raise RuntimeError("loot area missing")
         x, y, w, h = area
         bgr = cv2.cvtColor(np.array(ImageGrab.grab((x, y, x + w, y + h))), cv2.COLOR_RGB2BGR)
-        return read_loot(bgr)
+        layout = {}
+        values = read_loot(bgr, layout)
+        last_layout.clear()
+        last_layout.update(layout)   # where each number sits, for the HUD
+        return values
 
     def show_loot(values):
         area = loot_area()
         if area:
-            results.put(("hud", area, values))   # HUD is drawn on the UI thread
+            results.put(("hud", area, (values, dict(last_layout))))   # HUD is drawn on the UI thread
 
     def toggle_pause():
         if not bot_running.is_set():
@@ -143,7 +148,8 @@ if __name__ == "__main__":
         x, y, w, h = area
         shot = ImageGrab.grab((x, y, x + w, y + h))
         bgr = cv2.cvtColor(np.array(shot), cv2.COLOR_RGB2BGR)
-        results.put(("loot", area, read_loot(bgr)))
+        layout = {}
+        results.put(("loot", area, (read_loot(bgr, layout), layout)))
 
     def scan_screen():
         """Which saved snips are visible right now -> which screen the game is on."""
@@ -177,9 +183,10 @@ if __name__ == "__main__":
             while True:
                 kind, area, data = results.get_nowait()
                 if kind == "hud":
-                    loot_hud.show(area, data)
+                    loot_hud.show(area, *data)
                 elif kind == "loot":
-                    loot_hud.show(area, data)
+                    loot_hud.show(area, *data)
+                    data = data[0]
                     fmt = lambda v: f"{v:,}" if v is not None else "?"  # noqa: E731
                     log.log(f"Loot: G {fmt(data['gold'])} · E {fmt(data['elixir'])} · D {fmt(data['dark'])}")
                 else:

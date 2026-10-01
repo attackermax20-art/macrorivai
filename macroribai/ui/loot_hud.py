@@ -26,20 +26,29 @@ class LootHud(tk.Toplevel):
         self.update_idletasks()
         _click_through(self)
 
-    def show(self, area, values, seconds=10):
-        """area: (x, y, w, h) screen box of the loot. values: {"gold": int|None, ...}."""
+    def show(self, area, values, layout=None, seconds=10):
+        """area: (x, y, w, h) screen box of the loot. values: {"gold": int|None, ...}.
+
+        layout: {"gold": (center_y, digit_height), ...} in area px (from loot.read_loot), so
+        each line sits level with its number and uses the same digit size.
+        """
         x, y, w, h = area
         row_h = h / 3
+        layout = layout or {}
+        sizes = [d for _, d in layout.values()]
+        digit_h = sum(sizes) / len(sizes) if sizes else 0
+        # tk: negative size = pixels; digits are ~72% of the font's pixel size
+        font = ("Segoe UI", -max(10, round(digit_h / 0.72)), "bold") if digit_h else FONT
         c = self.c
         c.delete("all")
         width = 10
         for i, key in enumerate(("gold", "elixir", "dark")):
             v = values.get(key)
             txt = f"{LABELS[key]}: {v:,}" if v is not None else f"{LABELS[key]}: ?"
-            cy = row_h * i + row_h / 2
+            cy = layout[key][0] if key in layout else row_h * i + row_h / 2
             for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1), (1, 1)):  # dark outline, readable anywhere
-                c.create_text(4 + dx, cy + dy, text=txt, anchor="w", font=FONT, fill="#111111")
-            tid = c.create_text(4, cy, text=txt, anchor="w", font=FONT, fill=COLORS[key])
+                c.create_text(4 + dx, cy + dy, text=txt, anchor="w", font=font, fill="#111111")
+            tid = c.create_text(4, cy, text=txt, anchor="w", font=font, fill=COLORS[key])
             width = max(width, c.bbox(tid)[2] + 6)
         c.config(width=width, height=int(h))
         self.geometry(f"{width}x{int(h)}+{int(x + w + 6)}+{int(y)}")
