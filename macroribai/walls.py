@@ -301,8 +301,10 @@ def currency_ok(resource):
     if not region or not info:
         return True, "no button snip to check"          # nothing to compare with: as before
     x, y, w, h = snips.to_screen(info["images"][0]["rel"], region)
-    top, bottom = max(region[1], int(y - h * 0.40)), int(y + h * 0.25)
-    img = cv2.cvtColor(np.array(ImageGrab.grab((x, top, x + w, bottom))), cv2.COLOR_RGB2BGR)
+    # the icon sits at the button's top-right corner, next to the price
+    top, bottom = max(region[1], int(y - h * 0.20)), int(y + h * 0.12)
+    left, right = int(x + w * 0.72), int(x + w * 0.98)
+    img = cv2.cvtColor(np.array(ImageGrab.grab((left, top, right, bottom))), cv2.COLOR_RGB2BGR)
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV).reshape(-1, 3)
     vivid = hsv[(hsv[:, 1] > 120) & (hsv[:, 2] > 140)]
     yellow = int(((vivid[:, 0] >= 15) & (vivid[:, 0] <= 40)).sum())

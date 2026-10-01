@@ -25,6 +25,7 @@
   "reward_prefer": "loot",
   "reward_troops": "",
   "reward_fallback": "most",
+  "leftovers_enabled": true,
   "wall_upgrade_enabled": true,
   "wall_min_gold": 10000000,
   "wall_min_elixir": 10000000,
@@ -522,6 +523,19 @@
             1772,
             997
           ]
+        },
+        {
+          "file": "upgrade_using_gold_2.png",
+          "rel": [
+            0.5079,
+            0.72618,
+            0.0965,
+            0.13842
+          ],
+          "base": [
+            1772,
+            997
+          ]
         }
       ]
     },
@@ -529,6 +543,19 @@
       "images": [
         {
           "file": "upgrade_using_elixir_1.png",
+          "rel": [
+            0.61964,
+            0.72818,
+            0.09424,
+            0.13641
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        },
+        {
+          "file": "upgrade_using_elixir_2.png",
           "rel": [
             0.61964,
             0.72818,
@@ -658,28 +685,32 @@
         0.4447,
         0.82247
       ],
-      "file": "upgrade_wall_count.png"
+      "file": "upgrade_wall_count.png",
+      "snip": "upgrade_wall_count"
     },
     "upgrade_using_gold": {
       "rel": [
         0.55869,
         0.82949
       ],
-      "file": "upgrade_using_gold.png"
+      "file": "upgrade_using_gold.png",
+      "snip": "upgrade_using_gold"
     },
     "okay_upgrade": {
       "rel": [
         0.61343,
         0.67402
       ],
-      "file": "okay_upgrade.png"
+      "file": "okay_upgrade.png",
+      "snip": "okay_upgrade"
     },
     "upgrade_using_elixir": {
       "rel": [
         0.66986,
         0.83751
       ],
-      "file": "upgrade_using_elixir.png"
+      "file": "upgrade_using_elixir.png",
+      "snip": "upgrade_using_elixir"
     },
     "connection_lost_reload": {
       "rel": [
