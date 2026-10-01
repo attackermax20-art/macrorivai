@@ -98,7 +98,7 @@ class FlashBox(tk.Toplevel):
 
 
 class SettingsWindow(ctk.CTkToplevel):
-    PAGES = ("Game Screen", "Snips", "Click Points", "Attacks", "Halloween Event")
+    PAGES = ("Game Screen", "Snips", "Click Points", "Attacks", "Halloween Event", "Log")
 
     def __init__(self, master):
         super().__init__(master)
@@ -173,7 +173,7 @@ class SettingsWindow(ctk.CTkToplevel):
         self._thumbs = []
         {"Game Screen": self._page_game_screen, "Snips": self._page_snips,
          "Click Points": self._page_points, "Attacks": self._page_attacks,
-         "Halloween Event": self._page_update}[name]()
+         "Halloween Event": self._page_update, "Log": self._page_log}[name]()
 
     def _header(self, title, subtitle):
         ctk.CTkLabel(self.content, text=title, text_color=TEXT,
@@ -549,6 +549,63 @@ class SettingsWindow(ctk.CTkToplevel):
         if messagebox.askyesno("Deploy path", "Remove the recorded deploy path?", parent=self):
             config.update(leftovers_path=None)
             self.show_page("Halloween Event")
+
+    # ---------- page: Log ----------
+    def _page_log(self):
+        from .. import log as status_log
+        top = ctk.CTkFrame(self.content, fg_color="transparent")
+        top.pack(fill="x")
+        left = ctk.CTkFrame(top, fg_color="transparent")
+        left.pack(side="left", fill="x", expand=True)
+        ctk.CTkLabel(left, text="Log", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 18, "bold")).pack(anchor="w")
+        ctk.CTkLabel(left, text="Everything the bot did, newest at the bottom (updates by itself).",
+                     text_color=MUTED, font=ctk.CTkFont("Segoe UI", 12)).pack(anchor="w", pady=(2, 0))
+        small = {"width": 62, "height": 28, "font": ctk.CTkFont("Segoe UI", 11)}
+        self._danger_btn(top, "Clear", lambda: self._clear_log(status_log), **small).pack(side="right", padx=2)
+        ctk.CTkButton(top, text="Open file", command=lambda: self._open_log(status_log), **small, **GHOST).pack(
+            side="right", padx=2)
+        box = ctk.CTkTextbox(self.content, fg_color="white", border_width=1, border_color=BORDER, text_color=TEXT,
+                             font=ctk.CTkFont("Consolas", 11), wrap="none")
+        box.pack(fill="both", expand=True, pady=(12, 0))
+        self._log_box = box
+        self._log_size = -1
+        self._refresh_log(status_log)
+
+    def _refresh_log(self, status_log, lines=400):
+        box = getattr(self, "_log_box", None)
+        if box is None or not box.winfo_exists():
+            return
+        try:
+            size = os.path.getsize(status_log.LOG_FILE)
+        except OSError:
+            size = 0
+        if size != self._log_size:                       # only redraw when the file changed
+            self._log_size = size
+            try:
+                with open(status_log.LOG_FILE, encoding="utf-8") as f:
+                    text = "".join(f.readlines()[-lines:])
+            except OSError:
+                text = "(no log yet)"
+            at_end = box.yview()[1] > 0.98
+            box.configure(state="normal")
+            box.delete("1.0", "end")
+            box.insert("end", text)
+            box.configure(state="disabled")
+            if at_end or self._log_size == size:
+                box.see("end")
+        self.after(1000, lambda: self._refresh_log(status_log))
+
+    def _open_log(self, status_log):
+        if os.path.exists(status_log.LOG_FILE):
+            os.startfile(status_log.LOG_FILE)
+
+    def _clear_log(self, status_log):
+        if messagebox.askyesno("Clear log", "Delete everything in the log?", parent=self):
+            try:
+                open(status_log.LOG_FILE, "w", encoding="utf-8").close()
+            except OSError:
+                pass
+            self._log_size = -1
 
     # ---------- page: Attacks ----------
     def _page_attacks(self):

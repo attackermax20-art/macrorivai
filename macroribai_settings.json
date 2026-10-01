@@ -13,7 +13,7 @@
   "min_elixir": 1000000,
   "min_dark": 0,
   "zoom_out_steps": 10,
-  "auto_end_enabled": false,
+  "auto_end_enabled": true,
   "auto_end_percent": 50,
   "no_end_gold": 0,
   "no_end_elixir": 0,
@@ -28,7 +28,7 @@
     "star_bonus"
   ],
   "reward_enabled": true,
-  "reward_prefer": "troops",
+  "reward_prefer": "loot",
   "reward_troops": "",
   "reward_fallback": "most",
   "reward_loot_types": [
