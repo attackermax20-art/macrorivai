@@ -142,11 +142,45 @@ def read_price(img, name_box, with_box=False):
     return (price, currency, pbox) if with_box else (price, currency)
 
 
-def scroll_down(box):
-    """Drag the list up by about half its height (slow, with a pause, so it doesn't fling)."""
+def scroll_down(box, px=None):
+    """Drag the list up by `px` (default: half its height), slowly and with a pause so it doesn't fling."""
     x, y, w, h = box
+    px = h * 0.5 if px is None else px
     cx = x + w * 0.25                 # left side: on the names, away from buttons
-    mouse.drag(cx, y + h * 0.80, cx, y + h * 0.30, duration=0.6, hold_end=0.3)
+    start = y + h * 0.85
+    mouse.drag(cx, start, cx, start - px, duration=0.6, hold_end=0.3)
+
+
+def walls_in(img, box, rows=None):
+    """Wall rows in a list screenshot (see find_walls for the dict format)."""
+    out = []
+    for t, b in name_rows(rows if rows is not None else read_rows(img), img.shape[1]):
+        if not WALL_RE.match(t) or re.search(r"level", t, re.I):
+            continue
+        label = wall_label(t)
+        price, currency, pb = read_price(img, b, with_box=True)
+        out.append({"label": label, "count": int(label[6:]) if label[6:].isdigit() else None,
+                    "price": price, "currency": currency,
+                    "box": (box[0] + b[0], box[1] + b[1], b[2], b[3]),
+                    "price_box": (box[0] + pb[0], box[1] + pb[1], pb[2], pb[3]) if pb else None})
+    return out
+
+
+REVEAL_MARGIN = 12      # px kept between the top found wall and the top of the list
+
+
+def reveal_more(box, found):
+    """Scroll a little so rows below come into view, but never past the first wall we found.
+    Returns the walls on screen afterwards (with fresh positions), or `found` if no room to scroll."""
+    top_gap = min(w["box"][1] for w in found) - box[1] - REVEAL_MARGIN
+    px = min(top_gap, box[3] * 0.45)
+    if px < box[3] * 0.08:            # the walls are already at the top: nothing to gain
+        return found
+    log.log("Walls found - scrolling a bit to see more below")
+    scroll_down(box, px)
+    time.sleep(0.6)
+    again = walls_in(grab_list(box), box)
+    return again if len(again) >= len(found) else found
 
 
 def find_walls(stop=None):
@@ -166,22 +200,13 @@ def find_walls(stop=None):
             return []
         log.log("Searching for walls..." if n == 0 else f"Searching for walls (scroll {n})...")
         img = grab_list(box)
-        rows = read_rows(img)
+        rows = read_rows(img)   # also used to notice the end of the list
         if not rows:
             log.log("Recommended Upgrades list not found")
             return []
-        walls = []
-        for t, b in name_rows(rows, img.shape[1]):
-            if not WALL_RE.match(t) or re.search(r"level", t, re.I):
-                continue
-            label = wall_label(t)
-            price, currency, pb = read_price(img, b, with_box=True)
-            walls.append({"label": label, "count": int(label[6:]) if label[6:].isdigit() else None,
-                          "price": price, "currency": currency,
-                          "box": (box[0] + b[0], box[1] + b[1], b[2], b[3]),
-                          "price_box": (box[0] + pb[0], box[1] + pb[1], pb[2], pb[3]) if pb else None})
+        walls = walls_in(img, box, rows)
         if walls:
-            return walls
+            return reveal_more(box, walls)
         texts = [t for t, _ in rows]
         if texts == last:                     # list didn't move: we're at the end
             log.log("End of list - no walls")
