@@ -23,10 +23,15 @@ def _row_crops(bgr):
     return [bgr[int(i * rh):int((i + 1) * rh), x0:] for i in range(3)]
 
 
-def _digit_mask(crop):
-    """Mask of the digits only + (center_y, digit_height) in crop px, or None if none found."""
+def _digit_mask(crop, red=False):
+    """Mask of the digits only + (center_y, digit_height) in crop px, or None if none found.
+
+    red=True also accepts red digits (prices you can't afford yet).
+    """
     hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
     m = cv2.inRange(hsv, (0, 0, V_MIN), (180, S_MAX, 255))
+    if red:
+        m |= cv2.inRange(hsv, (0, 130, 170), (8, 255, 255)) | cv2.inRange(hsv, (172, 130, 170), (180, 255, 255))
     H = crop.shape[0]
     n, lab, st, _ = cv2.connectedComponentsWithStats(m)
     cand = []
