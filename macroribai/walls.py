@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 from PIL import ImageGrab
 
-from . import config, digits, log, loot, mouse, points, snips, verify, vision
+from . import config, digits, log, loot, mouse, points, snips, stats, verify, vision
 
 LIST_SNIP = "recommended_upgrades"     # snip = the list area
 OPEN_POINT = "recommended_upgrades"    # click point = the builder icon that opens the list
@@ -432,4 +432,5 @@ def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
     _check(stop)
     _press(OKAY_POINT, 1.0, stop)
     log.log(f"Upgraded {n} wall(s) with {resource}")
+    stats.walls_upgraded(n, resource, price * n)
     return n

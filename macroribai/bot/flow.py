@@ -6,7 +6,7 @@ that snip (Settings > Click Points > Snip). Stops early if `stop` is set.
 import threading
 import time
 
-from .. import attacks, config, detect, leftovers, log, mouse, points, replay, snips, verify, walls
+from .. import attacks, config, detect, leftovers, log, mouse, points, replay, snips, stats, verify, walls
 
 # (what the user sees, snip that proves we're on that screen, what we click)
 START_STEPS = [
@@ -467,6 +467,7 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
             return False
         rounds += 1
         log.log(f"Attack #{rounds} done")
+        stats.attack_done()
         return True
 
     while not stop.is_set():

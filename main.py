@@ -2,6 +2,7 @@
 import ctypes
 import os
 import queue
+import subprocess
 import threading
 import time
 import winsound
@@ -15,7 +16,7 @@ import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 from PIL import ImageGrab  # noqa: E402
 
-from macroribai import config, detect, log, reward, snips, vision, walls  # noqa: E402
+from macroribai import config, detect, log, reward, snips, stats, vision, walls  # noqa: E402
 from macroribai.bot import flow  # noqa: E402
 from macroribai.recorder import Recorder  # noqa: E402
 from macroribai.loot import read_loot, read_number_area, read_percent  # noqa: E402
@@ -99,18 +100,32 @@ if __name__ == "__main__":
             settings_win.destroy()
         start_dialog = StartDialog(app, run_bot)
 
-    def run_bot(mins, mode, attack, end_pct, stop_at, wall_gold, no_end=None):
+    def run_bot(mins, mode, attack, end_pct, stop_at, wall_gold, no_end=None, shutdown=None):
         if bot_running.is_set():
             return
         bot_stop.clear()
         bot_pause.clear()
         bot_running.set()
+        stats.start()
         log.log(f"Looking for {flow.fmt_loot(mins)} ({mode}) · attack: {attack or 'none'}"
                 + (f" · end at {end_pct}%" if end_pct else "")
                 + (f" · stop at my {flow.fmt_loot(stop_at[0])} ({stop_at[1]})" if stop_at else "")
                 + (" · walls at " + ", ".join(f"{k} {wall_gold[k]:,}" for k in ("gold", "elixir")
                                               if wall_gold.get(k)) + f" ({wall_gold.get('mode', 'any')})"
-                   if wall_gold else ""))
+                   if wall_gold else "")
+                + (f" · shutdown after {shutdown[0]:g} h" + (" (PC off)" if shutdown[1] else "") if shutdown else ""))
+        timer = {"fired": False}
+
+        def shutdown_timer():
+            """Auto shutdown: after the set hours, stop the bot (and turn the PC off if chosen)."""
+            end = time.time() + shutdown[0] * 3600
+            while bot_running.is_set() and time.time() < end:
+                time.sleep(1)
+            if bot_running.is_set():
+                timer["fired"] = True
+                log.log(f"Auto shutdown: {shutdown[0]:g} hours reached - stopping")
+                bot_stop.set()
+                bot_pause.clear()
 
         def work():
             try:
@@ -124,8 +139,15 @@ if __name__ == "__main__":
                 log.log(f"Error: {e}")
             finally:
                 bot_running.clear()
+                stats.stop()       # saves the run, so it still shows after the PC restarts
+                if timer["fired"] and shutdown and shutdown[1]:
+                    log.log("Turning off the PC in 60 seconds (cancel: run 'shutdown /a')")
+                    subprocess.Popen(["shutdown", "/s", "/t", "60", "/c", "Macroribai: auto shutdown"],
+                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
         threading.Thread(target=work, daemon=True).start()
+        if shutdown:
+            threading.Thread(target=shutdown_timer, daemon=True).start()
 
     def read_enemy_loot():
         """Worker thread: OCR the loot area -> {"gold", "elixir", "dark"}."""

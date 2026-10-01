@@ -28,6 +28,11 @@ DEFAULTS = {
     "auto_stop_elixir": 0,
     "auto_stop_dark": 0,
     "loot_mode": "any",  # "any" = one resource is enough, "all" = every set minimum must be met
+    "stats_total": {"seconds": 0.0, "attacks": 0, "walls": 0},   # all-time stats (Settings > Stats)
+    "stats_last_run": None,      # the last run, kept so it shows after reopening the app
+    "auto_shutdown_enabled": False,
+    "auto_shutdown_hours": 5.0,
+    "auto_shutdown_pc": False,   # also turn the PC off (60 s warning, cancel with: shutdown /a)
     "popups": ["star_bonus"],    # snips of popups to close (plus any snip named popup_...)
     "reward_enabled": False,     # event: 'Pick a Reward' cards during battle (Settings > Update)
     "reward_prefer": "loot",     # "loot" or "troops"

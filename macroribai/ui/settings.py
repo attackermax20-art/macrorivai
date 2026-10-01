@@ -98,7 +98,7 @@ class FlashBox(tk.Toplevel):
 
 
 class SettingsWindow(ctk.CTkToplevel):
-    PAGES = ("Game Screen", "Snips", "Click Points", "Attacks", "Halloween Event", "Log")
+    PAGES = ("Game Screen", "Snips", "Click Points", "Attacks", "Halloween Event", "Stats")
 
     def __init__(self, master):
         super().__init__(master)
@@ -173,7 +173,7 @@ class SettingsWindow(ctk.CTkToplevel):
         self._thumbs = []
         {"Game Screen": self._page_game_screen, "Snips": self._page_snips,
          "Click Points": self._page_points, "Attacks": self._page_attacks,
-         "Halloween Event": self._page_update, "Log": self._page_log}[name]()
+         "Halloween Event": self._page_update, "Stats": self._page_stats}[name]()
 
     def _header(self, title, subtitle):
         ctk.CTkLabel(self.content, text=title, text_color=TEXT,
@@ -550,7 +550,59 @@ class SettingsWindow(ctk.CTkToplevel):
             config.update(leftovers_path=None)
             self.show_page("Halloween Event")
 
-    # ---------- page: Log ----------
+    # ---------- page: Stats ----------
+    STAT_ROWS = (("Running time", "time"), ("Attacks", "attacks"), ("Attacks / hour", "per_hour"),
+                 ("Attacks / 30 min", "per_30"), ("Walls upgraded", "walls"), ("Walls / hour", "walls_hour"),
+                 ("Walls / 30 min", "walls_30"), ("Minutes / wall", "min_per_wall"),
+                 ("Gold spent on walls", "gold_spent"), ("Elixir spent on walls", "elixir_spent"))
+
+    def _page_stats(self):
+        top = ctk.CTkFrame(self.content, fg_color="transparent")
+        top.pack(fill="x")
+        left = ctk.CTkFrame(top, fg_color="transparent")
+        left.pack(side="left", fill="x", expand=True)
+        ctk.CTkLabel(left, text="Stats", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 18, "bold")).pack(anchor="w")
+        self._stats_state = ctk.CTkLabel(left, text="", text_color=MUTED, font=ctk.CTkFont("Segoe UI", 12))
+        self._stats_state.pack(anchor="w", pady=(2, 0))
+
+        sf = ctk.CTkScrollableFrame(self.content, fg_color="transparent",
+                                    scrollbar_button_color="#d1d5db", scrollbar_button_hover_color="#b8bec6")
+        sf.pack(fill="both", expand=True, pady=(10, 0))
+        card = self._card(sf)
+        for c in (0, 1):
+            card.grid_columnconfigure(c, weight=1)
+        self._stat_cells = {}
+        for r, (label, key) in enumerate(self.STAT_ROWS, start=1):
+            ctk.CTkLabel(card, text=label, text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13)).grid(
+                row=r, column=0, sticky="w", padx=18, pady=(14 if r == 1 else 4, 4))
+            cell = ctk.CTkLabel(card, text="-", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 17, "bold"))
+            cell.grid(row=r, column=1, sticky="e", padx=24, pady=(14 if r == 1 else 4, 4))
+            self._stat_cells[("run", key)] = cell
+        ctk.CTkLabel(card, text="", height=6).grid(row=len(self.STAT_ROWS) + 1, column=0)
+        self._refresh_stats()
+
+    def _refresh_stats(self):
+        from .. import stats
+        cells = getattr(self, "_stat_cells", None)
+        if not cells or not next(iter(cells.values())).winfo_exists():
+            return
+        snap = stats.snapshot()
+        ended = snap["run"].get("ended")
+        self._stats_state.configure(text="Bot is running" if snap["running"] else
+                                    (f"Bot is stopped · last run ended {ended}" if ended else "Bot is stopped"))
+        for which in ("run",):
+            d = snap[which]
+            values = {"time": stats.fmt_time(d["seconds"]), "attacks": f"{d['attacks']:,}",
+                      "per_hour": f"{d['per_hour']:.1f}", "per_30": f"{d['per_hour'] / 2:.1f}",
+                      "walls": f"{d['walls']:,}", "walls_hour": f"{d['walls_per_hour']:.1f}",
+                      "walls_30": f"{d['walls_per_hour'] / 2:.1f}",
+                      "min_per_wall": f"{d['min_per_wall']:.1f}" if d["min_per_wall"] is not None else "-",
+                      "gold_spent": f"{d['gold_spent']:,}", "elixir_spent": f"{d['elixir_spent']:,}"}
+            for key, v in values.items():
+                cells[(which, key)].configure(text=v)
+        self.after(1000, self._refresh_stats)
+
+    # ---------- page: Log (kept for development, not shown) ----------
     def _page_log(self):
         from .. import log as status_log
         top = ctk.CTkFrame(self.content, fg_color="transparent")
