@@ -25,17 +25,17 @@
   "auto_stop_dark": 500000,
   "loot_mode": "any",
   "stats_total": {
-    "seconds": 897.9368393421173,
-    "attacks": 11,
+    "seconds": 1317.0243294239044,
+    "attacks": 18,
     "walls": 9
   },
   "stats_last_run": {
     "seconds": 0.0,
-    "attacks": 0,
-    "walls": 9,
-    "gold_spent": 27000000,
+    "attacks": 1,
+    "walls": 0,
+    "gold_spent": 0,
     "elixir_spent": 0,
-    "ended": "2026-10-02 00:25"
+    "ended": "2026-10-02 00:39"
   },
   "auto_shutdown_enabled": true,
   "auto_shutdown_hours": 4.0,

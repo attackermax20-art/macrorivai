@@ -131,6 +131,9 @@ def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_
                             raise Stopped
                         did_walls = False
                         for res, target in walls_to_upgrade(mine, wall_gold):
+                            if mine.get(res) is None:          # not read this time: skip, never guess
+                                log.log(f"My {res} unknown - no wall upgrade with {res} this time")
+                                continue
                             log.log(f"Upgrading walls with {res} (my {res} {mine[res]:,})")
                             did_walls = True
                             try:
@@ -409,6 +412,8 @@ def detect_stage(stop, pause=None, timeout=DETECT_TIMEOUT, event=None):
         for stage, names in STAGES:
             for name in names:
                 if detect.find_snip(name)[0]:
+                    if stage == "surrender_confirm" and detect.find_snip(HOME_SNIP)[0]:
+                        continue    # that Okay belongs to a home popup (e.g. Upgrade Walls), not a surrender
                     return stage
         time.sleep(POLL)
     return None

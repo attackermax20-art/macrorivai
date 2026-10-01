@@ -323,23 +323,29 @@ def price_is_red(img):
 
 
 CONFIRM_SNIP = "new_wall_price_check"    # total price in the confirm window (dark digits, no spaces)
+CANCEL_POINT = "cancel_upgrade"          # Cancel button of that window (used when the total is wrong)
 
 
 def read_confirm_price():
-    """Total in the confirm window. Read twice at two sizes; None unless both reads agree."""
+    """Total in the confirm window ("...upgrade the selected Walls for 20000000 Gold?").
+    The whole line is read (the number moves with its length); the part between "for" and
+    "Gold/Elixir" is taken, look-alike letters fixed (O->0, l->1). Two reads must agree, else None."""
     region = config.get("game_region")
     info = snips.load_all().get(CONFIRM_SNIP)
     if not region or not info:
         raise WallError(f"missing: snip '{CONFIRM_SNIP}'")
     x, y, w, h = snips.to_screen(info["images"][0]["rel"], region)
-    pad = int(h * 0.3)                      # a little room around the number
-    img = cv2.cvtColor(np.array(ImageGrab.grab((x - pad, y - pad, x + w + pad, y + h + pad))), cv2.COLOR_RGB2GRAY)
+    gx, gy, gw, gh = region
+    pad = int(h * 0.3)
+    line = ImageGrab.grab((gx + int(gw * 0.25), y - pad, gx + int(gw * 0.75), y + h + pad))
+    gray = cv2.cvtColor(np.array(line), cv2.COLOR_RGB2GRAY)
     reads = []
-    for scale in (3, 4):
-        big = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
-        text = "".join(vision.reader().readtext(big, detail=0, paragraph=True, allowlist="0123456789 ,"))
-        d = re.sub(r"\D", "", text)
-        reads.append(int(d) if d else None)
+    for scale in (2, 3):
+        big = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+        text = " ".join(vision.reader().readtext(big, detail=0, paragraph=True))
+        m = re.search(r"for\s*(.+?)\s*(gold|elixir|dark|$)", text, re.I)
+        digits_txt = re.sub(r"\D", "", m.group(1).translate(_LOOKALIKE)) if m else ""
+        reads.append(int(digits_txt) if len(digits_txt) >= 3 else None)
     return reads[0] if reads[0] is not None and reads[0] == reads[1] else None
 
 
@@ -450,6 +456,11 @@ def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
     if total != price * n:
         log.log(f"Confirm price check failed: expected {price * n:,}, shows "
                 f"{f'{total:,}' if total is not None else 'nothing readable'} - not pressing Okay")
+        if CANCEL_POINT in (config.get("points") or {}):
+            mouse.click_point(CANCEL_POINT)
+            log.log("Pressed Cancel")
+        else:
+            log.log(f"No '{CANCEL_POINT}' click point - the confirm window stays open")
         return 0
     log.log(f"Confirm price OK ({total:,})")
     _press(OKAY_POINT, 1.0, stop)
