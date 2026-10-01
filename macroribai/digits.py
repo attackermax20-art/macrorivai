@@ -1,0 +1,80 @@
+"""Fast digit reader for Clash of Clans numbers: each glyph is matched against saved 0-9
+templates cut from real game screenshots (same font every time), so it is both quicker
+and more reliable than general OCR. Callers fall back to OCR when this isn't confident.
+"""
+import glob
+import os
+
+import cv2
+import numpy as np
+
+TEMPLATE_DIR = os.path.join(os.path.dirname(__file__), "assets", "digits")
+GLYPH_SIZE = (16, 24)        # w, h every glyph is normalised to
+MIN_SCORE = 0.80             # per-glyph similarity needed to trust a digit (1.0 = identical)
+
+_templates = None            # [(digit, normalised glyph)]
+
+
+def glyphs(mask):
+    """Digit blobs of a 0/255 mask, left to right: [(x, w, crop)]."""
+    n, lab, st, _ = cv2.connectedComponentsWithStats(mask)
+    out = []
+    for i in range(1, n):
+        x, y, w, h, _ = st[i]
+        out.append((x, w, (lab[y:y + h, x:x + w] == i).astype(np.uint8) * 255))
+    return sorted(out, key=lambda g: g[0])
+
+
+def normalise(crop):
+    g = cv2.resize(crop, GLYPH_SIZE, interpolation=cv2.INTER_AREA).astype(np.float32)
+    g -= g.mean()
+    norm = np.linalg.norm(g)
+    return g / norm if norm else g
+
+
+def templates():
+    global _templates
+    if _templates is None:
+        _templates = []
+        for path in glob.glob(os.path.join(TEMPLATE_DIR, "*.png")):
+            d = os.path.basename(path)[0]
+            img = cv2.imread(path, cv2.IMREAD_GRAYSCALE)
+            if d.isdigit() and img is not None:
+                _templates.append((d, normalise(img)))
+    return _templates
+
+
+def classify(crop):
+    """(digit, score) of the best matching template."""
+    g = normalise(crop)
+    best = ("?", -1.0)
+    for d, t in templates():
+        s = float((g * t).sum())   # correlation of two unit vectors
+        if s > best[1]:
+            best = (d, s)
+    return best
+
+
+def groups_ok(gl, digit_count):
+    """CoC writes numbers in groups of 3 from the right (e.g. 2 057 845). Check the gaps agree."""
+    if digit_count <= 3:
+        return True
+    gaps = [gl[i + 1][0] - (gl[i][0] + gl[i][1]) for i in range(len(gl) - 1)]
+    small = sorted(gaps)[len(gaps) // 2]          # typical gap inside a group
+    breaks = [i for i, g in enumerate(gaps) if g > small * 1.8 + 2]
+    expected = [i for i in range(len(gl) - 1) if (len(gl) - 1 - i) % 3 == 0]
+    return breaks == expected
+
+
+def read(mask):
+    """Number in a digit mask -> (value or None, confident: bool)."""
+    if not templates():
+        return None, False
+    gl = glyphs(mask)
+    if not gl:
+        return None, False
+    found = [classify(c) for _, _, c in gl]
+    digits = "".join(d for d, _ in found)
+    worst = min(s for _, s in found)
+    confident = worst >= MIN_SCORE and groups_ok(gl, len(gl))
+    return int(digits), confident

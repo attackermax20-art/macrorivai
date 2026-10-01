@@ -9,7 +9,7 @@ import re
 import cv2
 import numpy as np
 
-from . import vision
+from . import digits, vision
 
 ROWS = ("gold", "elixir", "dark")
 NUMBER_X = 0.22          # numbers start right of the icons (fraction of the area width)
@@ -72,10 +72,18 @@ def _read_number(img):
     return int(digits) if digits else None
 
 
+def _number_from_mask(mask):
+    """Fast digit templates first (~1 ms); OCR only when they aren't sure."""
+    value, confident = digits.read(mask)
+    if confident:
+        return value
+    return _read_number(_prep(mask))
+
+
 def read_number_area(bgr):
     """A single number in its own snip area (e.g. your home Gold) -> int or None."""
     mask, pos = _digit_mask(bgr)
-    return _read_number(_prep(mask)) if pos else None
+    return _number_from_mask(mask) if pos else None
 
 
 def read_percent(bgr):
@@ -114,7 +122,7 @@ def read_loot(bgr, layout=None):
     rh = bgr.shape[0] / 3
     for i, (name, crop) in enumerate(zip(ROWS, _row_crops(bgr))):
         mask, pos = _digit_mask(crop)
-        out[name] = _read_number(_prep(mask)) if pos else None
+        out[name] = _number_from_mask(mask) if pos else None
         if layout is not None and pos:
             layout[name] = (i * rh + pos[0], pos[1])
     return out
