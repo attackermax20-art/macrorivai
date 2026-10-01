@@ -6,7 +6,7 @@ that snip (Settings > Click Points > Snip). Stops early if `stop` is set.
 import threading
 import time
 
-from .. import attacks, config, detect, log, mouse, points, replay, walls
+from .. import attacks, config, detect, log, mouse, points, replay, verify, walls
 
 # (what the user sees, snip that proves we're on that screen, what we click)
 START_STEPS = [
@@ -147,7 +147,9 @@ def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_
                                 log.log(f"Home village not detected after walls ({score:.2f}) - stopped")
                                 return False
             log.log(click_msg)
-            mouse.click_point(point)
+            # zoom / loot reading / walls happened since the snip was seen: verify it again now
+            if not verify.click(point, lambda: checkpoint(stop, pause), label=label, snip=snip):
+                return False
             sleep(AFTER_CLICK, stop, pause)
         log.log("Attack started")
         return True
@@ -207,7 +209,9 @@ def run_search(stop, pause, mins, mode, read_loot, show_loot):
             if not found:
                 continue
             log.log("Loot too low - clicking Next")
-            mouse.click_point(point)
+            if not verify.click(point, lambda: checkpoint(stop, pause), timeout=3.0, label="Next",
+                                snip=SEARCH_SNIP):
+                continue
             last = values
             sleep(1.0, stop, pause)
     except Stopped:
@@ -275,7 +279,8 @@ def _click_when_seen(snip_names, label, stop, pause, fallback_point=None, timeou
         return False
     checkpoint(stop, pause)   # never click while paused
     log.log(f"{label} detected ({score:.2f}) - clicking")
-    mouse.click_point(point)
+    if not verify.click(point, lambda: checkpoint(stop, pause), label=label, snip=seen):
+        return False
     sleep(AFTER_CLICK, stop, pause)
     return True
 

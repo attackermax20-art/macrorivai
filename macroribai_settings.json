@@ -21,9 +21,13 @@
   "auto_stop_elixir": 25000000,
   "auto_stop_dark": 500000,
   "loot_mode": "any",
+  "reward_enabled": true,
+  "reward_prefer": "loot",
+  "reward_troops": "",
+  "reward_fallback": "most",
   "wall_upgrade_enabled": true,
-  "wall_min_gold": 22000000,
-  "wall_min_elixir": 22000000,
+  "wall_min_gold": 21000000,
+  "wall_min_elixir": 21000000,
   "wall_mode": "any",
   "snips": {
     "Attack_Loot": {
@@ -443,6 +447,23 @@
           ]
         }
       ]
+    },
+    "Connection_lost_reload": {
+      "images": [
+        {
+          "file": "Connection_lost_reload_1.png",
+          "rel": [
+            0.25621,
+            0.56369,
+            0.05926,
+            0.04313
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        }
+      ]
     }
   },
   "points": {
@@ -535,6 +556,14 @@
         0.83751
       ],
       "file": "upgrade_using_elixir.png"
+    },
+    "connection_lost_reload": {
+      "rel": [
+        0.28499,
+        0.58776
+      ],
+      "file": "connection_lost_reload.png",
+      "snip": "Connection_lost_reload"
     }
   },
   "wall_grid": null,

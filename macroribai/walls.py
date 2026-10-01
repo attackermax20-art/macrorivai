@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 from PIL import ImageGrab
 
-from . import config, digits, log, loot, mouse, points, snips, vision
+from . import config, digits, log, loot, mouse, points, snips, verify, vision
 
 LIST_SNIP = "recommended_upgrades"     # snip = the list area
 OPEN_POINT = "recommended_upgrades"    # click point = the builder icon that opens the list
@@ -205,7 +205,8 @@ def find_walls(stop=None):
         raise WallError(f"missing: click point '{OPEN_POINT}' (the builder icon)")
     box = list_box()
     log.log("Opening Recommended Upgrades")
-    mouse.click_point(point)
+    # the list snip only appears after this click; reading the list below is the check
+    verify.click(point, lambda: _check(stop), snip=False)
     time.sleep(1.2)
     last = None
     for n in range(MAX_SCROLLS + 1):
@@ -288,11 +289,13 @@ def read_upgrade_price(with_red=False):
     return (value, price_is_red(img)) if with_red else value
 
 
-def _press(name, wait):
+def _press(name, wait, stop=None):
+    """Click a point; if a snip is assigned to it, that snip must be on screen first."""
     pts = config.get("points") or {}
     if name not in pts:
         raise WallError(f"missing: click point '{name}'")
-    mouse.click_point(name)
+    if not verify.click(name, lambda: _check(stop), timeout=5.0):
+        raise WallError(f"'{verify.snip_of(name)}' not on screen - stopped before clicking {name}")
     time.sleep(wait)
 
 
@@ -323,7 +326,7 @@ def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
 
     # verify: one press must show the same price as the list
     _check(stop)
-    _press(COUNT_POINT, 0.7)
+    _press(COUNT_POINT, 0.7, stop)
     shown = read_upgrade_price()
     if shown != price:
         log.log(f"Price check failed: list {price:,} vs upgrade {shown:,}" if shown else
@@ -332,7 +335,7 @@ def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
     log.log(f"Price check OK ({shown:,})")
     for _ in range(n - 1):
         _check(stop)
-        _press(COUNT_POINT, 0.3)
+        _press(COUNT_POINT, 0.3, stop)
     total, red = read_upgrade_price(with_red=True)
     if total not in (price * n, price):    # the panel shows either the total or the per-wall price
         log.log(f"Total check failed: expected {price * n:,}, shows {total if total is None else f'{total:,}'}")
@@ -342,8 +345,8 @@ def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
         return 0
     _check(stop)
     log.log(f"Upgrading {n} wall(s) with {resource} ({price * n:,})")
-    _press(PAY_POINT[resource], 1.0)
+    _press(PAY_POINT[resource], 1.0, stop)
     _check(stop)
-    _press(OKAY_POINT, 1.0)
+    _press(OKAY_POINT, 1.0, stop)
     log.log(f"Upgraded {n} wall(s) with {resource}")
     return n
