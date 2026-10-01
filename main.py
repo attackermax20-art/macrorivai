@@ -72,6 +72,7 @@ if __name__ == "__main__":
     scanning = threading.Event()
     bot_running = threading.Event()   # only one bot run at a time
     bot_stop = threading.Event()
+    task_stop = threading.Event()     # stops the debug / scan buttons
     bot_pause = threading.Event()
 
     def open_settings():
@@ -199,9 +200,10 @@ if __name__ == "__main__":
         while True:
             stop_now = held(0x10) and held(0x1B)                       # Shift + Esc
             rec_now = held(0x11) and held(0x10) and held(0x52)         # Ctrl + Shift + R
-            if stop_now and not stop_was and bot_running.is_set():
+            if stop_now and not stop_was and (bot_running.is_set() or scanning.is_set()):
                 bot_stop.set()
                 bot_pause.clear()
+                task_stop.set()          # debug / scan buttons
                 log.log("EMERGENCY STOP (Shift+Esc)")
                 winsound.MessageBeep(winsound.MB_ICONHAND)
             if rec_now and not rec_was:
@@ -260,10 +262,12 @@ if __name__ == "__main__":
             if not amount:
                 continue
             try:
-                walls.upgrade_cheapest(amount, bot_stop, show=show_walls, resource=res)
+                walls.upgrade_cheapest(amount, task_stop, show=show_walls, resource=res)
             except walls.WallError as e:
                 log.log(f"Wall upgrade ({res}): {e}")
             time.sleep(1.0)
+            if task_stop.is_set():
+                return
 
     def scan_screen():
         """Which saved snips are visible right now -> which screen the game is on."""
@@ -278,13 +282,17 @@ if __name__ == "__main__":
         log.log(f"Screen: {label} ({name} {score:.2f})" + (f" + {others}" if others else ""))
 
     def run_in_background(fn):
+        """Debug / scan buttons. Shift+Esc stops them too (task_stop)."""
         if scanning.is_set():
             return
+        task_stop.clear()
         scanning.set()
 
         def work():
             try:
                 fn()
+            except walls.WallStopped:
+                log.log("Stopped")
             except Exception as e:  # show the problem instead of failing silently
                 log.log(f"Error: {e}")
             finally:

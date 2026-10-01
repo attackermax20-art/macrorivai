@@ -49,6 +49,19 @@ class WallError(Exception):
     pass
 
 
+class WallStopped(Exception):
+    """Stop / Shift+Esc pressed during a wall search or upgrade."""
+
+
+def _check(stop):
+    """Raise WallStopped if Stop was pressed or Shift+Esc is held (checked before every action)."""
+    from .replay import emergency_pressed
+    if emergency_pressed() and stop is not None:
+        stop.set()
+    if (stop is not None and stop.is_set()) or emergency_pressed():
+        raise WallStopped
+
+
 def list_box():
     region = config.get("game_region")
     info = snips.load_all().get(LIST_SNIP)
@@ -196,8 +209,7 @@ def find_walls(stop=None):
     time.sleep(1.2)
     last = None
     for n in range(MAX_SCROLLS + 1):
-        if stop is not None and stop.is_set():
-            return []
+        _check(stop)
         log.log("Searching for walls..." if n == 0 else f"Searching for walls (scroll {n})...")
         img = grab_list(box)
         rows = read_rows(img)   # also used to notice the end of the list
@@ -212,6 +224,7 @@ def find_walls(stop=None):
             log.log("End of list - no walls")
             return []
         last = texts
+        _check(stop)
         scroll_down(box)
         time.sleep(0.6)
     log.log("No walls after scrolling")
@@ -278,6 +291,7 @@ def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
     best = cheapest(found)
     if show and found:
         show(found, best)
+    _check(stop)
     if not best:
         log.log("No wall with a readable price - no upgrade")
         return 0
@@ -289,13 +303,14 @@ def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
     if n < 1:
         log.log(f"Not enough {resource} for one wall")
         return 0
+    _check(stop)
     if not click_wall(best):
         return 0
     time.sleep(1.0)
-    if stop is not None and stop.is_set():
-        return 0
+    _check(stop)
 
     # verify: one press must show the same price as the list
+    _check(stop)
     _press(COUNT_POINT, 0.7)
     shown = read_upgrade_price()
     if shown != price:
@@ -304,15 +319,16 @@ def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
         return 0
     log.log(f"Price check OK ({shown:,})")
     for _ in range(n - 1):
-        if stop is not None and stop.is_set():
-            return 0
+        _check(stop)
         _press(COUNT_POINT, 0.3)
     total = read_upgrade_price()
     if total not in (price * n, price):    # the panel shows either the total or the per-wall price
         log.log(f"Total check failed: expected {price * n:,}, shows {total if total is None else f'{total:,}'}")
         return 0
+    _check(stop)
     log.log(f"Upgrading {n} wall(s) with {resource} ({price * n:,})")
     _press(PAY_POINT[resource], 1.0)
+    _check(stop)
     _press(OKAY_POINT, 1.0)
     log.log(f"Upgraded {n} wall(s) with {resource}")
     return n

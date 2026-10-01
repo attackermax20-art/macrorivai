@@ -23,6 +23,7 @@
   "loot_mode": "any",
   "wall_upgrade_enabled": true,
   "wall_min_gold": 12000000,
+  "wall_min_elixir": 0,
   "snips": {
     "Attack_Loot": {
       "images": [
@@ -400,6 +401,40 @@
             0.30391,
             0.16309,
             0.44132
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        }
+      ]
+    },
+    "Pick_reward_2": {
+      "images": [
+        {
+          "file": "Pick_reward_2_1.png",
+          "rel": [
+            0.42156,
+            0.30491,
+            0.16366,
+            0.43932
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        }
+      ]
+    },
+    "Pick_reward_3": {
+      "images": [
+        {
+          "file": "Pick_reward_3_1.png",
+          "rel": [
+            0.62133,
+            0.30291,
+            0.16253,
+            0.44734
           ],
           "base": [
             1772,

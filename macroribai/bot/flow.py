@@ -127,6 +127,8 @@ def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_
                                     walls.upgrade_cheapest(mine[res], stop, show=show_walls, resource=res)
                                 except walls.WallError as e:
                                     log.log(f"Wall upgrade ({res}): {e}")
+                                except walls.WallStopped:
+                                    raise Stopped
                                 checkpoint(stop, pause)
                                 sleep(1.0, stop, pause)
                         if did_walls:
