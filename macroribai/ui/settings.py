@@ -99,12 +99,13 @@ class SettingsWindow(ctk.CTkToplevel):
     def __init__(self, master):
         super().__init__(master)
         self.title("Macroribai — Settings")
-        self.geometry("760x480")
-        self.minsize(700, 420)
+        self.overrideredirect(True)      # no title bar; our own close button instead
+        w, h = 760, 480
+        self.geometry(f"{w}x{h}+{(self.winfo_screenwidth() - w) // 2}+{(self.winfo_screenheight() - h) // 3}")
         self.configure(fg_color=CONTENT_BG)
         self.attributes("-alpha", 0.92)  # slightly see-through
-        self.attributes("-topmost", True)  # open in front; afterwards stay on top only if pinned
-        self.after(200, lambda: self.attributes("-topmost", bool(config.get("settings_pinned"))))
+        self.attributes("-topmost", True)  # always on top
+        self.bind("<Escape>", lambda e: self.destroy())
         self._logo = None
         self._thumbs = []  # keep CTkImage refs alive
 
@@ -112,8 +113,19 @@ class SettingsWindow(ctk.CTkToplevel):
         self.grid_rowconfigure(0, weight=1)
         self._build_sidebar()
         self.content = ctk.CTkFrame(self, fg_color=CONTENT_BG, corner_radius=0)
-        self.content.grid(row=0, column=1, sticky="nsew", padx=18, pady=14)
+        self.content.grid(row=0, column=1, sticky="nsew", padx=18, pady=(38, 14))
         self.show_page("Game Screen")
+        ctk.CTkButton(self, text="✕", width=30, height=30, corner_radius=15, fg_color="transparent",
+                      hover_color=DANGER_HOVER, text_color=MUTED, font=ctk.CTkFont("Segoe UI", 14),
+                      command=self.destroy).place(relx=1.0, x=-8, y=6, anchor="ne")
+
+    # ---------- window move (no title bar: drag the sidebar) ----------
+    def _drag_start(self, e):
+        self._drag = (e.x_root - self.winfo_x(), e.y_root - self.winfo_y())
+
+    def _drag_move(self, e):
+        dx, dy = self._drag
+        self.geometry(f"+{e.x_root - dx}+{e.y_root - dy}")
 
     # ---------- layout ----------
     def _build_sidebar(self):
@@ -140,12 +152,12 @@ class SettingsWindow(ctk.CTkToplevel):
                               command=lambda n=name: self.show_page(n))
             b.pack(fill="x", padx=12, pady=2)
             self.nav[name] = b
-        ctk.CTkLabel(bar, text="Auto-saved", text_color=MUTED,
-                     font=ctk.CTkFont("Segoe UI", 10)).pack(side="bottom", pady=(4, 14))
-        self.pin_var = tk.BooleanVar(value=bool(config.get("settings_pinned")))
-        ctk.CTkSwitch(bar, text="Pin on top", variable=self.pin_var, command=self._toggle_pin,
-                      progress_color=ACCENT, text_color=TEXT,
-                      font=ctk.CTkFont("Segoe UI", 12)).pack(side="bottom", anchor="w", padx=20, pady=4)
+        foot = ctk.CTkLabel(bar, text="Auto-saved  ·  drag here to move", text_color=MUTED,
+                            font=ctk.CTkFont("Segoe UI", 10))
+        foot.pack(side="bottom", pady=(4, 14))
+        for w in (bar, head, foot, *head.winfo_children()):
+            w.bind("<ButtonPress-1>", self._drag_start)
+            w.bind("<B1-Motion>", self._drag_move)
 
     def show_page(self, name):
         for n, b in self.nav.items():
@@ -173,11 +185,6 @@ class SettingsWindow(ctk.CTkToplevel):
     def _danger_btn(self, parent, text, command, **kw):
         return ctk.CTkButton(parent, text=text, fg_color="transparent", border_width=1, border_color=DANGER,
                              text_color=DANGER_TEXT, hover_color=DANGER_HOVER, command=command, **kw)
-
-    def _toggle_pin(self):
-        pinned = bool(self.pin_var.get())
-        config.update(settings_pinned=pinned)
-        self.attributes("-topmost", pinned)
 
     # ---------- page: Game Screen ----------
     def _page_game_screen(self):
