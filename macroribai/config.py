@@ -17,6 +17,7 @@ DEFAULTS = {
     "min_elixir": 1_000_000,
     "min_dark": 0,
     "wall_upgrade_enabled": False,
+    "snips": {},  # name -> {"file", "rel": [rx, ry, rw, rh] of game area, "base": [w, h]}
     "wall_grid": None,  # {"x", "y", "w", "h", "rows", "split_pct"} in emulator pixels
     "active_attack": "4 valk eq",
 }

@@ -1,8 +1,9 @@
 """Settings window. Section: Game Screen (auto-detect area + green confirm overlay)."""
 import tkinter as tk
-from tkinter import messagebox
+from tkinter import messagebox, simpledialog
 
-from .. import config, screen
+from .. import config, screen, snips
+from .snip import SnipOverlay
 
 KEY = "#010203"
 GREEN = "#00e05a"
@@ -59,6 +60,60 @@ class SettingsWindow(tk.Toplevel):
         self.region_label.pack(fill="x")
         tk.Button(box, text="🔍 Detect Area Screen", command=self.detect).pack(fill="x", pady=(6, 0))
         self._show_region()
+
+        sbox = tk.LabelFrame(self, text="Snips (templates)", padx=10, pady=8)
+        sbox.pack(fill="x", padx=10, pady=(0, 10))
+        tk.Button(sbox, text="✂ Snip", command=self.snip).pack(fill="x")
+        self.snip_list = tk.Listbox(sbox, height=6, font=("Consolas", 9))
+        self.snip_list.pack(fill="x", pady=(6, 0))
+        tk.Button(sbox, text="🗑 Delete selected", command=self.delete_snip).pack(fill="x", pady=(6, 0))
+        self._show_snips()
+
+    # ---------- snips ----------
+    def _show_snips(self):
+        self.snip_list.delete(0, "end")
+        for name, info in (config.get("snips") or {}).items():
+            rx, ry, rw, rh = info["rel"]
+            self.snip_list.insert("end", f"{name:<18} x={rx:.3f} y={ry:.3f} w={rw:.3f} h={rh:.3f}")
+
+    def snip(self):
+        region = config.get("game_region")
+        if not region:
+            messagebox.showwarning("Snip", "I-detect muna ang Area Screen.", parent=self)
+            return
+        # hide our own windows so they are not in the screenshot
+        root = self.master
+        self.withdraw()
+        root.withdraw()
+        for w in root.winfo_children():
+            if isinstance(w, tk.Toplevel) and w is not self:
+                w.withdraw()
+        self.after(250, lambda: SnipOverlay(self, region, self._snip_done, on_close=self._restore_windows))
+
+    def _restore_windows(self):
+        self.master.deiconify()
+        self.deiconify()
+        self.lift()
+
+    def _snip_done(self, img, box):
+        name = simpledialog.askstring("Snip name", "Pangalan ng snip (hal. attack_button):", parent=self)
+        name = snips.safe_name(name or "")
+        if not name:
+            return
+        if name in (config.get("snips") or {}) and not messagebox.askyesno(
+                "Snip", f"May '{name}' na. Palitan?", parent=self):
+            return
+        snips.save(name, img, box, config.get("game_region"))
+        self._show_snips()
+
+    def delete_snip(self):
+        sel = self.snip_list.curselection()
+        if not sel:
+            return
+        name = list((config.get("snips") or {}).keys())[sel[0]]
+        if messagebox.askyesno("Delete snip", f"Burahin ang '{name}'?", parent=self):
+            snips.delete(name)
+            self._show_snips()
 
     def _show_region(self):
         r = config.get("game_region")

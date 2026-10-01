@@ -1,0 +1,18 @@
+{
+  "adb_path": "C:\\LDPlayer\\LDPlayer9\\adb.exe",
+  "device": "emulator-5554",
+  "screen_w": 1280,
+  "screen_h": 720,
+  "game_region": [
+    55,
+    34,
+    1772,
+    997
+  ],
+  "min_gold": 1000000,
+  "min_elixir": 1000000,
+  "min_dark": 0,
+  "wall_upgrade_enabled": false,
+  "wall_grid": null,
+  "active_attack": "4 valk eq"
+}
