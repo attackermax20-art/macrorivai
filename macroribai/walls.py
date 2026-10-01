@@ -216,3 +216,23 @@ def find_walls(stop=None):
         time.sleep(0.6)
     log.log("No walls after scrolling")
     return []
+
+
+def cheapest(found):
+    """The wall row with the lowest price (top-most on a tie), or None if no price was read."""
+    priced = [w for w in found if w["price"] is not None]
+    return min(priced, key=lambda w: (w["price"], w["box"][1])) if priced else None
+
+
+def click_wall(wall):
+    """Check the wall row is still where we saw it, then click its name. Returns True if clicked."""
+    box = list_box()
+    now = walls_in(grab_list(box), box)
+    cy = wall["box"][1] + wall["box"][3] / 2
+    match = [w for w in now if w["label"] == wall["label"] and abs(w["box"][1] + w["box"][3] / 2 - cy) < 20]
+    if not match:
+        log.log(f"{wall['label']} moved or disappeared - not clicking")
+        return False
+    x, y, w, h = match[0]["box"]
+    mouse.click_xy(x + w / 2, y + h / 2)
+    return True

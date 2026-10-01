@@ -242,12 +242,19 @@ if __name__ == "__main__":
                 price = f"{w['price']:,}" if w["price"] is not None else "?"
                 return f"{w['label']} {price} {w['currency'] or ''}".strip()
             log.log(f"Found {len(found)} wall row(s): " + " | ".join(desc(w) for w in found))
+            best = walls.cheapest(found)
             boxes = []
             for w in found:   # name label over the name, price label over the price
-                boxes.append((w["box"], w["label"]))
+                boxes.append((w["box"], ("★ CHEAPEST  " if w is best else "") + w["label"]))
                 if w["price_box"]:
                     boxes.append((w["price_box"], f"{w['price']:,} {w['currency'] or ''}".strip()))
             results.put(("flash", None, boxes))
+            if not best:
+                log.log("Could not read any wall price - not clicking")
+                return
+            log.log(f"Cheapest: {desc(best)} - clicking")
+            if walls.click_wall(best):
+                log.log(f"Clicked {best['label']}")
 
     def scan_screen():
         """Which saved snips are visible right now -> which screen the game is on."""
