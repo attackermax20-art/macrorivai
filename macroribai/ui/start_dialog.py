@@ -17,6 +17,18 @@ MODES = {"any": "Any", "all": "All"}
 MODE_HINT = {"any": "Attack if ANY one minimum is met", "all": "Attack only if ALL minimums are met"}
 
 
+def short(n):
+    """1000000 -> '1M', 1500000 -> '1.5M', 250000 -> '250K' (empty for 0)."""
+    if not n:
+        return ""
+    for div, unit in ((1_000_000_000, "B"), (1_000_000, "M"), (1_000, "K")):
+        if n >= div:
+            v = n / div
+            txt = f"{v:.2f}".rstrip("0").rstrip(".") if v < 100 else f"{v:.0f}"
+            return txt + unit
+    return str(n)
+
+
 def _parse(text):
     digits = "".join(ch for ch in text if ch.isdigit())
     return int(digits) if digits else 0
@@ -95,6 +107,7 @@ class StartDialog(ctk.CTkToplevel):
             e.bind("<FocusOut>", lambda ev, w=e: self._reformat(w))
             e.bind("<FocusIn>", lambda ev, w=e: w.configure(border_color=ACCENT))
             e.bind("<FocusOut>", lambda ev, w=e: w.configure(border_color="#d6dbe1"), add="+")
+            self._add_hint(e)
             self.entries[key] = e
 
         # match mode
@@ -170,12 +183,15 @@ class StartDialog(ctk.CTkToplevel):
             cell.pack(side="left", expand=True, fill="x", padx=2)
             if self._icons[i]:
                 ctk.CTkLabel(cell, image=self._icons[i], text="", width=22).pack(side="left")
-            e = ctk.CTkEntry(cell, width=88, height=28, justify="right", corner_radius=8, fg_color="white",
+            col = ctk.CTkFrame(cell, fg_color="transparent")
+            col.pack(side="left", padx=(3, 0), fill="x", expand=True)
+            e = ctk.CTkEntry(col, width=88, height=28, justify="right", corner_radius=8, fg_color="white",
                              border_width=1, border_color="#d6dbe1", text_color=TEXT,
                              font=ctk.CTkFont("Segoe UI", 12, "bold"))
             e.insert(0, f"{int(config.get(cfg) or 0):,}")
-            e.pack(side="left", padx=(3, 0), fill="x", expand=True)
+            e.pack(fill="x")
             e.bind("<FocusOut>", lambda ev, w=e: self._reformat(w))
+            self._add_hint(e, size=10, below=col)   # narrow box: show the short form under it
             self.stop_entries[key] = (cfg, e)
         self._auto_stop_changed()
 
@@ -213,6 +229,28 @@ class StartDialog(ctk.CTkToplevel):
         self.geometry(f"+{e.x_root - dx}+{e.y_root - dy}")
 
     # ---------- values ----------
+    def _add_hint(self, entry, size=11, below=None):
+        """Short form of the typed number (e.g. 1M), updated while typing: inside the box on the
+        left, or under it when `below` (the box's parent) is given."""
+        if below is None:
+            hint = ctk.CTkLabel(entry, text="", fg_color="white", text_color=ACCENT, height=16,
+                                font=ctk.CTkFont("Segoe UI", size, "bold"))
+            hint.place(x=7, rely=0.5, anchor="w")
+        else:
+            hint = ctk.CTkLabel(below, text="", fg_color="transparent", text_color=ACCENT, height=14,
+                                font=ctk.CTkFont("Segoe UI", size, "bold"))
+            hint.pack(anchor="e", padx=4)
+        hint.bind("<Button-1>", lambda e: entry.focus_set())
+
+        def update(*_):
+            on = str(entry.cget("state")) != "disabled"
+            hint.configure(text=short(_parse(entry.get())) if on else "")
+
+        entry.bind("<KeyRelease>", update, add="+")
+        entry.bind("<FocusOut>", update, add="+")
+        entry._hint_update = update
+        update()
+
     def _reformat(self, entry):
         v = _parse(entry.get())
         entry.delete(0, "end")
@@ -233,6 +271,7 @@ class StartDialog(ctk.CTkToplevel):
         on = bool(self.auto_stop.get())
         for _, e in self.stop_entries.values():
             e.configure(state="normal" if on else "disabled", text_color=TEXT if on else MUTED)
+            e._hint_update()
         self.stop_seg.configure(state="normal" if on else "disabled")
 
     def _start(self):

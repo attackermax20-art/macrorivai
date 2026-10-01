@@ -15,6 +15,11 @@
   "zoom_out_steps": 10,
   "auto_end_enabled": true,
   "auto_end_percent": 50,
+  "auto_stop_enabled": true,
+  "auto_stop_mode": "any",
+  "auto_stop_gold": 0,
+  "auto_stop_elixir": 0,
+  "auto_stop_dark": 500000,
   "loot_mode": "any",
   "wall_upgrade_enabled": false,
   "snips": {
