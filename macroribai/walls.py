@@ -241,6 +241,7 @@ def click_wall(wall):
 COUNT_POINT = "upgrade_wall_count"     # each press adds one more wall to the upgrade
 PRICE_SNIP = "wall_price"              # where the upgrade price shows after selecting
 GOLD_POINT = "upgrade_using_gold"
+KEEP_GOLD = 50_000                     # always leave this much gold so the next attack can still start
 OKAY_POINT = "okay_upgrade"
 
 
@@ -279,8 +280,9 @@ def upgrade_cheapest(gold, stop=None, show=None):
         log.log("No wall with a readable price - no upgrade")
         return 0
     price = best["price"]
-    n = min(best["count"] or 1, gold // price)
-    log.log(f"Cheapest: {best['label']} at {price:,} · my gold {gold:,} -> upgrade {n}")
+    spendable = max(0, gold - KEEP_GOLD)
+    n = min(best["count"] or 1, spendable // price)
+    log.log(f"Cheapest: {best['label']} at {price:,} · my gold {gold:,} (keeping {KEEP_GOLD:,}) -> upgrade {n}")
     if n < 1:
         log.log("Not enough gold for one wall")
         return 0
