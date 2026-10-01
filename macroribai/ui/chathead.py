@@ -1,13 +1,17 @@
 """Floating chat-head: a round bubble that stays on top. Click = expand round buttons toward the
 screen center (left when the bubble is on the right half, right when on the left half).
-Drag the bubble to move it."""
+Drag the bubble to move it. While expanded, an activity log panel shows under (or above) it."""
 import tkinter as tk
+
+from .. import log
 
 KEY = "#010203"          # transparent color (window background that becomes see-through)
 BUBBLE = 44              # main bubble diameter
 BTN = 34                 # action button diameter
 GAP = 6
 PAD = 4                  # margin so circle edges are not clipped
+LOG_W, LOG_H = 300, 150
+LOG_MAX_LINES = 200
 
 
 class ChatHead(tk.Tk):
@@ -36,7 +40,47 @@ class ChatHead(tk.Tk):
         self._open_left = True
         self._top = int(self.winfo_screenheight() * 0.4)
         self._hovered = None
+        self._build_log_panel()
         self._render()
+        self.after(100, self._poll_log)
+
+    # ---------- activity log ----------
+    def _build_log_panel(self):
+        p = self.log_panel = tk.Toplevel(self)
+        p.overrideredirect(True)
+        p.attributes("-topmost", True)
+        p.attributes("-alpha", 0.92)
+        p.config(bg="#5b6270")
+        self.log_text = tk.Text(p, bg="#1b1e25", fg="#d7dbe3", font=("Consolas", 9), wrap="word",
+                                relief="flat", padx=6, pady=4, state="disabled", cursor="arrow")
+        self.log_text.pack(fill="both", expand=True, padx=1, pady=1)
+        p.withdraw()
+
+    def _place_log_panel(self):
+        if not self.expanded:
+            self.log_panel.withdraw()
+            return
+        win_x, w = self._win_x(), self._width()
+        x = win_x + w - LOG_W if self._open_left else win_x
+        x = max(0, min(x, self.winfo_screenwidth() - LOG_W))
+        below = self._top + self.h + 4
+        y = below if below + LOG_H <= self.winfo_screenheight() - 40 else self._top - LOG_H - 4
+        self.log_panel.geometry(f"{LOG_W}x{LOG_H}+{x}+{y}")
+        self.log_panel.deiconify()
+        self.log_panel.lift()
+
+    def _poll_log(self):
+        lines = log.drain()
+        if lines:
+            t = self.log_text
+            t.config(state="normal")
+            t.insert("end", "".join(line + "\n" for line in lines))
+            extra = int(t.index("end-1c").split(".")[0]) - 1 - LOG_MAX_LINES
+            if extra > 0:
+                t.delete("1.0", f"{extra + 1}.0")
+            t.see("end")
+            t.config(state="disabled")
+        self.after(100, self._poll_log)
 
     # ---------- layout ----------
     def _width(self):
@@ -48,6 +92,7 @@ class ChatHead(tk.Tk):
         self.canvas.config(width=w, height=self.h)
         self.geometry(f"{w}x{self.h}+{self._win_x()}+{self._top}")
         self._draw()
+        self._place_log_panel()
 
     def _win_x(self):
         return int(self._cx - self._bubble_center()[0])
@@ -114,6 +159,7 @@ class ChatHead(tk.Tk):
         if self._press[5]:
             self._cx, self._top = r0 + dx, t0 + dy
             self.geometry(f"+{self._win_x()}+{self._top}")
+            self._place_log_panel()
 
     def _on_release(self, e):
         if not self._press:

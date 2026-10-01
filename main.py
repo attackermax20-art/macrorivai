@@ -6,12 +6,13 @@ try:  # keep tkinter pixels == real pixels on scaled displays
 except (AttributeError, OSError):
     pass
 
+from macroribai import log  # noqa: E402
 from macroribai.ui.chathead import ChatHead  # noqa: E402
 from macroribai.ui.settings import SettingsWindow  # noqa: E402
 
 
 def todo(name):
-    return lambda: print(f"[{name}] wala pang laman")
+    return lambda: log.log(f"{name}: wala pang laman")
 
 
 if __name__ == "__main__":
@@ -30,4 +31,5 @@ if __name__ == "__main__":
         ("⚙", "Settings", open_settings),
         ("⏻", "Exit", lambda: app.destroy()),
     ])
+    log.log("Macroribai ready")
     app.mainloop()
