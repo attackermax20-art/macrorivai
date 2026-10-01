@@ -17,14 +17,22 @@ KEY = "#010203"
 GREEN = "#00e05a"
 ACCENT = "#12b8b8"        # logo teal
 ACCENT_HOVER = "#0e9696"
-DANGER = "#c0392b"
-SIDEBAR_BG = "#16181d"
-CONTENT_BG = "#1e2128"
-CARD_BG = "#262a33"
-MUTED = "#8b93a3"
+DANGER = "#e5484d"
+DANGER_TEXT = "#d93036"
+DANGER_HOVER = "#fdecec"
+SIDEBAR_BG = "#f4f6f8"
+CONTENT_BG = "#ffffff"
+CARD_BG = "#f8fafb"
+CELL_BG = "#eef1f4"
+BORDER = "#e3e7ec"
+TEXT = "#1f2937"
+MUTED = "#6b7280"
+NAV_HOVER = "#e6eaee"
+GHOST = {"fg_color": "transparent", "border_width": 1, "border_color": "#d1d5db",
+         "hover_color": "#eef2f5", "text_color": TEXT}
 LOGO = os.path.join(os.path.dirname(os.path.dirname(__file__)), "assets", "logo_round.png")
 
-ctk.set_appearance_mode("dark")
+ctk.set_appearance_mode("light")
 
 
 class AreaConfirmOverlay(tk.Toplevel):
@@ -93,8 +101,8 @@ class SettingsWindow(ctk.CTkToplevel):
         self.geometry("960x600")
         self.minsize(860, 500)
         self.configure(fg_color=CONTENT_BG)
-        self.attributes("-topmost", True)
-        self.after(200, lambda: self.attributes("-topmost", False))  # open in front, then behave normally
+        self.attributes("-topmost", True)  # open in front; afterwards stay on top only if pinned
+        self.after(200, lambda: self.attributes("-topmost", bool(config.get("settings_pinned"))))
         self._logo = None
         self._thumbs = []  # keep CTkImage refs alive
 
@@ -109,6 +117,7 @@ class SettingsWindow(ctk.CTkToplevel):
     def _build_sidebar(self):
         bar = ctk.CTkFrame(self, width=200, fg_color=SIDEBAR_BG, corner_radius=0)
         bar.grid(row=0, column=0, sticky="nsw")
+        ctk.CTkFrame(self, width=1, fg_color=BORDER, corner_radius=0).grid(row=0, column=0, sticky="nse")
         bar.grid_propagate(False)
         bar.pack_propagate(False)
         head = ctk.CTkFrame(bar, fg_color="transparent")
@@ -118,23 +127,29 @@ class SettingsWindow(ctk.CTkToplevel):
             ctk.CTkLabel(head, image=self._logo, text="").pack(side="left")
         except OSError:
             pass
-        ctk.CTkLabel(head, text="Macroribai", font=ctk.CTkFont("Segoe UI", 17, "bold")).pack(side="left", padx=10)
+        ctk.CTkLabel(head, text="Macroribai", text_color=TEXT,
+                     font=ctk.CTkFont("Segoe UI", 17, "bold")).pack(side="left", padx=10)
 
         self.nav = {}
         for name in self.PAGES:
             b = ctk.CTkButton(bar, text=name, anchor="w", height=38, corner_radius=8,
-                              fg_color="transparent", hover_color=CARD_BG,
+                              fg_color="transparent", hover_color=NAV_HOVER, text_color=TEXT,
                               font=ctk.CTkFont("Segoe UI", 13),
                               command=lambda n=name: self.show_page(n))
             b.pack(fill="x", padx=12, pady=2)
             self.nav[name] = b
         ctk.CTkLabel(bar, text="Auto-saved ang lahat ng pagbabago", text_color=MUTED,
-                     font=ctk.CTkFont("Segoe UI", 10)).pack(side="bottom", pady=14)
+                     font=ctk.CTkFont("Segoe UI", 10)).pack(side="bottom", pady=(4, 14))
+        self.pin_var = tk.BooleanVar(value=bool(config.get("settings_pinned")))
+        ctk.CTkSwitch(bar, text="Pin on top", variable=self.pin_var, command=self._toggle_pin,
+                      progress_color=ACCENT, text_color=TEXT,
+                      font=ctk.CTkFont("Segoe UI", 12)).pack(side="bottom", anchor="w", padx=20, pady=4)
 
     def show_page(self, name):
         for n, b in self.nav.items():
             b.configure(fg_color=ACCENT if n == name else "transparent",
-                        hover_color=ACCENT_HOVER if n == name else CARD_BG)
+                        hover_color=ACCENT_HOVER if n == name else NAV_HOVER,
+                        text_color="white" if n == name else TEXT)
         for w in self.content.winfo_children():
             w.destroy()
         self._thumbs = []
@@ -142,18 +157,25 @@ class SettingsWindow(ctk.CTkToplevel):
          "Click Points": self._page_points}[name]()
 
     def _header(self, title, subtitle):
-        ctk.CTkLabel(self.content, text=title, font=ctk.CTkFont("Segoe UI", 22, "bold")).pack(anchor="w")
+        ctk.CTkLabel(self.content, text=title, text_color=TEXT,
+                     font=ctk.CTkFont("Segoe UI", 22, "bold")).pack(anchor="w")
         ctk.CTkLabel(self.content, text=subtitle, text_color=MUTED,
                      font=ctk.CTkFont("Segoe UI", 12)).pack(anchor="w", pady=(2, 16))
 
     def _card(self, parent=None):
-        card = ctk.CTkFrame(parent or self.content, fg_color=CARD_BG, corner_radius=10)
+        card = ctk.CTkFrame(parent or self.content, fg_color=CARD_BG, corner_radius=10,
+                            border_width=1, border_color=BORDER)
         card.pack(fill="x", pady=(0, 10))
         return card
 
     def _danger_btn(self, parent, text, command, **kw):
         return ctk.CTkButton(parent, text=text, fg_color="transparent", border_width=1, border_color=DANGER,
-                             text_color="#ff8a80", hover_color="#3a2222", command=command, **kw)
+                             text_color=DANGER_TEXT, hover_color=DANGER_HOVER, command=command, **kw)
+
+    def _toggle_pin(self):
+        pinned = bool(self.pin_var.get())
+        config.update(settings_pinned=pinned)
+        self.attributes("-topmost", pinned)
 
     # ---------- page: Game Screen ----------
     def _page_game_screen(self):
@@ -161,10 +183,10 @@ class SettingsWindow(ctk.CTkToplevel):
         card = self._card()
         card.grid_columnconfigure(0, weight=1)
         r = config.get("game_region")
-        ctk.CTkLabel(card, text="Area Screen", font=ctk.CTkFont("Segoe UI", 14, "bold")).grid(
+        ctk.CTkLabel(card, text="Area Screen", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 14, "bold")).grid(
             row=0, column=0, sticky="w", padx=16, pady=(14, 2))
         txt = f"{r[2]} × {r[3]}  at  ({r[0]}, {r[1]})" if r else "Wala pang naka-save"
-        ctk.CTkLabel(card, text=txt, text_color="white" if r else MUTED,
+        ctk.CTkLabel(card, text=txt, text_color=TEXT if r else MUTED,
                      font=ctk.CTkFont("Consolas", 13)).grid(row=1, column=0, sticky="w", padx=16, pady=(0, 14))
         btns = ctk.CTkFrame(card, fg_color="transparent")
         btns.grid(row=0, column=1, rowspan=2, sticky="e", padx=16)
@@ -199,7 +221,7 @@ class SettingsWindow(ctk.CTkToplevel):
         top.pack(fill="x")
         left = ctk.CTkFrame(top, fg_color="transparent")
         left.pack(side="left", fill="x", expand=True)
-        ctk.CTkLabel(left, text="Snips", font=ctk.CTkFont("Segoe UI", 22, "bold")).pack(anchor="w")
+        ctk.CTkLabel(left, text="Snips", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 22, "bold")).pack(anchor="w")
         ctk.CTkLabel(left, text="Mga larawan na hahanapin ng bot sa screen (relative sa game area).",
                      text_color=MUTED, font=ctk.CTkFont("Segoe UI", 12)).pack(anchor="w", pady=(2, 0))
         ctk.CTkButton(top, text="+  New Snip", width=120, height=36, fg_color=ACCENT,
@@ -207,10 +229,12 @@ class SettingsWindow(ctk.CTkToplevel):
                       command=lambda: self.snip()).pack(side="right")
 
         # no textvariable: in customtkinter it hides the placeholder text
-        self.search = ctk.CTkEntry(self.content, placeholder_text="Search snips...", height=34)
+        self.search = ctk.CTkEntry(self.content, placeholder_text="Search snips...", height=34,
+                                   fg_color="white", border_color="#d1d5db", text_color=TEXT)
         self.search.pack(fill="x", pady=(16, 10))
         self.search.bind("<KeyRelease>", lambda e: self._fill_snip_list())
-        self.snip_list = ctk.CTkScrollableFrame(self.content, fg_color="transparent")
+        self.snip_list = ctk.CTkScrollableFrame(self.content, fg_color="transparent",
+                                                scrollbar_button_color="#d1d5db", scrollbar_button_hover_color="#b8bec6")
         self.snip_list.pack(fill="both", expand=True)
         self._fill_snip_list()
 
@@ -233,14 +257,14 @@ class SettingsWindow(ctk.CTkToplevel):
         n = len(info["images"])
         head = ctk.CTkFrame(row, fg_color="transparent")
         head.grid(row=0, column=0, sticky="w", padx=14, pady=(10, 4))
-        ctk.CTkLabel(head, text=name, font=ctk.CTkFont("Segoe UI", 14, "bold")).pack(side="left")
+        ctk.CTkLabel(head, text=name, text_color=TEXT, font=ctk.CTkFont("Segoe UI", 14, "bold")).pack(side="left")
         ctk.CTkLabel(head, text=f"  {n} image{'s' if n != 1 else ''}", text_color=MUTED,
                      font=ctk.CTkFont("Segoe UI", 12)).pack(side="left")
 
         btns = ctk.CTkFrame(row, fg_color="transparent")
         btns.grid(row=0, column=1, sticky="e", padx=12, pady=(10, 4))
         small = {"width": 74, "height": 28, "font": ctk.CTkFont("Segoe UI", 12)}
-        ghost = {"fg_color": "transparent", "border_width": 1, "border_color": "#4a5060", "hover_color": "#333844"}
+        ghost = GHOST
         ctk.CTkButton(btns, text="+ Image", command=lambda: self.snip(name), fg_color=ACCENT,
                       hover_color=ACCENT_HOVER, **small).pack(side="left", padx=3)
         ctk.CTkButton(btns, text="Preview", command=lambda: self.preview_snip(name), **small, **ghost).pack(side="left", padx=3)
@@ -251,7 +275,7 @@ class SettingsWindow(ctk.CTkToplevel):
         strip = ctk.CTkFrame(row, fg_color="transparent")
         strip.grid(row=1, column=0, columnspan=2, sticky="w", padx=10, pady=(0, 10))
         for i, im in enumerate(info["images"]):
-            cell = ctk.CTkFrame(strip, fg_color="#1e2128", corner_radius=8)
+            cell = ctk.CTkFrame(strip, fg_color=CELL_BG, corner_radius=8)
             cell.pack(side="left", padx=4)
             try:
                 img = Image.open(os.path.join(snips.SNIP_DIR, im["file"]))
@@ -265,7 +289,7 @@ class SettingsWindow(ctk.CTkToplevel):
             ctk.CTkLabel(cell, text=f"x{rx:.3f} y{ry:.3f}", text_color=MUTED,
                          font=ctk.CTkFont("Consolas", 9)).pack()
             ctk.CTkButton(cell, text="✕ Remove", width=70, height=22, font=ctk.CTkFont("Segoe UI", 10),
-                          fg_color="transparent", text_color="#ff8a80", hover_color="#3a2222",
+                          fg_color="transparent", text_color=DANGER_TEXT, hover_color=DANGER_HOVER,
                           command=lambda i=i: self.remove_snip_image(name, i)).pack(pady=(0, 6))
 
     # Create (new snip, or one more image for an existing snip)
@@ -350,16 +374,18 @@ class SettingsWindow(ctk.CTkToplevel):
         top.pack(fill="x")
         left = ctk.CTkFrame(top, fg_color="transparent")
         left.pack(side="left", fill="x", expand=True)
-        ctk.CTkLabel(left, text="Click Points", font=ctk.CTkFont("Segoe UI", 22, "bold")).pack(anchor="w")
+        ctk.CTkLabel(left, text="Click Points", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 22, "bold")).pack(anchor="w")
         ctk.CTkLabel(left, text="Eksaktong lugar na iki-click ng bot. Ikaw mismo ang pipili (relative sa game area).",
                      text_color=MUTED, font=ctk.CTkFont("Segoe UI", 12)).pack(anchor="w", pady=(2, 0))
         ctk.CTkButton(top, text="+  New Point", width=120, height=36, fg_color=ACCENT,
                       hover_color=ACCENT_HOVER, font=ctk.CTkFont("Segoe UI", 13, "bold"),
                       command=lambda: self.pick_point()).pack(side="right")
-        self.point_search = ctk.CTkEntry(self.content, placeholder_text="Search points...", height=34)
+        self.point_search = ctk.CTkEntry(self.content, placeholder_text="Search points...", height=34,
+                                   fg_color="white", border_color="#d1d5db", text_color=TEXT)
         self.point_search.pack(fill="x", pady=(16, 10))
         self.point_search.bind("<KeyRelease>", lambda e: self._fill_point_list())
-        self.point_list = ctk.CTkScrollableFrame(self.content, fg_color="transparent")
+        self.point_list = ctk.CTkScrollableFrame(self.content, fg_color="transparent",
+                                                scrollbar_button_color="#d1d5db", scrollbar_button_hover_color="#b8bec6")
         self.point_list.pack(fill="both", expand=True)
         self._fill_point_list()
 
@@ -395,17 +421,17 @@ class SettingsWindow(ctk.CTkToplevel):
             ctk.CTkLabel(row, image=thumb, text="", width=60, height=60).grid(
                 row=0, column=0, rowspan=2, padx=12, pady=10)
         else:
-            ctk.CTkLabel(row, text="+", text_color=GREEN, width=60, font=ctk.CTkFont("Segoe UI", 24)).grid(
+            ctk.CTkLabel(row, text="+", text_color=ACCENT, width=60, font=ctk.CTkFont("Segoe UI", 24)).grid(
                 row=0, column=0, rowspan=2, padx=12, pady=10)
         rx, ry = info["rel"]
-        ctk.CTkLabel(row, text=name, font=ctk.CTkFont("Segoe UI", 14, "bold")).grid(
+        ctk.CTkLabel(row, text=name, text_color=TEXT, font=ctk.CTkFont("Segoe UI", 14, "bold")).grid(
             row=0, column=1, sticky="sw", pady=(10, 0))
         ctk.CTkLabel(row, text=f"x {rx:.4f}  y {ry:.4f}", text_color=MUTED,
                      font=ctk.CTkFont("Consolas", 11)).grid(row=1, column=1, sticky="nw", pady=(0, 10))
         btns = ctk.CTkFrame(row, fg_color="transparent")
         btns.grid(row=0, column=2, rowspan=2, padx=12)
         small = {"width": 74, "height": 28, "font": ctk.CTkFont("Segoe UI", 12)}
-        ghost = {"fg_color": "transparent", "border_width": 1, "border_color": "#4a5060", "hover_color": "#333844"}
+        ghost = GHOST
         ctk.CTkButton(btns, text="Preview", command=lambda: self.preview_point(name), **small, **ghost).pack(side="left", padx=3)
         ctk.CTkButton(btns, text="Rename", command=lambda: self.rename_point(name), **small, **ghost).pack(side="left", padx=3)
         ctk.CTkButton(btns, text="Re-pick", command=lambda: self.pick_point(name), **small, **ghost).pack(side="left", padx=3)

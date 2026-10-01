@@ -37,8 +37,14 @@ if __name__ == "__main__":
             return
         settings_win = SettingsWindow(app)
 
+    def start():
+        # Settings must not cover the game while the bot runs
+        if settings_win is not None and settings_win.winfo_exists():
+            settings_win.destroy()
+        todo("Start")()
+
     app = ChatHead([
-        ("▶", "Start", todo("Start")),
+        ("▶", "Start", start),
         ("⚙", "Settings", open_settings),
         ("⏻", "Exit", lambda: app.destroy()),
     ])

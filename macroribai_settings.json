@@ -46,8 +46,16 @@
         0.73922
       ],
       "file": "Find_a_Match.png"
+    },
+    "Attack_Confirm": {
+      "rel": [
+        0.88262,
+        0.89168
+      ],
+      "file": "Attack_Confirm.png"
     }
   },
+  "settings_pinned": false,
   "wall_grid": null,
   "active_attack": "4 valk eq"
 }
