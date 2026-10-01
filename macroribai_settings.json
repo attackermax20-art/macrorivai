@@ -13,7 +13,22 @@
   "min_elixir": 1000000,
   "min_dark": 0,
   "wall_upgrade_enabled": false,
-  "snips": {},
+  "snips": {
+    "Attack_Button": {
+      "file": "Attack_Button.png",
+      "rel": [
+        0.01637,
+        0.79639,
+        0.09989,
+        0.17252
+      ],
+      "base": [
+        1772,
+        997
+      ]
+    }
+  },
+  "points": {},
   "wall_grid": null,
   "active_attack": "4 valk eq"
 }

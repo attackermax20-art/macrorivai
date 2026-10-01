@@ -77,3 +77,68 @@ class SnipOverlay(tk.Toplevel):
         super().destroy()
         if cb:
             cb()
+
+
+class PointOverlay(tk.Toplevel):
+    """Freezes the screen; the user clicks the exact spot. Live crosshair + coords while moving."""
+
+    def __init__(self, master, game_region, on_done, on_close=None):
+        """on_done(x, y, thumb_pil) in screen px. on_close() runs whenever the overlay goes away."""
+        super().__init__(master)
+        self.on_done = on_done
+        self.on_close = on_close
+        self.region = game_region
+        self.shot = ImageGrab.grab()  # caller hides our own windows first
+        sw, sh = self.shot.size
+
+        self.overrideredirect(True)
+        self.attributes("-topmost", True)
+        self.geometry(f"{sw}x{sh}+0+0")
+        self._img = ImageTk.PhotoImage(self.shot)
+        c = self.c = tk.Canvas(self, width=sw, height=sh, highlightthickness=0, cursor="tcross")
+        c.pack()
+        c.create_image(0, 0, image=self._img, anchor="nw")
+        gx, gy, gw, gh = game_region
+        c.create_rectangle(gx, gy, gx + gw, gy + gh, outline=GREEN, width=2, dash=(6, 4))
+        c.create_rectangle(sw // 2 - 330, 12, sw // 2 + 330, 48, fill="#1e1e1e", outline="")
+        c.create_text(sw // 2, 30, fill="white", font=("Segoe UI", 12, "bold"),
+                      text="I-click ang eksaktong pupuntahan ng click (sa loob ng green na area) · Esc = cancel")
+        c.bind("<Motion>", self._move)
+        c.bind("<ButtonRelease-1>", self._click)
+        self.bind("<Escape>", lambda e: self.destroy())
+        self.focus_force()
+
+    def _inside(self, x, y):
+        gx, gy, gw, gh = self.region
+        return gx <= x <= gx + gw and gy <= y <= gy + gh
+
+    def _move(self, e):
+        c = self.c
+        c.delete("cross")
+        if not self._inside(e.x, e.y):
+            return
+        gx, gy, gw, gh = self.region
+        col = GREEN
+        c.create_line(e.x - 14, e.y, e.x - 3, e.y, fill=col, width=2, tags="cross")
+        c.create_line(e.x + 3, e.y, e.x + 14, e.y, fill=col, width=2, tags="cross")
+        c.create_line(e.x, e.y - 14, e.x, e.y - 3, fill=col, width=2, tags="cross")
+        c.create_line(e.x, e.y + 3, e.x, e.y + 14, fill=col, width=2, tags="cross")
+        txt = f"x {(e.x - gx) / gw:.3f}  y {(e.y - gy) / gh:.3f}"
+        c.create_rectangle(e.x + 16, e.y + 14, e.x + 136, e.y + 34, fill="#1e1e1e", outline="", tags="cross")
+        c.create_text(e.x + 22, e.y + 24, anchor="w", text=txt, fill=GREEN,
+                      font=("Consolas", 10, "bold"), tags="cross")
+
+    def _click(self, e):
+        if not self._inside(e.x, e.y):
+            return
+        r = 30
+        thumb = self.shot.crop((e.x - r, e.y - r, e.x + r, e.y + r))
+        x, y = e.x, e.y
+        self.destroy()
+        self.on_done(x, y, thumb)
+
+    def destroy(self):
+        cb, self.on_close = self.on_close, None
+        super().destroy()
+        if cb:
+            cb()

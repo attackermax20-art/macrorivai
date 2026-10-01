@@ -18,6 +18,7 @@ DEFAULTS = {
     "min_dark": 0,
     "wall_upgrade_enabled": False,
     "snips": {},  # name -> {"file", "rel": [rx, ry, rw, rh] of game area, "base": [w, h]}
+    "points": {},  # name -> {"rel": [rx, ry] of game area, "file": thumbnail}
     "wall_grid": None,  # {"x", "y", "w", "h", "rows", "split_pct"} in emulator pixels
     "active_attack": "4 valk eq",
 }

@@ -37,6 +37,27 @@ def to_screen(rel, game_region):
     return [round(gx + rx * gw), round(gy + ry * gh), round(rw * gw), round(rh * gh)]
 
 
+def path(name):
+    info = (config.get("snips") or {}).get(name)
+    return os.path.join(SNIP_DIR, info["file"]) if info else None
+
+
+def rename(old, new):
+    """Rename a snip (and its image file). Returns False if `new` is taken."""
+    snips = config.get("snips") or {}
+    if old not in snips or new in snips:
+        return False
+    info = snips.pop(old)
+    new_file = f"{new}.png"
+    src = os.path.join(SNIP_DIR, info["file"])
+    if os.path.exists(src):
+        os.replace(src, os.path.join(SNIP_DIR, new_file))
+    info["file"] = new_file
+    snips[new] = info
+    config.update(snips=snips)
+    return True
+
+
 def delete(name):
     snips = config.get("snips") or {}
     info = snips.pop(name, None)
