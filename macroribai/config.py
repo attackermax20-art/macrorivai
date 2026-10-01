@@ -29,7 +29,10 @@ DEFAULTS = {
     "reward_prefer": "loot",     # "loot" or "troops"
     "reward_troops": "",         # favourite troops, comma separated, best first
     "reward_fallback": "most",
-    "leftovers_enabled": False,  # after the recording, deploy troops still left in the troop bar   # no loot and none from the list: "most" troops or "first" card
+    "leftovers_enabled": False,  # after the recording, deploy troops still left in the troop bar
+    "leftovers_path": None,      # [[rx, ry], ...] drag path for leftovers (Settings > Update)
+    "leftovers_drag_sec": 1.5,   # seconds per drag along the path
+    "leftovers_repeats": 5,      # drags per card at most   # no loot and none from the list: "most" troops or "first" card
     "wall_upgrade_enabled": False,
     "wall_min_gold": 0,     # upgrade walls with gold when my gold is at least this (0 = off)
     "wall_min_elixir": 0,   # upgrade walls with elixir when my elixir is at least this (0 = off)

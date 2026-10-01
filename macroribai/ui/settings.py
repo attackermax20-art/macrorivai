@@ -12,7 +12,7 @@ import customtkinter as ctk
 from PIL import Image, ImageDraw, ImageGrab
 
 from .. import attacks, config, points, screen, snips
-from .snip import PointOverlay, SnipOverlay
+from .snip import FlashPath, PathOverlay, PointOverlay, SnipOverlay
 
 KEY = "#010203"
 GREEN = "#00e05a"
@@ -420,7 +420,10 @@ class SettingsWindow(ctk.CTkToplevel):
     # ---------- page: Update (game events, each can be switched off) ----------
     def _page_update(self):
         self._header("Update", "Features for game events. Turn one off and the bot works exactly as before.")
-        card = self._card()
+        sf = ctk.CTkScrollableFrame(self.content, fg_color="transparent",
+                                    scrollbar_button_color="#d1d5db", scrollbar_button_hover_color="#b8bec6")
+        sf.pack(fill="both", expand=True)
+        card = self._card(sf)
         card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(card, text="Pick a Reward", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 14, "bold")).grid(
             row=0, column=0, sticky="w", padx=14, pady=(12, 0))
@@ -463,7 +466,7 @@ class SettingsWindow(ctk.CTkToplevel):
                                    reward_fallback=next(k for k, t in fallback.items() if t == v)), **seg).grid(
             row=2, column=1, sticky="w", padx=10, pady=4)
 
-        self._leftovers_card()
+        self._leftovers_card(sf)
 
         have = [n for n in ("Pick_reward_1", "Pick_reward_2", "Pick_reward_3") if n in snips.load_all()]
         ok = len(have) == 3
@@ -472,8 +475,8 @@ class SettingsWindow(ctk.CTkToplevel):
                      text_color=ACCENT if ok else DANGER_TEXT, font=ctk.CTkFont("Segoe UI", 11)).grid(
             row=3, column=0, columnspan=2, sticky="w", padx=14, pady=(0, 12))
 
-    def _leftovers_card(self):
-        card = self._card()
+    def _leftovers_card(self, parent=None):
+        card = self._card(parent)
         card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(card, text="Deploy leftover troops", text_color=TEXT,
                      font=ctk.CTkFont("Segoe UI", 14, "bold")).grid(row=0, column=0, sticky="w", padx=14, pady=(12, 0))
@@ -487,7 +490,67 @@ class SettingsWindow(ctk.CTkToplevel):
         ok = "troop_bar" in snips.load_all()
         ctk.CTkLabel(card, text="✓ troop_bar snip found" if ok else "Missing snip: troop_bar (the whole troop bar)",
                      text_color=ACCENT if ok else DANGER_TEXT, font=ctk.CTkFont("Segoe UI", 11)).grid(
-            row=2, column=0, columnspan=2, sticky="w", padx=14, pady=(4, 12))
+            row=2, column=0, columnspan=2, sticky="w", padx=14, pady=(4, 0))
+
+        # deploy path: one fast press-and-drag, repeated until the card is empty
+        prow = ctk.CTkFrame(card, fg_color="transparent")
+        prow.grid(row=3, column=0, columnspan=2, sticky="ew", padx=14, pady=(8, 2))
+        has = bool(config.get("leftovers_path"))
+        ctk.CTkLabel(prow, text="Deploy path:", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 12)).pack(side="left")
+        ctk.CTkLabel(prow, text="recorded ✓" if has else "none (holds on one spot)",
+                     text_color=ACCENT if has else MUTED, font=ctk.CTkFont("Segoe UI", 11)).pack(side="left", padx=6)
+        small = {"width": 62, "height": 26, "font": ctk.CTkFont("Segoe UI", 11)}
+        if has:
+            self._danger_btn(prow, "Clear", self.clear_deploy_path, **small).pack(side="right", padx=2)
+            ctk.CTkButton(prow, text="Preview", command=self.preview_deploy_path, **small, **GHOST).pack(
+                side="right", padx=2)
+        ctk.CTkButton(prow, text="Record", command=self.record_deploy_path, fg_color=ACCENT,
+                      hover_color=ACCENT_HOVER, **small).pack(side="right", padx=2)
+
+        srow = ctk.CTkFrame(card, fg_color="transparent")
+        srow.grid(row=4, column=0, columnspan=2, sticky="ew", padx=14, pady=(4, 12))
+        for label, key, conv in (("Seconds per drag", "leftovers_drag_sec", float),
+                                 ("Max drags per card", "leftovers_repeats", int)):
+            ctk.CTkLabel(srow, text=label, text_color=TEXT, font=ctk.CTkFont("Segoe UI", 12)).pack(side="left")
+            e = ctk.CTkEntry(srow, width=52, height=26, justify="right", fg_color="white",
+                             border_color="#d1d5db", text_color=TEXT)
+            e.insert(0, str(config.get(key)))
+            e.pack(side="left", padx=(6, 16))
+
+            def save(ev, e=e, key=key, conv=conv):
+                try:
+                    v = conv(e.get())
+                except ValueError:
+                    return
+                if v > 0:
+                    config.update(**{key: v})
+            e.bind("<KeyRelease>", save)
+
+    def record_deploy_path(self):
+        region = config.get("game_region")
+        if not region:
+            messagebox.showwarning("Deploy path", "Detect the Area Screen first (Game Screen page).", parent=self)
+            return
+        self._hide_for_capture()
+        gx, gy, gw, gh = region
+
+        def done(pts):
+            rel = [[round((x - gx) / gw, 5), round((y - gy) / gh, 5)] for x, y in pts]
+            config.update(leftovers_path=rel)
+            self.show_page("Update")
+
+        self.after(250, lambda: PathOverlay(self, region, done, on_close=self._restore_windows))
+
+    def preview_deploy_path(self):
+        from .. import leftovers
+        pts = leftovers.path_screen()
+        if pts:
+            FlashPath(self, pts)
+
+    def clear_deploy_path(self):
+        if messagebox.askyesno("Deploy path", "Remove the recorded deploy path?", parent=self):
+            config.update(leftovers_path=None)
+            self.show_page("Update")
 
     # ---------- page: Attacks ----------
     def _page_attacks(self):

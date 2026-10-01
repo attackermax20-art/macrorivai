@@ -86,15 +86,46 @@ def _hold(x, y, seconds, check):
         _u.mouse_event(0x0004, 0, 0, 0, 0)      # always let go
 
 
+def path_screen():
+    """The recorded deploy path (Settings > Update) as screen points, or None."""
+    rel = config.get("leftovers_path")
+    region = config.get("game_region")
+    if not rel or not region or len(rel) < 2:
+        return None
+    gx, gy, gw, gh = region
+    return [(int(gx + rx * gw), int(gy + ry * gh)) for rx, ry in rel]
+
+
+def _drag_path(pts, seconds, check):
+    """Press at the start of the path, move along it over `seconds`, release (troops pour out)."""
+    seg = [((ax, ay), (bx, by)) for (ax, ay), (bx, by) in zip(pts, pts[1:])]
+    total = sum(abs(bx - ax) + abs(by - ay) for (ax, ay), (bx, by) in seg) or 1
+    _u.SetCursorPos(*pts[0])
+    time.sleep(0.05)
+    _u.mouse_event(0x0002, 0, 0, 0, 0)          # left down
+    try:
+        for (ax, ay), (bx, by) in seg:
+            dur = seconds * (abs(bx - ax) + abs(by - ay)) / total
+            steps = max(1, int(dur / 0.02))
+            for k in range(1, steps + 1):
+                check()
+                _u.SetCursorPos(int(ax + (bx - ax) * k / steps), int(ay + (by - ay) * k / steps))
+                time.sleep(dur / steps)
+    finally:
+        _u.mouse_event(0x0004, 0, 0, 0, 0)      # always let go
+
+
 def deploy(folder, check=None):
     """Deploy whatever is left in the troop bar. check() raises to stop / waits while paused.
     Returns the number of cards deployed."""
     check = check or (lambda: None)
     box = bar_box()
-    spot = deploy_spot(folder)
-    if not box or not spot:
-        log.log("Leftovers: need the 'troop_bar' snip and a recorded attack")
+    path = path_screen()                 # your recorded drag path (fast for big troop counts)
+    spot = None if path else deploy_spot(folder)
+    if not box or not (path or spot):
+        log.log("Leftovers: need the 'troop_bar' snip and a deploy path or recorded attack")
         return 0
+    tries = int(config.get("leftovers_repeats") or TRIES) if path else TRIES
     ready = [s for s in scan(box) if s[2] == "ready"]
     if not ready:
         log.log("Leftovers: nothing left to deploy")
@@ -102,13 +133,16 @@ def deploy(folder, check=None):
     log.log(f"Leftovers: {len(ready)} card(s) still have troops - deploying")
     done = 0
     for i, centre, _ in ready:
-        for _try in range(TRIES):
+        for _try in range(tries):
             check()
             if scan(box)[i][2] != "ready":      # verify the card right before tapping it
                 break
             mouse.click_xy(*centre)
             time.sleep(0.2)
-            _hold(*spot, HOLD, check)
+            if path:
+                _drag_path(path, float(config.get("leftovers_drag_sec") or 1.5), check)
+            else:
+                _hold(*spot, HOLD, check)
         if scan(box)[i][2] != "ready":
             done += 1
     log.log(f"Leftovers: deployed {done} card(s)")
