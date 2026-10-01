@@ -7,6 +7,7 @@ except (AttributeError, OSError):
     pass
 
 from macroribai.ui.chathead import ChatHead  # noqa: E402
+from macroribai.ui.settings import SettingsWindow  # noqa: E402
 
 
 def todo(name):
@@ -15,9 +16,18 @@ def todo(name):
 
 if __name__ == "__main__":
     app = None
+    settings_win = None
+
+    def open_settings():
+        global settings_win
+        if settings_win is not None and settings_win.winfo_exists():
+            settings_win.lift()
+            return
+        settings_win = SettingsWindow(app)
+
     app = ChatHead([
         ("▶", "Start", todo("Start")),
-        ("⚙", "Settings", todo("Settings")),
+        ("⚙", "Settings", open_settings),
         ("⏻", "Exit", lambda: app.destroy()),
     ])
     app.mainloop()
