@@ -16,7 +16,8 @@ def _click_through(win):
     style = ctypes.windll.user32.GetWindowLongW(hwnd, -20)
     ctypes.windll.user32.SetWindowLongW(hwnd, -20, style | 0x80000 | 0x20)
 
-LOGO = os.path.join(os.path.dirname(os.path.dirname(__file__)), "assets", "logo_round.png")
+LOGO_SRC = os.path.join(os.path.dirname(os.path.dirname(__file__)), "assets", "logo.png")
+LOGO_CROP = (210, 150, 830, 770)  # square around the face in the 1024px logo
 
 KEY = "#010203"          # transparent color (window background that becomes see-through)
 BUBBLE = 44              # main bubble diameter
@@ -59,16 +60,24 @@ class ChatHead(tk.Tk):
         self.after(100, self._poll_log)
 
     def _load_logo(self):
-        """Logo as a hard-edged circle; outside pixels = KEY so they become see-through."""
+        """Logo centered on the face, white ring baked in, smooth edge; outside pixels = KEY (see-through)."""
         try:
-            img = Image.open(LOGO).convert("RGBA").resize((BUBBLE, BUBBLE), Image.LANCZOS)
+            src = Image.open(LOGO_SRC).convert("RGBA")
         except OSError:
             return None
-        bg = Image.new("RGBA", img.size, (1, 2, 3, 255))
-        mask = Image.new("L", img.size, 0)
-        ImageDraw.Draw(mask).ellipse((0, 0, BUBBLE - 1, BUBBLE - 1), fill=255)
-        bg.paste(Image.alpha_composite(Image.new("RGBA", img.size, (18, 184, 184, 255)), img), (0, 0), mask)
-        return ImageTk.PhotoImage(bg.convert("RGB"))
+        ss = BUBBLE * 4  # supersample for smooth edges
+        img = src.crop(LOGO_CROP).resize((ss, ss), Image.LANCZOS)
+        mask = Image.new("L", (ss, ss), 0)
+        ImageDraw.Draw(mask).ellipse((0, 0, ss - 1, ss - 1), fill=255)
+        face = Image.new("RGBA", (ss, ss), (0, 0, 0, 0))
+        face.paste(img, (0, 0), mask)
+        ImageDraw.Draw(face).ellipse((2, 2, ss - 3, ss - 3), outline=(255, 255, 255, 255), width=8)
+        face = face.resize((BUBBLE, BUBBLE), Image.LANCZOS)
+        # Edge pixels blend into white (the ring), fully outside ones become the transparent key.
+        flat = Image.alpha_composite(Image.new("RGBA", face.size, (255, 255, 255, 255)), face).convert("RGB")
+        key = Image.new("RGB", face.size, (1, 2, 3))
+        key.paste(flat, (0, 0), face.getchannel("A").point(lambda a: 255 if a >= 110 else 0))
+        return ImageTk.PhotoImage(key)
 
     # ---------- current status ----------
     def _build_log_panel(self):
@@ -159,8 +168,7 @@ class ChatHead(tk.Tk):
         x, y = self._bubble_center()
         r = BUBBLE / 2
         if self._logo:
-            c.create_image(x, y, image=self._logo)
-            c.create_oval(x - r, y - r, x + r, y + r, outline="white", width=2)
+            c.create_image(int(x - r), int(y - r), image=self._logo, anchor="nw")
         else:
             c.create_oval(x - r, y - r, x + r, y + r, fill="#12b8b8", outline="white", width=2)
             c.create_text(x, y, text="M", fill="white", font=("Segoe UI", 15, "bold"))
