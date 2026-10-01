@@ -13,6 +13,8 @@
   "min_elixir": 1000000,
   "min_dark": 0,
   "zoom_out_steps": 10,
+  "auto_end_enabled": true,
+  "auto_end_percent": 50,
   "loot_mode": "any",
   "wall_upgrade_enabled": false,
   "snips": {
@@ -284,6 +286,57 @@
           ]
         }
       ]
+    },
+    "home_gold": {
+      "images": [
+        {
+          "file": "home_gold_1.png",
+          "rel": [
+            0.82788,
+            0.03711,
+            0.11512,
+            0.04413
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        }
+      ]
+    },
+    "home_elixir": {
+      "images": [
+        {
+          "file": "home_elixir_1.png",
+          "rel": [
+            0.83239,
+            0.1324,
+            0.1123,
+            0.04012
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        }
+      ]
+    },
+    "home_dark_elixir": {
+      "images": [
+        {
+          "file": "home_dark_elixir_1.png",
+          "rel": [
+            0.85609,
+            0.22467,
+            0.08804,
+            0.04313
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        }
+      ]
     }
   },
   "points": {
@@ -343,8 +396,8 @@
       "file": "return_home.png"
     }
   },
-  "settings_pinned": true,
   "wall_grid": null,
   "active_attack": "4 valk eq",
-  "attacks_dir": "C:\\Users\\Administrator\\Desktop\\TelegramBot\\macroribai\\attacks"
+  "attacks_dir": "C:\\Users\\Administrator\\Desktop\\TelegramBot\\macroribai\\attacks",
+  "settings_pinned": true
 }

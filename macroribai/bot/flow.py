@@ -64,10 +64,13 @@ def wait_for(snip, stop, pause=None, timeout=STEP_TIMEOUT):
     return False, best
 
 
-def run_start_sequence(stop, pause=None):
-    """Returns True when all steps were done, False if a screen never showed up."""
+def run_start_sequence(stop, pause=None, from_step=0):
+    """Returns True when all steps were done, False if a screen never showed up.
+
+    from_step lets the bot start mid-way (e.g. already on the Find a Match screen).
+    """
     try:
-        for label, snip, click_msg in START_STEPS:
+        for label, snip, click_msg in START_STEPS[from_step:]:
             point = points.for_snip(snip)
             if not point:
                 log.log(f"No click point assigned to '{snip}' (Settings > Click Points)")
@@ -256,3 +259,77 @@ def run_battle(stop, pause, target_pct, read_percent):
     except Stopped:
         log.log("Stopped")
         return False
+
+
+# ---------------------------------------------------------------------------
+# Main loop: works from any screen. Each round: find out where the game is,
+# continue from there, and after Return Home start over.
+# ---------------------------------------------------------------------------
+# (stage, snips that prove it) in the order they are checked
+STAGES = [
+    ("return_home", ("return_home",)),
+    ("battle", ("end_battle",)),
+    ("search", ("next",)),
+    ("confirm", ("confirm_attack",)),
+    ("find_match", ("Find_a_Match",)),
+    ("home", ("Home_screen",)),
+    ("battle", ("surrender",)),          # in battle with nothing deployed yet
+]
+STAGE_LABEL = {"return_home": "Battle over", "battle": "In battle", "search": "Enemy base (searching)",
+               "confirm": "Confirm attack", "find_match": "Find a Match", "home": "Home village"}
+DETECT_TIMEOUT = 30.0   # e.g. clouds or loading screens
+
+
+def detect_stage(stop, pause=None, timeout=DETECT_TIMEOUT):
+    """Which screen the game is on. Waits through clouds/loading. Returns stage name or None."""
+    end = time.time() + timeout
+    while time.time() < end:
+        if checkpoint(stop, pause):
+            end = time.time() + timeout
+        for stage, names in STAGES:
+            for name in names:
+                if detect.find_snip(name)[0]:
+                    return stage
+        time.sleep(POLL)
+    return None
+
+
+def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, read_percent, on_target=None):
+    """Keep attacking until Stop. Returns when stopped or when a screen can't be recognised."""
+    rounds = 0
+    while not stop.is_set():
+        try:
+            log.log("Scanning screen...")
+            stage = detect_stage(stop, pause)
+        except Stopped:
+            break
+        if stage is None:
+            log.log("Screen unknown - stopped")
+            return
+        log.log(f"Screen: {STAGE_LABEL[stage]}")
+
+        if stage == "return_home":
+            try:
+                ok = _go_home(stop, pause)
+            except Stopped:
+                break
+        elif stage == "battle":
+            ok = run_battle(stop, pause, end_pct, read_percent)
+        else:
+            if stage != "search":
+                step = {"home": 0, "find_match": 1, "confirm": 2}[stage]
+                if not run_start_sequence(stop, pause, from_step=step):
+                    return
+            if not run_search(stop, pause, mins, mode, read_loot, show_loot):
+                return
+            if on_target:
+                on_target()
+            if not run_attack(stop, pause, attack):
+                return
+            ok = run_battle(stop, pause, end_pct, read_percent)
+            if ok:
+                rounds += 1
+                log.log(f"Attack #{rounds} done")
+        if not ok:
+            return
+    log.log("Stopped")

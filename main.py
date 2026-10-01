@@ -104,11 +104,8 @@ if __name__ == "__main__":
 
         def work():
             try:
-                if flow.run_start_sequence(bot_stop, bot_pause):
-                    if flow.run_search(bot_stop, bot_pause, mins, mode, read_enemy_loot, show_loot):
-                        winsound.MessageBeep(winsound.MB_ICONASTERISK)
-                        if flow.run_attack(bot_stop, bot_pause, attack):
-                            flow.run_battle(bot_stop, bot_pause, end_pct, read_battle_percent)
+                flow.run_loop(bot_stop, bot_pause, mins, mode, attack, end_pct, read_enemy_loot, show_loot,
+                              read_battle_percent, on_target=lambda: winsound.MessageBeep(winsound.MB_ICONASTERISK))
             except Exception as e:  # show the problem instead of failing silently
                 log.log(f"Error: {e}")
             finally:
