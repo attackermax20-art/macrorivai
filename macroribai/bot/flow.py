@@ -301,9 +301,10 @@ STAGES = [
     ("confirm", ("confirm_attack",)),
     ("find_match", ("Find_a_Match",)),
     ("home", ("Home_screen",)),
-    ("battle", ("surrender",)),          # in battle with nothing deployed yet
+    ("battle_new", ("surrender",)),      # in battle, nothing deployed yet (button still says Surrender)
 ]
-STAGE_LABEL = {"return_home": "Battle over", "battle": "In battle", "search": "Enemy base (searching)",
+STAGE_LABEL = {"return_home": "Battle over", "battle": "In battle", "battle_new": "In battle (not deployed yet)",
+               "search": "Enemy base (searching)",
                "confirm": "Confirm attack", "find_match": "Find a Match", "home": "Home village"}
 DETECT_TIMEOUT = 30.0   # e.g. clouds or loading screens
 
@@ -343,6 +344,10 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
             except Stopped:
                 break
         elif stage == "battle":
+            ok = run_battle(stop, pause, end_pct, read_percent)
+        elif stage == "battle_new":
+            if not run_attack(stop, pause, attack):
+                return
             ok = run_battle(stop, pause, end_pct, read_percent)
         else:
             if stage != "search":
