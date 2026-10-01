@@ -8,7 +8,6 @@ import tkinter as tk
 from .chathead import KEY, _click_through
 
 COLORS = {"gold": "#ffd84a", "elixir": "#ff7bf2", "dark": "#c9a7ff"}
-LABELS = {"gold": "Gold", "elixir": "Elixir", "dark": "Dark"}
 FONT = ("Segoe UI", 11, "bold")
 
 
@@ -44,7 +43,7 @@ class LootHud(tk.Toplevel):
         width = 10
         for i, key in enumerate(("gold", "elixir", "dark")):
             v = values.get(key)
-            txt = f"{LABELS[key]}: {v:,}" if v is not None else f"{LABELS[key]}: ?"
+            txt = f"{v:,}" if v is not None else "?"   # numbers only; colour tells which
             cy = layout[key][0] if key in layout else row_h * i + row_h / 2
             for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1), (1, 1)):  # dark outline, readable anywhere
                 c.create_text(4 + dx, cy + dy, text=txt, anchor="w", font=font, fill="#111111")
