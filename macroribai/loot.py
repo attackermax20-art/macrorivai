@@ -72,6 +72,32 @@ def _read_number(img):
     return int(digits) if digits else None
 
 
+def read_percent(bgr):
+    """Destruction % from the 'percent' snip area (e.g. '52%') -> 52, or None."""
+    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+    m = cv2.inRange(hsv, (0, 0, V_MIN), (180, S_MAX, 255))
+    img = cv2.copyMakeBorder(255 - cv2.resize(m, None, fx=3, fy=3, interpolation=cv2.INTER_NEAREST),
+                             12, 12, 12, 12, cv2.BORDER_CONSTANT, value=255)
+    res = vision.reader().readtext(img, detail=1, paragraph=False, allowlist="0123456789%",
+                                   text_threshold=0.5, low_text=0.3)
+    res.sort(key=lambda r: min(p[0] for p in r[0]))
+    text = "".join(r[1] for r in res)
+    digits = re.sub(r"\D", "", text.split("%")[0])   # everything before the % sign
+    v = int(digits) if digits else None
+    if v is not None and 0 <= v <= 100:
+        return v
+    # fallback: keep digit-shaped glyphs, drop the rightmost one (the % sign), read digits only
+    mask, pos = _digit_mask(bgr)
+    if not pos:
+        return None
+    n, lab, st, _ = cv2.connectedComponentsWithStats(mask)
+    if n > 2:
+        right = max(range(1, n), key=lambda i: st[i, cv2.CC_STAT_LEFT])
+        mask[lab == right] = 0
+    v = _read_number(_prep(mask))
+    return v if v is not None and 0 <= v <= 100 else None
+
+
 def read_loot(bgr, layout=None):
     """bgr: numpy image of the loot area. Returns {"gold": int|None, "elixir": ..., "dark": ...}.
 

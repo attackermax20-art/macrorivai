@@ -233,6 +233,57 @@
           ]
         }
       ]
+    },
+    "percent": {
+      "images": [
+        {
+          "file": "percent_1.png",
+          "rel": [
+            0.93059,
+            0.72618,
+            0.05982,
+            0.04915
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        }
+      ]
+    },
+    "surrender": {
+      "images": [
+        {
+          "file": "surrender_1.png",
+          "rel": [
+            0.01919,
+            0.71615,
+            0.10497,
+            0.06018
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        }
+      ]
+    },
+    "okay_surrender": {
+      "images": [
+        {
+          "file": "okay_surrender_1.png",
+          "rel": [
+            0.51524,
+            0.56871,
+            0.18905,
+            0.15145
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        }
+      ]
     }
   },
   "points": {
@@ -267,6 +318,29 @@
       ],
       "file": "next.png",
       "snip": "next"
+    },
+    "okay_surrender": {
+      "rel": [
+        0.60384,
+        0.64594
+      ],
+      "file": "okay_surrender.png",
+      "snip": "okay_surrender"
+    },
+    "surrender": {
+      "rel": [
+        0.06941,
+        0.74624
+      ],
+      "file": "surrender.png",
+      "snip": "surrender"
+    },
+    "return_home": {
+      "rel": [
+        0.5,
+        0.85657
+      ],
+      "file": "return_home.png"
     }
   },
   "settings_pinned": true,

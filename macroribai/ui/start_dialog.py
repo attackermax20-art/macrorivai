@@ -44,7 +44,7 @@ def _loot_icons(size=26):
 
 class StartDialog(ctk.CTkToplevel):
     def __init__(self, master, on_start):
-        """on_start(mins: dict, mode: "any"|"all", attack_folder) is called after the values are saved."""
+        """on_start(mins, mode "any"|"all", attack_folder, end_percent or None) runs after saving."""
         super().__init__(master)
         self.on_start = on_start
         self.overrideredirect(True)          # no title bar: no minimize / maximize / close
@@ -129,6 +129,22 @@ class StartDialog(ctk.CTkToplevel):
                           font=ctk.CTkFont("Segoe UI", 12), dropdown_font=ctk.CTkFont("Segoe UI", 12),
                           state="normal" if self._attacks else "disabled").pack(side="right")
 
+        # auto end: surrender at this destruction %, then Return Home
+        end_row = ctk.CTkFrame(card, fg_color="transparent")
+        end_row.pack(fill="x", padx=18, pady=(10, 0))
+        self.auto_end = tk.BooleanVar(value=bool(config.get("auto_end_enabled")))
+        ctk.CTkSwitch(end_row, text="Auto end at", variable=self.auto_end, progress_color=ACCENT,
+                      text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13, "bold"),
+                      command=self._auto_end_changed).pack(side="left")
+        ctk.CTkLabel(end_row, text="%", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13, "bold")).pack(
+            side="right", padx=(4, 0))
+        self.end_pct = ctk.CTkEntry(end_row, width=60, height=30, justify="right", corner_radius=8,
+                                    fg_color="white", border_width=1, border_color="#d6dbe1", text_color=TEXT,
+                                    font=ctk.CTkFont("Segoe UI", 14, "bold"))
+        self.end_pct.insert(0, str(config.get("auto_end_percent") or 50))
+        self.end_pct.pack(side="right")
+        self._auto_end_changed()
+
         # actions
         btns = ctk.CTkFrame(card, fg_color="transparent")
         btns.pack(fill="x", padx=14, pady=(12, 16))
@@ -172,11 +188,17 @@ class StartDialog(ctk.CTkToplevel):
         self.mode.set(next(k for k, v in MODES.items() if v == label))
         self.hint.configure(text=MODE_HINT[self.mode.get()])
 
+    def _auto_end_changed(self):
+        self.end_pct.configure(state="normal" if self.auto_end.get() else "disabled",
+                               text_color=TEXT if self.auto_end.get() else MUTED)
+
     def _start(self):
         mins = {key: _parse(e.get()) for key, e in self.entries.items()}
         mode = self.mode.get()
         attack = self._attacks.get(self.attack_var.get())
-        config.update(loot_mode=mode, active_attack=attack, **mins)
+        pct = min(100, max(1, _parse(self.end_pct.get()) or 50))
+        enabled = bool(self.auto_end.get())
+        config.update(loot_mode=mode, active_attack=attack, auto_end_enabled=enabled, auto_end_percent=pct, **mins)
         self.destroy()
         self.on_start({"gold": mins["min_gold"], "elixir": mins["min_elixir"], "dark": mins["min_dark"]},
-                      mode, attack)
+                      mode, attack, pct if enabled else None)

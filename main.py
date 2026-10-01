@@ -15,13 +15,14 @@ from PIL import ImageGrab  # noqa: E402
 
 from macroribai import config, detect, log, snips, vision  # noqa: E402
 from macroribai.bot import flow  # noqa: E402
-from macroribai.loot import read_loot  # noqa: E402
+from macroribai.loot import read_loot, read_percent  # noqa: E402
 from macroribai.ui.chathead import ChatHead  # noqa: E402
 from macroribai.ui.loot_hud import LootHud  # noqa: E402
 from macroribai.ui.settings import SettingsWindow  # noqa: E402
 from macroribai.ui.start_dialog import StartDialog  # noqa: E402
 
 LOOT_SNIP = "Attack_Loot"
+PERCENT_SNIP = "percent"
 # what it means when a snip is visible (snips not listed here are just reported by name)
 SCREEN_OF_SNIP = {
     "Home_screen": "Home village",
@@ -92,20 +93,22 @@ if __name__ == "__main__":
             settings_win.destroy()
         start_dialog = StartDialog(app, run_bot)
 
-    def run_bot(mins, mode, attack):
+    def run_bot(mins, mode, attack, end_pct):
         if bot_running.is_set():
             return
         bot_stop.clear()
         bot_pause.clear()
         bot_running.set()
-        log.log(f"Looking for {flow.fmt_loot(mins)} ({mode}) · attack: {attack or 'none'}")
+        log.log(f"Looking for {flow.fmt_loot(mins)} ({mode}) · attack: {attack or 'none'}"
+                + (f" · end at {end_pct}%" if end_pct else ""))
 
         def work():
             try:
                 if flow.run_start_sequence(bot_stop, bot_pause):
                     if flow.run_search(bot_stop, bot_pause, mins, mode, read_enemy_loot, show_loot):
                         winsound.MessageBeep(winsound.MB_ICONASTERISK)
-                        flow.run_attack(bot_stop, bot_pause, attack)
+                        if flow.run_attack(bot_stop, bot_pause, attack):
+                            flow.run_battle(bot_stop, bot_pause, end_pct, read_battle_percent)
             except Exception as e:  # show the problem instead of failing silently
                 log.log(f"Error: {e}")
             finally:
@@ -125,6 +128,16 @@ if __name__ == "__main__":
         last_layout.clear()
         last_layout.update(layout)   # where each number sits, for the HUD
         return values
+
+    def read_battle_percent():
+        """Worker thread: OCR the destruction % from the 'percent' snip area."""
+        region = config.get("game_region")
+        info = snips.load_all().get(PERCENT_SNIP)
+        if not region or not info:
+            return None
+        x, y, w, h = snips.to_screen(info["images"][0]["rel"], region)
+        bgr = cv2.cvtColor(np.array(ImageGrab.grab((x, y, x + w, y + h))), cv2.COLOR_RGB2BGR)
+        return read_percent(bgr)
 
     def show_loot(values):
         area = loot_area()

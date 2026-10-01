@@ -166,3 +166,93 @@ def run_attack(stop, pause, folder):
         return False
     log.log("Attack deployed")
     return True
+
+
+END_SNIPS = ("surrender", "end_battle")   # the button says Surrender before deploying, End Battle after
+CONFIRM_SNIP = "okay_surrender"
+RETURN_SNIP = "return_home"
+BATTLE_TIMEOUT = 240.0                    # a battle lasts at most 3 minutes (+ margin)
+
+
+def _point(snip, *fallback_names):
+    """Click point assigned to `snip`, else a click point with one of the given names."""
+    name = points.for_snip(snip)
+    if name:
+        return name
+    pts = config.get("points") or {}
+    return next((n for n in (snip, *fallback_names) if n in pts), None)
+
+
+def wait_any(snip_names, stop, pause=None, timeout=STEP_TIMEOUT):
+    """Poll until one of the snips is visible. Returns (name or None, best_score)."""
+    end = time.time() + timeout
+    best = 0.0
+    while time.time() < end:
+        if checkpoint(stop, pause):
+            end = time.time() + timeout
+        for name in snip_names:
+            found, score = detect.find_snip(name)
+            best = max(best, score)
+            if found:
+                return name, score
+        time.sleep(POLL)
+    return None, best
+
+
+def _click_when_seen(snip_names, label, stop, pause, fallback_point=None, timeout=STEP_TIMEOUT):
+    """Wait until one of `snip_names` is detected, then click its point. Returns True if clicked."""
+    log.log(f"Checking {label}...")
+    seen, score = wait_any(snip_names, stop, pause, timeout)
+    if not seen:
+        log.log(f"{label} not detected ({score:.2f}) - stopped")
+        return False
+    point = _point(seen, *(snip_names + ((fallback_point,) if fallback_point else ())))
+    if not point:
+        log.log(f"No click point for '{seen}' (Settings > Click Points)")
+        return False
+    checkpoint(stop, pause)   # never click while paused
+    log.log(f"{label} detected ({score:.2f}) - clicking")
+    mouse.click_point(point)
+    sleep(AFTER_CLICK, stop, pause)
+    return True
+
+
+def _go_home(stop, pause):
+    if _click_when_seen((RETURN_SNIP,), "Return Home", stop, pause, timeout=20.0):
+        log.log("Back home")
+        return True
+    return False
+
+
+def run_battle(stop, pause, target_pct, read_percent):
+    """After deploying: end at `target_pct`% (None = let it finish), then Return Home.
+
+    read_percent() -> int or None. Returns True when back home.
+    """
+    try:
+        end = time.time() + BATTLE_TIMEOUT
+        last = None
+        while time.time() < end:
+            if checkpoint(stop, pause):
+                end = time.time() + BATTLE_TIMEOUT
+            if detect.find_snip(RETURN_SNIP)[0]:            # battle already over
+                log.log("Battle ended")
+                return _go_home(stop, pause)
+            if target_pct:
+                pct = read_percent()
+                if pct is not None and pct != last:
+                    log.log(f"Destruction: {pct}% (end at {target_pct}%)")
+                    last = pct
+                if pct is not None and pct >= target_pct:
+                    log.log(f"Reached {pct}% - ending battle")
+                    if not _click_when_seen(END_SNIPS, "Surrender / End Battle", stop, pause, "surrender"):
+                        return False
+                    if not _click_when_seen((CONFIRM_SNIP,), "Surrender confirm", stop, pause):
+                        return False
+                    return _go_home(stop, pause)
+            sleep(1.0, stop, pause)
+        log.log("Battle did not finish in time - stopped")
+        return False
+    except Stopped:
+        log.log("Stopped")
+        return False
