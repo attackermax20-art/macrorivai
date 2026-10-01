@@ -139,6 +139,10 @@ def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_
                                 log.log(f"Wall upgrade ({res}): {e}")
                             except walls.WallStopped:
                                 raise Stopped
+                            if walls.last_search["no_walls"]:     # every wall is done: nothing left to do
+                                log.log("No walls left to upgrade - stopping the bot")
+                                stop.set()
+                                raise Stopped
                             checkpoint(stop, pause)
                             sleep(1.0, stop, pause)
                         if did_walls:

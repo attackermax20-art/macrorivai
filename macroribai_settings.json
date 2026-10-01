@@ -24,6 +24,9 @@
   "auto_stop_elixir": 25000000,
   "auto_stop_dark": 500000,
   "loot_mode": "any",
+  "popups": [
+    "star_bonus"
+  ],
   "reward_enabled": true,
   "reward_prefer": "troops",
   "reward_troops": "",

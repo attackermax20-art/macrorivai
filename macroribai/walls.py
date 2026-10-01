@@ -228,10 +228,15 @@ def reveal_more(box, found, rows=None):
     return again if len(again) >= len(found) else found
 
 
+last_search = {"no_walls": False}
+
+
 def find_walls(stop=None):
     """Open the list and search it. Returns the Wall rows (may be []):
     [{"label": "Wall x41", "count": 41, "price": 5000000, "currency": "elixir", "box": (x, y, w, h) screen}]
+    last_search["no_walls"] is True afterwards when the whole list was read and had no walls.
     """
+    last_search["no_walls"] = False
     point = points.for_snip(LIST_SNIP) or (OPEN_POINT if OPEN_POINT in (config.get("points") or {}) else None)
     if not point:
         raise WallError(f"missing: click point '{OPEN_POINT}' (the builder icon)")
@@ -259,12 +264,14 @@ def find_walls(stop=None):
         small = cv2.resize(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (120, 160)).astype(np.float32)
         if last is not None and float(np.abs(small - last).mean()) < 3.0:   # picture didn't change: end
             log.log("End of list - no walls")
+            last_search["no_walls"] = True
             return []
         last = small
         _check(stop)
         scroll_down(box, rows=name_rows(rows, img.shape[1]))
         time.sleep(0.6)
     log.log("No walls after scrolling")
+    last_search["no_walls"] = True
     return []
 
 
