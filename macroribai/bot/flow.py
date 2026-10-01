@@ -241,7 +241,7 @@ def run_attack(stop, pause, folder, event=None):
     return True
 
 
-END_SNIPS = ("surrender", "end_battle")   # the button says Surrender before deploying, End Battle after
+END_SNIPS = ("surrender", "end_battle")   # End Battle before anything is deployed, Surrender after
 CONFIRM_SNIP = "okay_surrender"
 RETURN_SNIP = "return_home"
 BATTLE_TIMEOUT = 240.0                    # a battle lasts at most 3 minutes (+ margin)
@@ -344,12 +344,12 @@ STAGES = [
     ("reload", ("Connection_lost_reload",)),     # connection lost / reload game
     ("surrender_confirm", ("okay_surrender",)),  # surrender popup is open
     ("return_home", ("return_home",)),
-    ("battle", ("end_battle",)),
-    ("search", ("next",)),
+    ("search", ("next",)),               # before End Battle: that button also shows while searching
     ("confirm", ("confirm_attack",)),
     ("find_match", ("Find_a_Match",)),
     ("home", ("Home_screen",)),
-    ("battle_new", ("surrender",)),      # in battle, nothing deployed yet (button still says Surrender)
+    ("battle_new", ("end_battle",)),     # in battle, nothing deployed yet (button says End Battle)
+    ("battle", ("surrender",)),          # troops deployed (button says Surrender)
 ]
 STAGE_LABEL = {"reload": "Connection lost", "surrender_confirm": "Surrender confirm",
                "reward": "Pick a Reward", "return_home": "Battle over", "battle": "In battle", "battle_new": "In battle (not deployed yet)",
