@@ -356,6 +356,7 @@ STAGE_LABEL = {"reload": "Connection lost", "surrender_confirm": "Surrender conf
                "search": "Enemy base (searching)",
                "confirm": "Confirm attack", "find_match": "Find a Match", "home": "Home village"}
 DETECT_TIMEOUT = 30.0   # e.g. clouds or loading screens
+MAX_FAILS = 3           # steps in a row that may fail (each followed by a fresh screen scan) before stopping
 
 
 def detect_stage(stop, pause=None, timeout=DETECT_TIMEOUT, event=None):
@@ -383,6 +384,54 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
 
     no_end = {"gold": n, ...}: when the base found has at least this much of any one, don't auto end."""
     rounds = 0
+    fails = 0
+
+    def do_stage(stage):
+        """Run one step from the detected screen. True = went fine, False = something didn't work."""
+        nonlocal rounds
+        if stage == "reload":
+            point = _point("Connection_lost_reload", "connection_lost_reload")
+            if not point or not verify.click(point, lambda: checkpoint(stop, pause), label="Reload",
+                                             snip="Connection_lost_reload"):
+                return False
+            log.log("Reloading the game...")
+            sleep(10.0, stop, pause)
+            return True
+        if stage == "reward":
+            event.handle()
+            return True
+        if stage == "surrender_confirm":
+            return bool(_click_when_seen((CONFIRM_SNIP,), "Surrender confirm", stop, pause) and _go_home(stop, pause))
+        if stage == "return_home":
+            return bool(_go_home(stop, pause))
+        if stage == "battle":
+            return bool(run_battle(stop, pause, end_pct, read_percent, event))
+        if stage == "battle_new":
+            return bool(run_attack(stop, pause, attack, event) and run_battle(stop, pause, end_pct, read_percent, event))
+        if stage != "search":
+            step = {"home": 0, "find_match": 1, "confirm": 2}[stage]
+            if not run_start_sequence(stop, pause, from_step=step, read_home_loot=read_home_loot,
+                                      show_home_loot=show_home_loot, stop_at=stop_at,
+                                      wall_gold=wall_gold, show_walls=show_walls):
+                return False
+        found = run_search(stop, pause, mins, mode, read_loot, show_loot)
+        if not found:
+            return False
+        if on_target:
+            on_target()
+        pct = end_pct
+        big = [k for k, v in (no_end or {}).items() if v and isinstance(found, dict) and (found.get(k) or 0) >= v]
+        if pct and big:
+            log.log(f"Big loot ({', '.join(f'{NAMES[k]} {found[k]:,}' for k in big)}) - no auto end this battle")
+            pct = None
+        if not run_attack(stop, pause, attack, event):
+            return False
+        if not run_battle(stop, pause, pct, read_percent, event):
+            return False
+        rounds += 1
+        log.log(f"Attack #{rounds} done")
+        return True
+
     while not stop.is_set():
         try:
             log.log("Scanning screen...")
@@ -393,62 +442,25 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
             log.log("Screen unknown - stopped")
             return
         log.log(f"Screen: {STAGE_LABEL[stage]}")
-
-        if stage == "reload":
-            try:
-                point = _point("Connection_lost_reload", "connection_lost_reload")
-                if not point or not verify.click(point, lambda: checkpoint(stop, pause), label="Reload",
-                                                 snip="Connection_lost_reload"):
-                    log.log("Connection lost: no reload click point - stopped")
-                    return
-                log.log("Reloading the game...")
-                sleep(10.0, stop, pause)
-                ok = True
-            except Stopped:
-                break
-        elif stage == "reward":
-            event.handle()
-            ok = True
-        elif stage == "surrender_confirm":
-            try:
-                ok = (_click_when_seen((CONFIRM_SNIP,), "Surrender confirm", stop, pause)
-                      and _go_home(stop, pause))
-            except Stopped:
-                break
-        elif stage == "return_home":
-            try:
-                ok = _go_home(stop, pause)
-            except Stopped:
-                break
-        elif stage == "battle":
-            ok = run_battle(stop, pause, end_pct, read_percent, event)
-        elif stage == "battle_new":
-            if not run_attack(stop, pause, attack, event):
-                return
-            ok = run_battle(stop, pause, end_pct, read_percent, event)
-        else:
-            if stage != "search":
-                step = {"home": 0, "find_match": 1, "confirm": 2}[stage]
-                if not run_start_sequence(stop, pause, from_step=step, read_home_loot=read_home_loot,
-                                          show_home_loot=show_home_loot, stop_at=stop_at,
-                                          wall_gold=wall_gold, show_walls=show_walls):
-                    return
-            found = run_search(stop, pause, mins, mode, read_loot, show_loot)
-            if not found:
-                return
-            if on_target:
-                on_target()
-            pct = end_pct
-            big = [k for k, v in (no_end or {}).items() if v and isinstance(found, dict) and (found.get(k) or 0) >= v]
-            if pct and big:
-                log.log(f"Big loot ({', '.join(f'{NAMES[k]} {found[k]:,}' for k in big)}) - no auto end this battle")
-                pct = None
-            if not run_attack(stop, pause, attack, event):
-                return
-            ok = run_battle(stop, pause, pct, read_percent, event)
-            if ok:
-                rounds += 1
-                log.log(f"Attack #{rounds} done")
-        if not ok:
+        try:
+            ok = do_stage(stage)
+        except Stopped:
+            break
+        except Exception as e:      # a step crashed: look at the screen again instead of giving up
+            log.log(f"Error in {STAGE_LABEL[stage]}: {e}")
+            ok = False
+        if stop.is_set():
+            break
+        if ok:
+            fails = 0
+            continue
+        fails += 1
+        if fails >= MAX_FAILS:
+            log.log(f"{fails} steps in a row didn't work - stopped")
             return
+        log.log(f"Something didn't work ({fails}/{MAX_FAILS}) - scanning the screen again")
+        try:
+            sleep(1.0, stop, pause)
+        except Stopped:
+            break
     log.log("Stopped")
