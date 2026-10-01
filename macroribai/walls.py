@@ -4,6 +4,7 @@ Opens the list (click point 'recommended_upgrades'), reads it with OCR and looks
 whose name starts with "Wall". If none are visible it scrolls down and reads again, until
 walls are found or the list stops moving (end of list).
 """
+import os
 import re
 import time
 
@@ -15,7 +16,8 @@ from . import config, digits, log, loot, mouse, points, snips, verify, vision
 
 LIST_SNIP = "recommended_upgrades"     # snip = the list area
 OPEN_POINT = "recommended_upgrades"    # click point = the builder icon that opens the list
-MAX_SCROLLS = 10
+MAX_SCROLLS = 25      # walls can be at the very bottom of a long list
+DEBUG_DIR = os.path.join(config.ROOT, "debug")
 WALL_RE = re.compile(r"^\s*w\s*[a@4]\s*[l1i|]\s*[l1i|]", re.I)   # "Wall", tolerant of OCR slips
 
 
@@ -166,7 +168,7 @@ def scroll_down(box, px=None, rows=None):
         top = min(b[1] for _, b in rows)
         bottom = max(b[1] + b[3] / 2 for _, b in rows)
         cx = x + min(b[0] for _, b in rows) + 20          # on the names column
-        start = y + top + (bottom - top) * 0.5   # middle of the list
+        start = y + top + (bottom - top) * 0.75  # 3/4 down the list (not at the very bottom)
         end = max(y + top + 5, start - px)
         if start - end < 10:
             return False
@@ -176,6 +178,21 @@ def scroll_down(box, px=None, rows=None):
         end = start - min(px, h * 0.5)
     mouse.drag(cx, start, cx, end, duration=0.6, hold_end=0.3)
     return True
+
+
+def list_open(rows, width):
+    """The list is open when several entries line up in the left name column at the same size."""
+    names = name_rows(rows, width)
+    return len(names) >= 3
+
+
+def _save_debug(img, n):
+    """Keep what each scan saw (debug/walls_scan_N.png) so a failed search can be checked."""
+    try:
+        os.makedirs(DEBUG_DIR, exist_ok=True)
+        cv2.imwrite(os.path.join(DEBUG_DIR, f"walls_scan_{n}.png"), img)
+    except OSError:
+        pass
 
 
 def walls_in(img, box, rows=None):
@@ -229,17 +246,18 @@ def find_walls(stop=None):
         log.log("Searching for walls..." if n == 0 else f"Searching for walls (scroll {n})...")
         img = grab_list(box)
         rows = read_rows(img)   # also used to notice the end of the list
-        if not rows:
-            log.log("Recommended Upgrades list not found")
+        _save_debug(img, n)
+        if not list_open(rows, img.shape[1]):
+            log.log("Recommended Upgrades list is not open" + (" (it closed while scrolling)" if n else ""))
             return []
         walls = walls_in(img, box, rows)
         if walls:
             return reveal_more(box, walls, name_rows(rows, img.shape[1]))
-        texts = [t for t, _ in rows]
-        if texts == last:                     # list didn't move: we're at the end
+        small = cv2.resize(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (120, 160)).astype(np.float32)
+        if last is not None and float(np.abs(small - last).mean()) < 3.0:   # picture didn't change: end
             log.log("End of list - no walls")
             return []
-        last = texts
+        last = small
         _check(stop)
         scroll_down(box, rows=name_rows(rows, img.shape[1]))
         time.sleep(0.6)
