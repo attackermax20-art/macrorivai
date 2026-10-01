@@ -5,12 +5,12 @@ Pages: Game Screen (detect/clear area) · Snips · Click Points
 """
 import os
 import tkinter as tk
-from tkinter import messagebox
+from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 from PIL import Image, ImageDraw, ImageGrab
 
-from .. import config, points, screen, snips
+from .. import attacks, config, points, screen, snips
 from .snip import PointOverlay, SnipOverlay
 
 KEY = "#010203"
@@ -94,7 +94,7 @@ class FlashBox(tk.Toplevel):
 
 
 class SettingsWindow(ctk.CTkToplevel):
-    PAGES = ("Game Screen", "Snips", "Click Points")
+    PAGES = ("Game Screen", "Snips", "Click Points", "Attacks")
 
     def __init__(self, master):
         super().__init__(master)
@@ -156,7 +156,7 @@ class SettingsWindow(ctk.CTkToplevel):
             w.destroy()
         self._thumbs = []
         {"Game Screen": self._page_game_screen, "Snips": self._page_snips,
-         "Click Points": self._page_points}[name]()
+         "Click Points": self._page_points, "Attacks": self._page_attacks}[name]()
 
     def _header(self, title, subtitle):
         ctk.CTkLabel(self.content, text=title, text_color=TEXT,
@@ -404,6 +404,81 @@ class SettingsWindow(ctk.CTkToplevel):
         self.withdraw()
         root.withdraw()
 
+    # ---------- page: Attacks ----------
+    def _page_attacks(self):
+        top = ctk.CTkFrame(self.content, fg_color="transparent")
+        top.pack(fill="x")
+        left = ctk.CTkFrame(top, fg_color="transparent")
+        left.pack(side="left", fill="x", expand=True)
+        ctk.CTkLabel(left, text="Attacks", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 18, "bold")).pack(anchor="w")
+        ctk.CTkLabel(left, text="Recorded attacks to play when a target is found.",
+                     text_color=MUTED, font=ctk.CTkFont("Segoe UI", 12)).pack(anchor="w", pady=(2, 0))
+
+        folder = self._card()
+        folder.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(folder, text="Folder", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13, "bold")).grid(
+            row=0, column=0, sticky="w", padx=14, pady=(10, 0))
+        ctk.CTkLabel(folder, text=attacks.attacks_dir() or "(not set)", text_color=MUTED, wraplength=360,
+                     justify="left", font=ctk.CTkFont("Consolas", 10)).grid(row=1, column=0, sticky="w",
+                                                                            padx=14, pady=(0, 10))
+        fb = ctk.CTkFrame(folder, fg_color="transparent")
+        fb.grid(row=0, column=1, rowspan=2, padx=10)
+        small = {"width": 62, "height": 26, "font": ctk.CTkFont("Segoe UI", 11)}
+        ctk.CTkButton(fb, text="Change", command=self.change_attacks_dir, **small, **GHOST).pack(side="left", padx=2)
+        ctk.CTkButton(fb, text="Open", command=lambda: attacks.open_folder(), **small, **GHOST).pack(side="left", padx=2)
+
+        lst = ctk.CTkScrollableFrame(self.content, fg_color="transparent",
+                                     scrollbar_button_color="#d1d5db", scrollbar_button_hover_color="#b8bec6")
+        lst.pack(fill="both", expand=True, pady=(4, 0))
+        items = attacks.list_all()
+        if not items:
+            ctk.CTkLabel(lst, text="No attacks in this folder.", text_color=MUTED).pack(pady=30)
+            return
+        active = config.get("active_attack")
+        for a in items:
+            row = self._card(lst)
+            row.grid_columnconfigure(0, weight=1)
+            name = a["name"] + ("   ✓ selected" if a["folder"] == active else "")
+            ctk.CTkLabel(row, text=name, text_color=TEXT, font=ctk.CTkFont("Segoe UI", 14, "bold")).grid(
+                row=0, column=0, sticky="w", padx=14, pady=(10, 0))
+            ctk.CTkLabel(row, text=f"{a['gestures']} actions  ·  {a['duration']:.1f}s",
+                         text_color=MUTED, font=ctk.CTkFont("Segoe UI", 11)).grid(
+                row=1, column=0, sticky="w", padx=14, pady=(0, 10))
+            b = ctk.CTkFrame(row, fg_color="transparent")
+            b.grid(row=0, column=1, rowspan=2, padx=10)
+            f = a["folder"]
+            ctk.CTkButton(b, text="Select", command=lambda f=f: self.select_attack(f), fg_color=ACCENT,
+                          hover_color=ACCENT_HOVER, **small).pack(side="left", padx=2)
+            ctk.CTkButton(b, text="Rename", command=lambda f=f, n=a["name"]: self.rename_attack(f, n),
+                          **small, **GHOST).pack(side="left", padx=2)
+            ctk.CTkButton(b, text="Open", command=lambda f=f: attacks.open_folder(f), **small, **GHOST).pack(
+                side="left", padx=2)
+            self._danger_btn(b, "Delete", lambda f=f, n=a["name"]: self.delete_attack(f, n), **small).pack(
+                side="left", padx=2)
+
+    def change_attacks_dir(self):
+        path = filedialog.askdirectory(parent=self, initialdir=attacks.attacks_dir() or "",
+                                       title="Choose the attacks folder")
+        if path:
+            config.update(attacks_dir=os.path.normpath(path))
+            self.show_page("Attacks")
+
+    def select_attack(self, folder):
+        config.update(active_attack=folder)
+        self.show_page("Attacks")
+
+    def rename_attack(self, folder, name):
+        new = self._ask_name("Rename attack", f"New name for '{name}':", initial=name, raw=True)
+        if new and new != name:
+            attacks.rename(folder, new)
+            self.show_page("Attacks")
+
+    def delete_attack(self, folder, name):
+        if messagebox.askyesno("Delete attack", f"Delete '{name}'?\nIts folder and recordings will be removed.",
+                               parent=self):
+            attacks.delete(folder)
+            self.show_page("Attacks")
+
     # ---------- page: Click Points (CRUD) ----------
     def _page_points(self):
         top = ctk.CTkFrame(self.content, fg_color="transparent")
@@ -534,9 +609,11 @@ class SettingsWindow(ctk.CTkToplevel):
             points.delete(name)
             self._fill_point_list()
 
-    def _ask_name(self, title, prompt, initial=""):
+    def _ask_name(self, title, prompt, initial="", raw=False):
+        """raw=True keeps spaces/symbols (display names); otherwise a file-safe name."""
         dlg = ctk.CTkInputDialog(title=title, text=prompt, button_fg_color=ACCENT, button_hover_color=ACCENT_HOVER)
         dlg.attributes("-topmost", True)
         if initial:
             dlg.after(60, lambda: dlg._entry.insert(0, initial))
-        return snips.safe_name(dlg.get_input() or "")
+        text = dlg.get_input() or ""
+        return text.strip() if raw else snips.safe_name(text)

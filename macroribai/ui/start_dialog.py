@@ -8,7 +8,7 @@ import tkinter as tk
 import customtkinter as ctk
 from PIL import Image
 
-from .. import config, snips
+from .. import attacks, config, snips
 from .settings import ACCENT, ACCENT_HOVER, BORDER, LOGO, MUTED, TEXT
 
 KEY = "#010203"   # see-through colour around the rounded card
@@ -44,7 +44,7 @@ def _loot_icons(size=26):
 
 class StartDialog(ctk.CTkToplevel):
     def __init__(self, master, on_start):
-        """on_start(mins: dict, mode: "any"|"all") is called after the values are saved."""
+        """on_start(mins: dict, mode: "any"|"all", attack_folder) is called after the values are saved."""
         super().__init__(master)
         self.on_start = on_start
         self.overrideredirect(True)          # no title bar: no minimize / maximize / close
@@ -113,6 +113,22 @@ class StartDialog(ctk.CTkToplevel):
                                  font=ctk.CTkFont("Segoe UI", 11))
         self.hint.pack(anchor="e", padx=18)
 
+        # attack to play when a target is found (managed in Settings > Attacks)
+        atk_row = ctk.CTkFrame(card, fg_color="transparent")
+        atk_row.pack(fill="x", padx=18, pady=(10, 0))
+        ctk.CTkLabel(atk_row, text="Attack", text_color=TEXT,
+                     font=ctk.CTkFont("Segoe UI", 13, "bold")).pack(side="left")
+        self._attacks = {a["name"]: a["folder"] for a in attacks.list_all()}
+        names = list(self._attacks) or ["(no attacks)"]
+        current = next((n for n, f in self._attacks.items() if f == config.get("active_attack")), names[0])
+        self.attack_var = tk.StringVar(value=current)
+        ctk.CTkOptionMenu(atk_row, values=names, variable=self.attack_var, width=170, height=30,
+                          corner_radius=8, fg_color="#eef1f4", button_color="#e2e6ea",
+                          button_hover_color="#d6dbe1", text_color=TEXT, dropdown_fg_color="white",
+                          dropdown_text_color=TEXT, dropdown_hover_color="#eef2f5",
+                          font=ctk.CTkFont("Segoe UI", 12), dropdown_font=ctk.CTkFont("Segoe UI", 12),
+                          state="normal" if self._attacks else "disabled").pack(side="right")
+
         # actions
         btns = ctk.CTkFrame(card, fg_color="transparent")
         btns.pack(fill="x", padx=14, pady=(12, 16))
@@ -159,6 +175,8 @@ class StartDialog(ctk.CTkToplevel):
     def _start(self):
         mins = {key: _parse(e.get()) for key, e in self.entries.items()}
         mode = self.mode.get()
-        config.update(loot_mode=mode, **mins)
+        attack = self._attacks.get(self.attack_var.get())
+        config.update(loot_mode=mode, active_attack=attack, **mins)
         self.destroy()
-        self.on_start({"gold": mins["min_gold"], "elixir": mins["min_elixir"], "dark": mins["min_dark"]}, mode)
+        self.on_start({"gold": mins["min_gold"], "elixir": mins["min_elixir"], "dark": mins["min_dark"]},
+                      mode, attack)

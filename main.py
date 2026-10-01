@@ -92,13 +92,13 @@ if __name__ == "__main__":
             settings_win.destroy()
         start_dialog = StartDialog(app, run_bot)
 
-    def run_bot(mins, mode):
+    def run_bot(mins, mode, attack):
         if bot_running.is_set():
             return
         bot_stop.clear()
         bot_pause.clear()
         bot_running.set()
-        log.log(f"Looking for {flow.fmt_loot(mins)} ({mode})")
+        log.log(f"Looking for {flow.fmt_loot(mins)} ({mode}) · attack: {attack or 'none'}")
 
         def work():
             try:

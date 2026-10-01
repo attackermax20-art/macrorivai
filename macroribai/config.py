@@ -22,7 +22,8 @@ DEFAULTS = {
     "points": {},  # name -> {"rel": [rx, ry] of game area, "file": thumbnail}
     "settings_pinned": False,  # keep the Settings window above other windows
     "wall_grid": None,  # {"x", "y", "w", "h", "rows", "split_pct"} in emulator pixels
-    "active_attack": "4 valk eq",
+    "active_attack": "4 valk eq",  # folder name inside attacks_dir
+    "attacks_dir": r"C:\Users\Administrator\Desktop\TelegramBot\macroribai\attacks",
 }
 
 _lock = threading.Lock()
