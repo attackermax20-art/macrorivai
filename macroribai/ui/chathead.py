@@ -69,6 +69,10 @@ def _draw_icon(c, icon, x, y, bg, color="white"):
     elif icon == "🔍":
         c.create_oval(x - 7, y - 7, x + 3, y + 3, outline=color, width=2)
         c.create_line(x + 2, y + 2, x + 8, y + 8, fill=color, width=3, capstyle="round")
+    elif icon == "🖥":
+        c.create_rectangle(x - 8, y - 6, x + 8, y + 4, outline=color, width=2)
+        c.create_line(x - 4, y + 8, x + 4, y + 8, fill=color, width=2, capstyle="round")
+        c.create_line(x, y + 4, x, y + 8, fill=color, width=2)
     elif icon == "⏻":
         c.create_arc(x - 8, y - 8, x + 8, y + 8, start=120, extent=300, style="arc", outline=color, width=2)
         c.create_line(x, y - 9, x, y - 1, fill=color, width=2, capstyle="round")

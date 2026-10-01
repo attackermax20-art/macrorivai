@@ -21,6 +21,13 @@ from macroribai.ui.settings import SettingsWindow  # noqa: E402
 LOOT_SNIP = "Attack_Loot"
 HOME_SNIP = "Attack_Button"   # visible only in the home village
 ATTACK_POINT = "Attack"       # click point the user picked on the Attack button
+# what it means when a snip is visible (snips not listed here are just reported by name)
+SCREEN_OF_SNIP = {
+    "Attack_Button": "Home village",
+    "Attack_Loot": "Enemy base (searching)",
+    "end_battle": "In battle",
+    "return_home": "Battle ended",
+}
 
 
 def todo(name):
@@ -94,14 +101,26 @@ if __name__ == "__main__":
         mouse.click_point(ATTACK_POINT)
         log.log("Attack button clicked")
 
-    def test_button():
+    def scan_screen():
+        """Which saved snips are visible right now -> which screen the game is on."""
+        log.log("Scanning screen...")
+        hits = [(n, s) for n, found, s in detect.scan_all() if found]
+        if not hits:
+            log.log("Screen: unknown (walang nakitang snip)")
+            return
+        name, score = hits[0]
+        label = SCREEN_OF_SNIP.get(name, name)
+        others = ", ".join(n for n, _ in hits[1:])
+        log.log(f"Screen: {label} ({name} {score:.2f})" + (f" + {others}" if others else ""))
+
+    def run_in_background(fn):
         if scanning.is_set():
             return
         scanning.set()
 
         def work():
             try:
-                test_home_attack()
+                fn()
             except Exception as e:  # show the problem instead of failing silently
                 log.log(f"Error: {e}")
             finally:
@@ -125,7 +144,8 @@ if __name__ == "__main__":
 
     app = ChatHead([
         ("▶", "Start", start),
-        ("🔍", "Test", test_button),
+        ("🔍", "Test", lambda: run_in_background(test_home_attack)),
+        ("🖥", "Scan screen", lambda: run_in_background(scan_screen)),
         ("⚙", "Settings", open_settings),
         ("⏻", "Exit", lambda: app.destroy()),
     ])

@@ -16,6 +16,18 @@ def _load(path):
     return img
 
 
+def scan_all(threshold=MATCH_THRESHOLD):
+    """Check every saved snip. Returns [(name, found, score)], best score first."""
+    out = []
+    for name in snips.load_all():
+        try:
+            found, score = find_snip(name, threshold)
+        except (OSError, ValueError):
+            found, score = False, 0.0
+        out.append((name, found, score))
+    return sorted(out, key=lambda r: -r[2])
+
+
 def find_snip(name, threshold=MATCH_THRESHOLD):
     """Return (found, best_score). Any of the snip's images counts as a match."""
     region = config.get("game_region")
