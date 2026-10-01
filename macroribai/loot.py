@@ -79,6 +79,7 @@ def _read_number(img):
 
 def _number_from_mask(mask):
     """Fast digit templates first (~1 ms); OCR only when they aren't sure."""
+    mask = digits.trim_junk(mask)      # never let edge junk become an extra digit (also for OCR)
     value, confident = digits.read(mask)
     if confident:
         return value

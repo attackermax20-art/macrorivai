@@ -260,8 +260,17 @@ KEEP = {"gold": 50_000, "elixir": 0}   # gold left over so the next attack can s
 OKAY_POINT = "okay_upgrade"
 
 
-def read_upgrade_price():
-    """Price shown in the 'wall_price' snip area (digits reader first, OCR fallback)."""
+def price_is_red(img):
+    """True when the price digits are red (the game's way of saying: not enough resources)."""
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    red = cv2.inRange(hsv, (0, 130, 170), (8, 255, 255)) | cv2.inRange(hsv, (172, 130, 170), (180, 255, 255))
+    white = cv2.inRange(hsv, (0, 0, loot.V_MIN), (180, loot.S_MAX, 255))
+    return int(red.sum()) > int(white.sum())
+
+
+def read_upgrade_price(with_red=False):
+    """Price shown in the 'wall_price' snip area (digits reader first, OCR fallback).
+    with_red=True returns (price, is_red)."""
     region = config.get("game_region")
     info = snips.load_all().get(PRICE_SNIP)
     if not region or not info:
@@ -269,11 +278,14 @@ def read_upgrade_price():
     x, y, w, h = snips.to_screen(info["images"][0]["rel"], region)
     img = cv2.cvtColor(np.array(ImageGrab.grab((x, y, x + w, y + h))), cv2.COLOR_RGB2BGR)
     mask, pos = loot._digit_mask(img, red=True)
+    value = None
     if pos:
-        value, confident = digits.read(mask)
-        if confident and value >= 1000:
-            return value
-    return _ocr_price(img)[0]
+        v, confident = digits.read(digits.trim_junk(mask))
+        if confident and v >= 1000:
+            value = v
+    if value is None:
+        value = _ocr_price(img)[0]
+    return (value, price_is_red(img)) if with_red else value
 
 
 def _press(name, wait):
@@ -321,9 +333,12 @@ def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
     for _ in range(n - 1):
         _check(stop)
         _press(COUNT_POINT, 0.3)
-    total = read_upgrade_price()
+    total, red = read_upgrade_price(with_red=True)
     if total not in (price * n, price):    # the panel shows either the total or the per-wall price
         log.log(f"Total check failed: expected {price * n:,}, shows {total if total is None else f'{total:,}'}")
+        return 0
+    if red:   # never let the game offer to pay the rest with gems
+        log.log(f"Price is red (not enough {resource}) - not upgrading")
         return 0
     _check(stop)
     log.log(f"Upgrading {n} wall(s) with {resource} ({price * n:,})")

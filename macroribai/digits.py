@@ -66,6 +66,29 @@ def groups_ok(gl, digit_count):
     return breaks == expected
 
 
+JUNK_SCORE = 0.5           # a glyph this unlike every digit is not a digit
+
+
+def trim_junk(mask):
+    """Erase blobs at the start/end of the number that don't look like any digit
+    (e.g. the shine at the edge of a loot bar). Returns a cleaned copy of the mask."""
+    gl = glyphs(mask)
+    if not templates() or len(gl) < 2:
+        return mask
+    scores = [classify(c)[1] for _, _, c in gl]
+    out = mask.copy()
+    lo, hi = 0, len(gl) - 1
+    while lo < hi and scores[lo] < JUNK_SCORE:
+        x, w, _ = gl[lo]
+        out[:, x:x + w] = 0
+        lo += 1
+    while hi > lo and scores[hi] < JUNK_SCORE:
+        x, w, _ = gl[hi]
+        out[:, x:x + w] = 0
+        hi -= 1
+    return out
+
+
 def read(mask):
     """Number in a digit mask -> (value or None, confident: bool)."""
     if not templates():

@@ -23,7 +23,8 @@
   "loot_mode": "any",
   "wall_upgrade_enabled": true,
   "wall_min_gold": 12000000,
-  "wall_min_elixir": 0,
+  "wall_min_elixir": 17000000,
+  "wall_mode": "any",
   "snips": {
     "Attack_Loot": {
       "images": [

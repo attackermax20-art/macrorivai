@@ -138,7 +138,22 @@ if __name__ == "__main__":
         return values
 
     def read_home_loot():
-        """Worker thread: your own Gold / Elixir / Dark from the home_* snips (screenshots first, then OCR)."""
+        """Worker thread: your own Gold / Elixir / Dark. Read twice (and again if they differ);
+        a value is only trusted when two reads agree, otherwise it is None (= not used)."""
+        reads = [read_home_loot_once()]
+        for _ in range(3):
+            time.sleep(0.15)
+            reads.append(read_home_loot_once())
+            agreed = {k: reads[-1][k] if reads[-1][k] is not None and reads[-1][k] == reads[-2][k] else None
+                      for k in reads[-1]}
+            if all(v is not None for k, v in agreed.items() if reads[-1][k] is not None):
+                break
+        unsure = [k for k, v in agreed.items() if v is None and reads[-1][k] is not None]
+        if unsure:
+            log.log("My loot not stable (" + ", ".join(unsure) + ") - not used this time")
+        return agreed
+
+    def read_home_loot_once():
         region = config.get("game_region")
         all_snips = snips.load_all()
         shots = {}
