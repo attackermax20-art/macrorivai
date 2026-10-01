@@ -1,15 +1,14 @@
-"""User-facing activity log ("Home village detected", "Upgrading wall", ...).
+"""User-facing status: what the bot is doing now ("Home village detected", "Clicking attack button").
 
 Safe to call from any thread: messages go into a queue that the UI drains on its own thread.
 """
 import queue
-import time
 
 _q = queue.Queue()
 
 
 def log(msg):
-    _q.put(f"{time.strftime('%H:%M:%S')}  {msg}")
+    _q.put(msg)
 
 
 def drain():

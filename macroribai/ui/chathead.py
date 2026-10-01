@@ -1,6 +1,6 @@
 """Floating chat-head: a round bubble that stays on top. Click = expand round buttons toward the
 screen center (left when the bubble is on the right half, right when on the left half).
-Drag the bubble to move it. While expanded, an activity log panel shows under (or above) it."""
+Drag the bubble to move it. While expanded, a one-line status (what the bot is doing now) shows under (or above) it."""
 import os
 import tkinter as tk
 
@@ -15,8 +15,7 @@ BUBBLE = 44              # main bubble diameter
 BTN = 34                 # action button diameter
 GAP = 6
 PAD = 4                  # margin so circle edges are not clipped
-LOG_W, LOG_H = 300, 150
-LOG_MAX_LINES = 200
+LOG_W, LOG_H = 260, 30
 
 
 class ChatHead(tk.Tk):
@@ -62,16 +61,16 @@ class ChatHead(tk.Tk):
         bg.paste(Image.alpha_composite(Image.new("RGBA", img.size, (18, 184, 184, 255)), img), (0, 0), mask)
         return ImageTk.PhotoImage(bg.convert("RGB"))
 
-    # ---------- activity log ----------
+    # ---------- current status ----------
     def _build_log_panel(self):
         p = self.log_panel = tk.Toplevel(self)
         p.overrideredirect(True)
         p.attributes("-topmost", True)
         p.attributes("-alpha", 0.92)
         p.config(bg="#5b6270")
-        self.log_text = tk.Text(p, bg="#1b1e25", fg="#d7dbe3", font=("Consolas", 9), wrap="word",
-                                relief="flat", padx=6, pady=4, state="disabled", cursor="arrow")
-        self.log_text.pack(fill="both", expand=True, padx=1, pady=1)
+        self.status_label = tk.Label(p, text="", bg="#1b1e25", fg="#d7dbe3", font=("Segoe UI", 10),
+                                     anchor="w", padx=8)
+        self.status_label.pack(fill="both", expand=True, padx=1, pady=1)
         p.withdraw()
 
     def _place_log_panel(self):
@@ -90,14 +89,7 @@ class ChatHead(tk.Tk):
     def _poll_log(self):
         lines = log.drain()
         if lines:
-            t = self.log_text
-            t.config(state="normal")
-            t.insert("end", "".join(line + "\n" for line in lines))
-            extra = int(t.index("end-1c").split(".")[0]) - 1 - LOG_MAX_LINES
-            if extra > 0:
-                t.delete("1.0", f"{extra + 1}.0")
-            t.see("end")
-            t.config(state="disabled")
+            self.status_label.config(text=lines[-1])  # only what is happening now
         self.after(100, self._poll_log)
 
     # ---------- layout ----------
