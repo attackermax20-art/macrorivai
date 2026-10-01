@@ -15,7 +15,7 @@ from PIL import ImageGrab  # noqa: E402
 
 from macroribai import config, detect, log, snips, vision  # noqa: E402
 from macroribai.bot import flow  # noqa: E402
-from macroribai.loot import read_loot, read_percent  # noqa: E402
+from macroribai.loot import read_loot, read_number_area, read_percent  # noqa: E402
 from macroribai.ui.chathead import ChatHead  # noqa: E402
 from macroribai.ui.loot_hud import LootHud  # noqa: E402
 from macroribai.ui.settings import SettingsWindow  # noqa: E402
@@ -23,6 +23,7 @@ from macroribai.ui.start_dialog import StartDialog  # noqa: E402
 
 LOOT_SNIP = "Attack_Loot"
 PERCENT_SNIP = "percent"
+HOME_LOOT_SNIPS = {"gold": "home_gold", "elixir": "home_elixir", "dark": "home_dark_elixir"}
 # what it means when a snip is visible (snips not listed here are just reported by name)
 SCREEN_OF_SNIP = {
     "Home_screen": "Home village",
@@ -105,7 +106,8 @@ if __name__ == "__main__":
         def work():
             try:
                 flow.run_loop(bot_stop, bot_pause, mins, mode, attack, end_pct, read_enemy_loot, show_loot,
-                              read_battle_percent, on_target=lambda: winsound.MessageBeep(winsound.MB_ICONASTERISK))
+                              read_battle_percent, on_target=lambda: winsound.MessageBeep(winsound.MB_ICONASTERISK),
+                              read_home_loot=read_home_loot)
             except Exception as e:  # show the problem instead of failing silently
                 log.log(f"Error: {e}")
             finally:
@@ -125,6 +127,18 @@ if __name__ == "__main__":
         last_layout.clear()
         last_layout.update(layout)   # where each number sits, for the HUD
         return values
+
+    def read_home_loot():
+        """Worker thread: your own Gold / Elixir / Dark from the home_* snips (screenshots first, then OCR)."""
+        region = config.get("game_region")
+        all_snips = snips.load_all()
+        shots = {}
+        for key, name in HOME_LOOT_SNIPS.items():
+            info = all_snips.get(name)
+            if region and info:
+                x, y, w, h = snips.to_screen(info["images"][0]["rel"], region)
+                shots[key] = cv2.cvtColor(np.array(ImageGrab.grab((x, y, x + w, y + h))), cv2.COLOR_RGB2BGR)
+        return {key: read_number_area(shots[key]) if key in shots else None for key in HOME_LOOT_SNIPS}
 
     def read_battle_percent():
         """Worker thread: OCR the destruction % from the 'percent' snip area."""

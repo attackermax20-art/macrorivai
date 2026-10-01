@@ -72,6 +72,12 @@ def _read_number(img):
     return int(digits) if digits else None
 
 
+def read_number_area(bgr):
+    """A single number in its own snip area (e.g. your home Gold) -> int or None."""
+    mask, pos = _digit_mask(bgr)
+    return _read_number(_prep(mask)) if pos else None
+
+
 def read_percent(bgr):
     """Destruction % from the 'percent' snip area (e.g. '52%') -> 52, or None."""
     hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)

@@ -3,6 +3,7 @@
 Each step waits until its snip is visible, then clicks the click point assigned to
 that snip (Settings > Click Points > Snip). Stops early if `stop` is set.
 """
+import threading
 import time
 
 from .. import attacks, config, detect, log, mouse, points, replay
@@ -64,10 +65,11 @@ def wait_for(snip, stop, pause=None, timeout=STEP_TIMEOUT):
     return False, best
 
 
-def run_start_sequence(stop, pause=None, from_step=0):
+def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None):
     """Returns True when all steps were done, False if a screen never showed up.
 
     from_step lets the bot start mid-way (e.g. already on the Find a Match screen).
+    read_home_loot() -> {"gold", "elixir", "dark"}: your own loot, read while zooming out.
     """
     try:
         for label, snip, click_msg in START_STEPS[from_step:]:
@@ -83,9 +85,25 @@ def run_start_sequence(stop, pause=None, from_step=0):
             checkpoint(stop, pause)   # never click while paused
             log.log(f"{label} detected ({score:.2f})")
             if snip == HOME_SNIP:
-                log.log("Zooming out")
+                mine = {}
+                reader = None
+                if read_home_loot:   # the loot bar doesn't move when zooming, so read it at the same time
+                    def _read():
+                        try:
+                            mine.update(read_home_loot())
+                        except Exception as e:  # never break the attack because of this
+                            mine["error"] = str(e)
+                    reader = threading.Thread(target=_read, daemon=True)
+                    reader.start()
+                log.log("Zooming out + checking my loot")
                 mouse.zoom_out(config.get("zoom_out_steps"))
                 sleep(0.5, stop, pause)
+                if reader:
+                    reader.join(10)
+                    if "error" in mine or not mine:
+                        log.log(f"My loot: could not read ({mine.get('error', 'timeout')})")
+                    else:
+                        log.log(f"My loot: {fmt_loot(mine)}")
             log.log(click_msg)
             mouse.click_point(point)
             sleep(AFTER_CLICK, stop, pause)
@@ -294,7 +312,8 @@ def detect_stage(stop, pause=None, timeout=DETECT_TIMEOUT):
     return None
 
 
-def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, read_percent, on_target=None):
+def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, read_percent, on_target=None,
+             read_home_loot=None):
     """Keep attacking until Stop. Returns when stopped or when a screen can't be recognised."""
     rounds = 0
     while not stop.is_set():
@@ -318,7 +337,7 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
         else:
             if stage != "search":
                 step = {"home": 0, "find_match": 1, "confirm": 2}[stage]
-                if not run_start_sequence(stop, pause, from_step=step):
+                if not run_start_sequence(stop, pause, from_step=step, read_home_loot=read_home_loot):
                     return
             if not run_search(stop, pause, mins, mode, read_loot, show_loot):
                 return
