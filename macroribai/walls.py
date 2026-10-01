@@ -198,9 +198,18 @@ def _save_debug(img, n):
 def walls_in(img, box, rows=None):
     """Wall rows in a list screenshot (see find_walls for the dict format)."""
     out = []
-    for t, b in name_rows(rows if rows is not None else read_rows(img), img.shape[1]):
+    rows = rows if rows is not None else read_rows(img)
+    for t, b in name_rows(rows, img.shape[1]):
         if not WALL_RE.match(t) or re.search(r"level", t, re.I):
             continue
+        if not re.search(r"[xX×]\s*\w", t[3:]):
+            # OCR may split "Wall" and "x42": take the "x.." piece to the right on the same line
+            cy = b[1] + b[3] / 2
+            for t2, b2 in rows:
+                if (re.match(r"^\s*[xX×]\s*[0-9A-Za-z|!]+\s*$", t2) and b2[0] > b[0]
+                        and abs(b2[1] + b2[3] / 2 - cy) < max(b[3], b2[3]) * 0.6 and b2[0] - (b[0] + b[2]) < b[3] * 3):
+                    t = f"{t} {t2}"
+                    break
         label = wall_label(t)
         price, currency, pb = read_price(img, b, with_box=True)
         out.append({"label": label, "count": int(label[6:]) if label[6:].isdigit() else None,
@@ -313,6 +322,27 @@ def price_is_red(img):
     return float(red.mean()) / 255 > 0.08      # the box background is white, so judge by share of red
 
 
+CONFIRM_SNIP = "new_wall_price_check"    # total price in the confirm window (dark digits, no spaces)
+
+
+def read_confirm_price():
+    """Total in the confirm window. Read twice at two sizes; None unless both reads agree."""
+    region = config.get("game_region")
+    info = snips.load_all().get(CONFIRM_SNIP)
+    if not region or not info:
+        raise WallError(f"missing: snip '{CONFIRM_SNIP}'")
+    x, y, w, h = snips.to_screen(info["images"][0]["rel"], region)
+    pad = int(h * 0.3)                      # a little room around the number
+    img = cv2.cvtColor(np.array(ImageGrab.grab((x - pad, y - pad, x + w + pad, y + h + pad))), cv2.COLOR_RGB2GRAY)
+    reads = []
+    for scale in (3, 4):
+        big = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+        text = "".join(vision.reader().readtext(big, detail=0, paragraph=True, allowlist="0123456789 ,"))
+        d = re.sub(r"\D", "", text)
+        reads.append(int(d) if d else None)
+    return reads[0] if reads[0] is not None and reads[0] == reads[1] else None
+
+
 def price_box(resource="gold"):
     """Screen box of the upgrade price for `resource`. The 'wall_price' snip sits on the gold
     button's price; for elixir the same box is moved over to the elixir button."""
@@ -403,33 +433,25 @@ def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
     time.sleep(1.0)
     _check(stop)
 
-    # verify: one press must show the same price as the list
-    _check(stop)
-    _press(COUNT_POINT, 0.7, stop)
-    shown = read_upgrade_price(resource=resource)
-    if shown != price:
-        log.log(f"Price check failed: list {price:,} vs upgrade {shown:,}" if shown else
-                "Price check failed: upgrade price not readable")
-        return 0
-    log.log(f"Price check OK ({shown:,})")
-    for _ in range(n - 1):
+    # add walls: one press per wall we can pay for (never more than the row has)
+    for _ in range(n):
         _check(stop)
         _press(COUNT_POINT, 0.3, stop)
-    total, red = read_upgrade_price(with_red=True, resource=resource)
-    if total not in (price * n, price):    # the panel shows either the total or the per-wall price
-        log.log(f"Total check failed: expected {price * n:,}, shows {total if total is None else f'{total:,}'}")
-        return 0
-    if red:   # never let the game offer to pay the rest with gems
-        log.log(f"Price is red (not enough {resource}) - not upgrading")
-        return 0
     _check(stop)
     ok, why = currency_ok(resource)
     if not ok:     # e.g. only one button showed up and it is the other currency
         log.log(f"Not pressing Upgrade: {why}")
         return 0
     log.log(f"Upgrading {n} wall(s) with {resource} ({price * n:,})")
-    _press(PAY_POINT[resource], 1.0, stop)
+    _press(PAY_POINT[resource], 1.2, stop)
     _check(stop)
+    # the confirm window shows the total: it must be exactly price x walls before pressing Okay
+    total = read_confirm_price()
+    if total != price * n:
+        log.log(f"Confirm price check failed: expected {price * n:,}, shows "
+                f"{f'{total:,}' if total is not None else 'nothing readable'} - not pressing Okay")
+        return 0
+    log.log(f"Confirm price OK ({total:,})")
     _press(OKAY_POINT, 1.0, stop)
     log.log(f"Upgraded {n} wall(s) with {resource}")
     stats.walls_upgraded(n, resource, price * n)

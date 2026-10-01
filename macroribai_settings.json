@@ -24,6 +24,22 @@
   "auto_stop_elixir": 25000000,
   "auto_stop_dark": 500000,
   "loot_mode": "any",
+  "stats_total": {
+    "seconds": 897.9368393421173,
+    "attacks": 11,
+    "walls": 9
+  },
+  "stats_last_run": {
+    "seconds": 0.0,
+    "attacks": 0,
+    "walls": 9,
+    "gold_spent": 27000000,
+    "elixir_spent": 0,
+    "ended": "2026-10-02 00:25"
+  },
+  "auto_shutdown_enabled": true,
+  "auto_shutdown_hours": 4.0,
+  "auto_shutdown_pc": true,
   "popups": [
     "star_bonus"
   ],
@@ -35,7 +51,7 @@
     "gold",
     "elixir"
   ],
-  "leftovers_enabled": true,
+  "leftovers_enabled": false,
   "leftovers_path": null,
   "leftovers_drag_sec": 1.5,
   "leftovers_repeats": 5,
@@ -677,6 +693,23 @@
             0.07924,
             0.36005,
             0.06219
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        }
+      ]
+    },
+    "new_wall_price_check": {
+      "images": [
+        {
+          "file": "new_wall_price_check_1.png",
+          "rel": [
+            0.46896,
+            0.45436,
+            0.09819,
+            0.03811
           ],
           "base": [
             1772,
