@@ -38,7 +38,7 @@ def _digit_mask(crop, red=False):
     cand = []
     for i in range(1, n):
         x, y, w, h, area = st[i]
-        if 0.30 * H <= h <= 0.80 * H and w <= 1.2 * h and area >= 0.15 * w * h:   # digit-shaped
+        if 0.25 * H <= h <= 0.80 * H and w <= 1.2 * h and area >= 0.15 * w * h:   # digit-shaped
             cand.append((i, y + h / 2, h))
     keep = np.zeros_like(m)
     if not cand:

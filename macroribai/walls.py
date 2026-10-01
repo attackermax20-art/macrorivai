@@ -37,14 +37,21 @@ def wall_label(text):
 
 
 def name_rows(rows, width):
-    """Keep only list entries: text starting in the left name column, at the list's text size.
-    Drops game text showing through behind the list (e.g. 'Wall Level 13' above a selected wall)."""
-    left = [r for r in rows if r[1][0] < width * 0.20]
-    if not left:
+    """Keep only list entries: text starting in the name column, at the list's text size.
+    The list can be narrower than the snip (width only), so the column is where most names line
+    up; game text showing through elsewhere (e.g. 'Wall Level 13' above a selected wall) is dropped."""
+    if not rows:
         return []
-    hs = sorted(r[1][3] for r in left)
+    hs = sorted(r[1][3] for r in rows)
     typical = hs[len(hs) // 2]
-    return [r for r in left if r[1][3] >= typical * 0.7]
+    big = [r for r in rows if r[1][3] >= typical * 0.7 and r[1][0] < width * 0.5]
+    if not big:
+        return []
+    bins = {}
+    for r in big:                                   # most common left edge = the name column
+        bins.setdefault(r[1][0] // 20, []).append(r)
+    anchor = min(r[1][0] for r in max(bins.values(), key=len))
+    return [r for r in big if anchor - 15 <= r[1][0] <= anchor + 90]   # +90: names after an icon
 
 
 class WallError(Exception):
