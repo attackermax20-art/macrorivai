@@ -14,6 +14,8 @@ from .settings import ACCENT, ACCENT_HOVER, BORDER, LOGO, MUTED, TEXT
 KEY = "#010203"   # see-through colour around the rounded card
 ROWS = (("min_gold", "Gold", "#c99a00"), ("min_elixir", "Elixir", "#c23bb5"), ("min_dark", "Dark Elixir", "#5b3f8c"))
 MODES = {"any": "Any", "all": "All"}
+WALL_HINT = {"any": "Each one upgrades when its own amount is reached · 0 = off",
+             "all": "Upgrades only when ALL set amounts are reached · 0 = off"}
 MODE_HINT = {"any": "Attack if ANY one minimum is met", "all": "Attack only if ALL minimums are met"}
 
 
@@ -195,29 +197,43 @@ class StartDialog(ctk.CTkToplevel):
             self.stop_entries[key] = (cfg, e)
         self._auto_stop_changed()
 
-        # wall upgrade: when my gold reaches this, upgrade the cheapest walls (at home, before attacking)
-        wall_row = ctk.CTkFrame(card, fg_color="transparent")
-        wall_row.pack(fill="x", padx=18, pady=(10, 0))
+        # wall upgrade: when my loot reaches these, upgrade the cheapest walls (at home, before attacking)
+        wall_box = ctk.CTkFrame(card, fg_color="#f6f8fa", corner_radius=10)
+        wall_box.pack(fill="x", padx=14, pady=(10, 0))
+        wtop = ctk.CTkFrame(wall_box, fg_color="transparent")
+        wtop.pack(fill="x", padx=8, pady=(8, 2))
         self.wall_on = tk.BooleanVar(value=bool(config.get("wall_upgrade_enabled")))
-        ctk.CTkSwitch(wall_row, text="Upgrade walls at", variable=self.wall_on, progress_color=ACCENT,
+        ctk.CTkSwitch(wtop, text="Upgrade walls when my loot is", variable=self.wall_on, progress_color=ACCENT,
                       text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13, "bold"),
                       command=self._wall_changed).pack(side="left")
+        self.wall_mode = config.get("wall_mode") or "any"
+        self.wall_seg = ctk.CTkSegmentedButton(
+            wtop, values=list(MODES.values()), width=90, height=26, selected_color=ACCENT,
+            selected_hover_color=ACCENT_HOVER, unselected_color="#e6eaee", unselected_hover_color="#dde2e7",
+            fg_color="#e6eaee", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 11, "bold"),
+            command=self._wall_mode_changed, variable=tk.StringVar(value=MODES[self.wall_mode]))
+        self.wall_seg.pack(side="right")
+        wvals = ctk.CTkFrame(wall_box, fg_color="transparent")
+        wvals.pack(fill="x", padx=6, pady=(2, 8))
         self.wall_entries = {}
-        for i, (res, cfg) in reversed(list(enumerate((("gold", "wall_min_gold"), ("elixir", "wall_min_elixir"))))):
-            col = ctk.CTkFrame(wall_row, fg_color="transparent")
-            col.pack(side="right", padx=(6, 0))
-            row = ctk.CTkFrame(col, fg_color="transparent")
-            row.pack()
+        for i, (res, cfg) in enumerate((("gold", "wall_min_gold"), ("elixir", "wall_min_elixir"))):
+            cell = ctk.CTkFrame(wvals, fg_color="transparent")
+            cell.pack(side="left", expand=True, fill="x", padx=2)
             if self._icons[i]:
-                ctk.CTkLabel(row, image=self._icons[i], text="", width=22).pack(side="left")
-            e = ctk.CTkEntry(row, width=92, height=28, justify="right", corner_radius=8, fg_color="white",
+                ctk.CTkLabel(cell, image=self._icons[i], text="", width=22).pack(side="left")
+            col = ctk.CTkFrame(cell, fg_color="transparent")
+            col.pack(side="left", padx=(3, 0), fill="x", expand=True)
+            e = ctk.CTkEntry(col, height=28, justify="right", corner_radius=8, fg_color="white",
                              border_width=1, border_color="#d6dbe1", text_color=TEXT,
                              font=ctk.CTkFont("Segoe UI", 12, "bold"))
             e.insert(0, f"{int(config.get(cfg) or 0):,}")
-            e.pack(side="left", padx=(3, 0))
+            e.pack(fill="x")
             e.bind("<FocusOut>", lambda ev, w=e: self._reformat(w))
             self._add_hint(e, size=10, below=col)
             self.wall_entries[res] = (cfg, e)
+        self.wall_hint = ctk.CTkLabel(wall_box, text="", text_color=MUTED, height=14,
+                                      font=ctk.CTkFont("Segoe UI", 10))
+        self.wall_hint.pack(anchor="e", padx=10, pady=(0, 6))
         self._wall_changed()
 
         # actions
@@ -289,11 +305,17 @@ class StartDialog(ctk.CTkToplevel):
         self.end_pct.configure(state="normal" if self.auto_end.get() else "disabled",
                                text_color=TEXT if self.auto_end.get() else MUTED)
 
+    def _wall_mode_changed(self, label):
+        self.wall_mode = next(k for k, v in MODES.items() if v == label)
+        self._wall_changed()
+
     def _wall_changed(self):
         on = bool(self.wall_on.get())
         for _, e in self.wall_entries.values():
             e.configure(state="normal" if on else "disabled", text_color=TEXT if on else MUTED)
             e._hint_update()
+        self.wall_seg.configure(state="normal" if on else "disabled")
+        self.wall_hint.configure(text=WALL_HINT[self.wall_mode] if on else "")
 
     def _stop_mode_changed(self, label):
         self.stop_mode = next(k for k, v in MODES.items() if v == label)
@@ -316,11 +338,11 @@ class StartDialog(ctk.CTkToplevel):
         wall_vals = {res: _parse(e.get()) for res, (cfg, e) in self.wall_entries.items()}
         wall_on = bool(self.wall_on.get()) and any(wall_vals.values())
         config.update(wall_upgrade_enabled=bool(self.wall_on.get()), wall_min_gold=wall_vals["gold"],
-                      wall_min_elixir=wall_vals["elixir"])
+                      wall_min_elixir=wall_vals["elixir"], wall_mode=self.wall_mode)
         config.update(loot_mode=mode, active_attack=attack, auto_end_enabled=enabled, auto_end_percent=pct,
                       auto_stop_enabled=bool(self.auto_stop.get()), auto_stop_mode=self.stop_mode,
                       **{cfg: stop_vals[key] for key, (cfg, e) in self.stop_entries.items()}, **mins)
         self.destroy()
         self.on_start({"gold": mins["min_gold"], "elixir": mins["min_elixir"], "dark": mins["min_dark"]},
                       mode, attack, pct if enabled else None, (stop_vals, self.stop_mode) if stop_on else None,
-                      wall_vals if wall_on else None)
+                      dict(wall_vals, mode=self.wall_mode) if wall_on else None)

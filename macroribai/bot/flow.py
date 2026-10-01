@@ -67,6 +67,18 @@ def wait_for(snip, stop, pause=None, timeout=STEP_TIMEOUT):
     return False, best
 
 
+def walls_to_upgrade(mine, wall):
+    """[(resource, target)] to upgrade now. 'any': each resource whose own target is met;
+    'all': every set target, but only when all of them are met."""
+    if not wall:
+        return []
+    targets = [(res, wall.get(res)) for res in ("gold", "elixir") if wall.get(res)]
+    met = [(res, t) for res, t in targets if (mine.get(res) or 0) >= t]
+    if wall.get("mode") == "all":
+        return targets if targets and len(met) == len(targets) else []
+    return met
+
+
 def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_home_loot=None, stop_at=None,
                        wall_gold=None, show_walls=None):
     """Returns True when all steps were done, False if a screen never showed up.
@@ -74,8 +86,8 @@ def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_
     from_step lets the bot start mid-way (e.g. already on the Find a Match screen).
     read_home_loot() -> {"gold", "elixir", "dark"}: your own loot, read while zooming out.
     stop_at = ({"gold": n, ...}, "any"|"all"): stop instead of attacking once my loot reaches it.
-    wall_gold = {"gold": n, "elixir": m}: when my gold / elixir reaches it, upgrade the cheapest walls
-    with that resource first (gold, then elixir).
+    wall_gold = {"gold": n, "elixir": m, "mode": "any"|"all"}: when my loot reaches it, upgrade the
+    cheapest walls with that resource first (gold, then elixir). 0 = off.
     """
     try:
         for label, snip, click_msg in START_STEPS[from_step:]:
@@ -118,19 +130,17 @@ def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_
                             stop.set()
                             raise Stopped
                         did_walls = False
-                        for res, target in (("gold", (wall_gold or {}).get("gold")),
-                                            ("elixir", (wall_gold or {}).get("elixir"))):
-                            if target and (mine.get(res) or 0) >= target:
-                                log.log(f"My {res} {mine[res]:,} >= {target:,} - upgrading walls with {res}")
-                                did_walls = True
-                                try:
-                                    walls.upgrade_cheapest(mine[res], stop, show=show_walls, resource=res)
-                                except walls.WallError as e:
-                                    log.log(f"Wall upgrade ({res}): {e}")
-                                except walls.WallStopped:
-                                    raise Stopped
-                                checkpoint(stop, pause)
-                                sleep(1.0, stop, pause)
+                        for res, target in walls_to_upgrade(mine, wall_gold):
+                            log.log(f"My {res} {mine[res]:,} >= {target:,} - upgrading walls with {res}")
+                            did_walls = True
+                            try:
+                                walls.upgrade_cheapest(mine[res], stop, show=show_walls, resource=res)
+                            except walls.WallError as e:
+                                log.log(f"Wall upgrade ({res}): {e}")
+                            except walls.WallStopped:
+                                raise Stopped
+                            checkpoint(stop, pause)
+                            sleep(1.0, stop, pause)
                         if did_walls:
                             found, score = wait_for(HOME_SNIP, stop, pause)   # back on the plain home screen?
                             if not found:

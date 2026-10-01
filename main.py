@@ -107,7 +107,8 @@ if __name__ == "__main__":
         log.log(f"Looking for {flow.fmt_loot(mins)} ({mode}) · attack: {attack or 'none'}"
                 + (f" · end at {end_pct}%" if end_pct else "")
                 + (f" · stop at my {flow.fmt_loot(stop_at[0])} ({stop_at[1]})" if stop_at else "")
-                + (" · walls at " + ", ".join(f"{k} {v:,}" for k, v in wall_gold.items() if v)
+                + (" · walls at " + ", ".join(f"{k} {wall_gold[k]:,}" for k in ("gold", "elixir")
+                                              if wall_gold.get(k)) + f" ({wall_gold.get('mode', 'any')})"
                    if wall_gold else ""))
 
         def work():
