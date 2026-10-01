@@ -98,8 +98,8 @@ class SettingsWindow(ctk.CTkToplevel):
     def __init__(self, master):
         super().__init__(master)
         self.title("Macroribai — Settings")
-        self.geometry("960x600")
-        self.minsize(860, 500)
+        self.geometry("760x480")
+        self.minsize(700, 420)
         self.configure(fg_color=CONTENT_BG)
         self.attributes("-topmost", True)  # open in front; afterwards stay on top only if pinned
         self.after(200, lambda: self.attributes("-topmost", bool(config.get("settings_pinned"))))
@@ -110,25 +110,25 @@ class SettingsWindow(ctk.CTkToplevel):
         self.grid_rowconfigure(0, weight=1)
         self._build_sidebar()
         self.content = ctk.CTkFrame(self, fg_color=CONTENT_BG, corner_radius=0)
-        self.content.grid(row=0, column=1, sticky="nsew", padx=24, pady=20)
+        self.content.grid(row=0, column=1, sticky="nsew", padx=18, pady=14)
         self.show_page("Game Screen")
 
     # ---------- layout ----------
     def _build_sidebar(self):
-        bar = ctk.CTkFrame(self, width=200, fg_color=SIDEBAR_BG, corner_radius=0)
+        bar = ctk.CTkFrame(self, width=165, fg_color=SIDEBAR_BG, corner_radius=0)
         bar.grid(row=0, column=0, sticky="nsw")
         ctk.CTkFrame(self, width=1, fg_color=BORDER, corner_radius=0).grid(row=0, column=0, sticky="nse")
         bar.grid_propagate(False)
         bar.pack_propagate(False)
         head = ctk.CTkFrame(bar, fg_color="transparent")
-        head.pack(fill="x", padx=16, pady=(20, 24))
+        head.pack(fill="x", padx=12, pady=(18, 20))
         try:
-            self._logo = ctk.CTkImage(Image.open(LOGO), size=(36, 36))
+            self._logo = ctk.CTkImage(Image.open(LOGO), size=(30, 30))
             ctk.CTkLabel(head, image=self._logo, text="").pack(side="left")
         except OSError:
             pass
         ctk.CTkLabel(head, text="Macroribai", text_color=TEXT,
-                     font=ctk.CTkFont("Segoe UI", 17, "bold")).pack(side="left", padx=10)
+                     font=ctk.CTkFont("Segoe UI", 15, "bold")).pack(side="left", padx=8)
 
         self.nav = {}
         for name in self.PAGES:
@@ -138,7 +138,7 @@ class SettingsWindow(ctk.CTkToplevel):
                               command=lambda n=name: self.show_page(n))
             b.pack(fill="x", padx=12, pady=2)
             self.nav[name] = b
-        ctk.CTkLabel(bar, text="Auto-saved ang lahat ng pagbabago", text_color=MUTED,
+        ctk.CTkLabel(bar, text="Auto-saved", text_color=MUTED,
                      font=ctk.CTkFont("Segoe UI", 10)).pack(side="bottom", pady=(4, 14))
         self.pin_var = tk.BooleanVar(value=bool(config.get("settings_pinned")))
         ctk.CTkSwitch(bar, text="Pin on top", variable=self.pin_var, command=self._toggle_pin,
@@ -158,7 +158,7 @@ class SettingsWindow(ctk.CTkToplevel):
 
     def _header(self, title, subtitle):
         ctk.CTkLabel(self.content, text=title, text_color=TEXT,
-                     font=ctk.CTkFont("Segoe UI", 22, "bold")).pack(anchor="w")
+                     font=ctk.CTkFont("Segoe UI", 18, "bold")).pack(anchor="w")
         ctk.CTkLabel(self.content, text=subtitle, text_color=MUTED,
                      font=ctk.CTkFont("Segoe UI", 12)).pack(anchor="w", pady=(2, 16))
 
@@ -221,7 +221,7 @@ class SettingsWindow(ctk.CTkToplevel):
         top.pack(fill="x")
         left = ctk.CTkFrame(top, fg_color="transparent")
         left.pack(side="left", fill="x", expand=True)
-        ctk.CTkLabel(left, text="Snips", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 22, "bold")).pack(anchor="w")
+        ctk.CTkLabel(left, text="Snips", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 18, "bold")).pack(anchor="w")
         ctk.CTkLabel(left, text="Mga larawan na hahanapin ng bot sa screen (relative sa game area).",
                      text_color=MUTED, font=ctk.CTkFont("Segoe UI", 12)).pack(anchor="w", pady=(2, 0))
         ctk.CTkButton(top, text="+  New Snip", width=120, height=36, fg_color=ACCENT,
@@ -263,13 +263,13 @@ class SettingsWindow(ctk.CTkToplevel):
 
         btns = ctk.CTkFrame(row, fg_color="transparent")
         btns.grid(row=0, column=1, sticky="e", padx=12, pady=(10, 4))
-        small = {"width": 74, "height": 28, "font": ctk.CTkFont("Segoe UI", 12)}
+        small = {"width": 62, "height": 26, "font": ctk.CTkFont("Segoe UI", 11)}
         ghost = GHOST
         ctk.CTkButton(btns, text="+ Image", command=lambda: self.add_same_area(name), fg_color=ACCENT,
-                      hover_color=ACCENT_HOVER, **small).pack(side="left", padx=3)
-        ctk.CTkButton(btns, text="Preview", command=lambda: self.preview_snip(name), **small, **ghost).pack(side="left", padx=3)
-        ctk.CTkButton(btns, text="Rename", command=lambda: self.rename_snip(name), **small, **ghost).pack(side="left", padx=3)
-        self._danger_btn(btns, "Delete", lambda: self.delete_snip(name), **small).pack(side="left", padx=3)
+                      hover_color=ACCENT_HOVER, **small).pack(side="left", padx=2)
+        ctk.CTkButton(btns, text="Preview", command=lambda: self.preview_snip(name), **small, **ghost).pack(side="left", padx=2)
+        ctk.CTkButton(btns, text="Rename", command=lambda: self.rename_snip(name), **small, **ghost).pack(side="left", padx=2)
+        self._danger_btn(btns, "Delete", lambda: self.delete_snip(name), **small).pack(side="left", padx=2)
 
         # image strip: each variant with its coords and its own remove (✕)
         strip = ctk.CTkFrame(row, fg_color="transparent")
@@ -395,7 +395,7 @@ class SettingsWindow(ctk.CTkToplevel):
         top.pack(fill="x")
         left = ctk.CTkFrame(top, fg_color="transparent")
         left.pack(side="left", fill="x", expand=True)
-        ctk.CTkLabel(left, text="Click Points", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 22, "bold")).pack(anchor="w")
+        ctk.CTkLabel(left, text="Click Points", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 18, "bold")).pack(anchor="w")
         ctk.CTkLabel(left, text="Eksaktong lugar na iki-click ng bot. Ikaw mismo ang pipili (relative sa game area).",
                      text_color=MUTED, font=ctk.CTkFont("Segoe UI", 12)).pack(anchor="w", pady=(2, 0))
         ctk.CTkButton(top, text="+  New Point", width=120, height=36, fg_color=ACCENT,
@@ -425,7 +425,7 @@ class SettingsWindow(ctk.CTkToplevel):
 
     def _point_row(self, name, info):
         row = self._card(self.point_list)
-        row.grid_columnconfigure(1, weight=1, minsize=260)
+        row.grid_columnconfigure(1, weight=1, minsize=150)
         thumb = None
         if info.get("file"):
             try:
@@ -450,13 +450,13 @@ class SettingsWindow(ctk.CTkToplevel):
         ctk.CTkLabel(row, text=f"x {rx:.4f}  y {ry:.4f}", text_color=MUTED,
                      font=ctk.CTkFont("Consolas", 11)).grid(row=1, column=1, sticky="nw", pady=(0, 10))
         btns = ctk.CTkFrame(row, fg_color="transparent")
-        btns.grid(row=0, column=2, rowspan=2, padx=12)
-        small = {"width": 74, "height": 28, "font": ctk.CTkFont("Segoe UI", 12)}
+        btns.grid(row=0, column=2, rowspan=2, padx=(4, 10))
+        small = {"width": 62, "height": 26, "font": ctk.CTkFont("Segoe UI", 11)}
         ghost = GHOST
-        ctk.CTkButton(btns, text="Preview", command=lambda: self.preview_point(name), **small, **ghost).pack(side="left", padx=3)
-        ctk.CTkButton(btns, text="Rename", command=lambda: self.rename_point(name), **small, **ghost).pack(side="left", padx=3)
-        ctk.CTkButton(btns, text="Re-pick", command=lambda: self.pick_point(name), **small, **ghost).pack(side="left", padx=3)
-        self._danger_btn(btns, "Delete", lambda: self.delete_point(name), **small).pack(side="left", padx=3)
+        ctk.CTkButton(btns, text="Preview", command=lambda: self.preview_point(name), **small, **ghost).pack(side="left", padx=2)
+        ctk.CTkButton(btns, text="Rename", command=lambda: self.rename_point(name), **small, **ghost).pack(side="left", padx=2)
+        ctk.CTkButton(btns, text="Re-pick", command=lambda: self.pick_point(name), **small, **ghost).pack(side="left", padx=2)
+        self._danger_btn(btns, "Delete", lambda: self.delete_point(name), **small).pack(side="left", padx=2)
 
     # Create / Update (spot)
     def pick_point(self, name=None):
