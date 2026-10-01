@@ -27,5 +27,5 @@ def click_point(name):
     region = config.get("game_region")
     info = (config.get("points") or {}).get(name)
     if not region or not info:
-        raise ValueError(f"kulang: {'Area Screen' if not region else f'click point {name}'}")
+        raise ValueError(f"missing: {'Area Screen' if not region else f'click point {name}'}")
     click_xy(*points.to_screen(info["rel"], region))

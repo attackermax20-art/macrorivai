@@ -45,10 +45,10 @@ def loot_area():
     region = config.get("game_region")
     info = snips.load_all().get(LOOT_SNIP)
     if not region:
-        log.log("Walang Area Screen. I-Detect muna sa Settings.")
+        log.log("No Area Screen. Detect it in Settings first.")
         return None
     if not info:
-        log.log(f"Walang '{LOOT_SNIP}' snip sa Settings.")
+        log.log(f"No '{LOOT_SNIP}' snip in Settings.")
         return None
     return snips.to_screen(info["images"][0]["rel"], region)
 
@@ -56,7 +56,7 @@ def loot_area():
 if __name__ == "__main__":
     if already_running():
         ctypes.windll.user32.MessageBoxW(
-            None, "Bukas na ang Macroribai.\nHanapin ang bilog na logo sa gilid ng screen.", "Macroribai", 0x40 | 0x40000)
+            None, "Macroribai is already running.\nLook for the round logo at the edge of the screen.", "Macroribai", 0x40 | 0x40000)
         raise SystemExit
     app = None
     settings_win = None
@@ -124,7 +124,7 @@ if __name__ == "__main__":
         log.log("Scanning screen...")
         hits = [(n, s) for n, found, s in detect.scan_all() if found]
         if not hits:
-            log.log("Screen: unknown (walang nakitang snip)")
+            log.log("Screen: unknown (no snip found)")
             return
         name, score = hits[0]
         label = SCREEN_OF_SNIP.get(name, name)

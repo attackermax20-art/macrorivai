@@ -33,7 +33,7 @@ def find_snip(name, threshold=MATCH_THRESHOLD):
     region = config.get("game_region")
     info = snips.load_all().get(name)
     if not region or not info:
-        raise ValueError(f"kulang: {'Area Screen' if not region else f'snip {name}'}")
+        raise ValueError(f"missing: {'Area Screen' if not region else f'snip {name}'}")
     gx, gy, gw, gh = region
     best = 0.0
     for im in info["images"]:

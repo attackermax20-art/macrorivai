@@ -58,7 +58,7 @@ class AreaConfirmOverlay(tk.Toplevel):
                       text=f"Area screen: {w}x{h} @ ({x},{y})")
 
         bar = tk.Frame(c, bg="#1e1e1e", padx=8, pady=8)
-        tk.Label(bar, text="Ito ba ang game screen?", fg="white", bg="#1e1e1e",
+        tk.Label(bar, text="Is this the game screen?", fg="white", bg="#1e1e1e",
                  font=("Segoe UI", 11)).pack(side="top", pady=(0, 6))
         tk.Button(bar, text="✅ Confirm area screen", bg=GREEN, font=("Segoe UI", 10, "bold"),
                   command=self.confirm).pack(side="left", padx=4)
@@ -181,13 +181,13 @@ class SettingsWindow(ctk.CTkToplevel):
 
     # ---------- page: Game Screen ----------
     def _page_game_screen(self):
-        self._header("Game Screen", "Kung saan nakapuwesto ang LDPlayer game sa screen mo.")
+        self._header("Game Screen", "Where the LDPlayer game sits on your screen.")
         card = self._card()
         card.grid_columnconfigure(0, weight=1)
         r = config.get("game_region")
         ctk.CTkLabel(card, text="Area Screen", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 14, "bold")).grid(
             row=0, column=0, sticky="w", padx=16, pady=(14, 2))
-        txt = f"{r[2]} × {r[3]}  at  ({r[0]}, {r[1]})" if r else "Wala pang naka-save"
+        txt = f"{r[2]} × {r[3]}  at  ({r[0]}, {r[1]})" if r else "Not set yet"
         ctk.CTkLabel(card, text=txt, text_color=TEXT if r else MUTED,
                      font=ctk.CTkFont("Consolas", 13)).grid(row=1, column=0, sticky="w", padx=16, pady=(0, 14))
         btns = ctk.CTkFrame(card, fg_color="transparent")
@@ -196,14 +196,14 @@ class SettingsWindow(ctk.CTkToplevel):
                       command=self.detect).pack(side="left", padx=4)
         if r:
             self._danger_btn(btns, "Clear", self.clear_region, width=80).pack(side="left", padx=4)
-        ctk.CTkLabel(self.content, text="Tip: mag-Detect ulit kapag inilipat o ni-resize mo ang LDPlayer window.",
+        ctk.CTkLabel(self.content, text="Tip: Detect again after moving or resizing the LDPlayer window.",
                      text_color=MUTED, font=ctk.CTkFont("Segoe UI", 11)).pack(anchor="w")
 
     def detect(self):
         region = screen.detect_game_region()
         if not region:
             messagebox.showwarning("Detect Area Screen",
-                                   "Hindi makita ang LDPlayer.\nBuksan ito (huwag naka-minimize) at subukan ulit.",
+                                   "LDPlayer not found.\nOpen it (not minimized) and try again.",
                                    parent=self)
             return
         AreaConfirmOverlay(self, region, self._save_region)
@@ -213,7 +213,7 @@ class SettingsWindow(ctk.CTkToplevel):
         self.show_page("Game Screen")
 
     def clear_region(self):
-        if messagebox.askyesno("Clear area", "Burahin ang naka-save na area screen?", parent=self):
+        if messagebox.askyesno("Clear area", "Clear the saved area screen?", parent=self):
             config.update(game_region=None)
             self.show_page("Game Screen")
 
@@ -224,7 +224,7 @@ class SettingsWindow(ctk.CTkToplevel):
         left = ctk.CTkFrame(top, fg_color="transparent")
         left.pack(side="left", fill="x", expand=True)
         ctk.CTkLabel(left, text="Snips", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 18, "bold")).pack(anchor="w")
-        ctk.CTkLabel(left, text="Mga larawan na hahanapin ng bot sa screen (relative sa game area).",
+        ctk.CTkLabel(left, text="Images the bot looks for on screen (relative to the game area).",
                      text_color=MUTED, font=ctk.CTkFont("Segoe UI", 12)).pack(anchor="w", pady=(2, 0))
         ctk.CTkButton(top, text="+  New Snip", width=120, height=36, fg_color=ACCENT,
                       hover_color=ACCENT_HOVER, font=ctk.CTkFont("Segoe UI", 13, "bold"),
@@ -247,8 +247,8 @@ class SettingsWindow(ctk.CTkToplevel):
         q = self.search.get().strip().lower()
         items = [(n, i) for n, i in snips.load_all().items() if q in n.lower()]
         if not items:
-            ctk.CTkLabel(self.snip_list, text="Wala pang snip. Click '+ New Snip' para gumawa." if not q
-                         else "Walang tugma.", text_color=MUTED).pack(pady=30)
+            ctk.CTkLabel(self.snip_list, text="No snips yet. Click '+ New Snip' to add one." if not q
+                         else "No matches.", text_color=MUTED).pack(pady=30)
             return
         for name, info in items:
             self._snip_row(name, info)
@@ -299,7 +299,7 @@ class SettingsWindow(ctk.CTkToplevel):
     def snip(self, name=None):
         region = config.get("game_region")
         if not region:
-            messagebox.showwarning("Snip", "I-detect muna ang Area Screen (Game Screen page).", parent=self)
+            messagebox.showwarning("Snip", "Detect the Area Screen first (Game Screen page).", parent=self)
             return
         self._hide_for_capture()  # our own windows must not be in the screenshot
         self.after(250, lambda: SnipOverlay(self, region, lambda img, box: self._snip_done(img, box, name),
@@ -310,7 +310,7 @@ class SettingsWindow(ctk.CTkToplevel):
         menu = tk.Menu(self, tearoff=0, font=("Segoe UI", 10), bg="white", fg=TEXT,
                        activebackground=ACCENT, activeforeground="white", bd=0)
         menu.add_command(label="  Same area (auto)", command=lambda: self.add_same_area(name))
-        menu.add_command(label="  New snip (i-drag)", command=lambda: self.snip(name))
+        menu.add_command(label="  New snip (drag)", command=lambda: self.snip(name))
         menu.tk_popup(button.winfo_rootx(), button.winfo_rooty() + button.winfo_height())
 
     # Create (one more image of an existing snip): auto-capture the same area, no dragging
@@ -318,7 +318,7 @@ class SettingsWindow(ctk.CTkToplevel):
         region = config.get("game_region")
         info = snips.load_all().get(name)
         if not region or not info:
-            messagebox.showwarning("Snip", "I-detect muna ang Area Screen (Game Screen page).", parent=self)
+            messagebox.showwarning("Snip", "Detect the Area Screen first (Game Screen page).", parent=self)
             return
         x, y, w, h = snips.to_screen(info["images"][0]["rel"], region)
         self._hide_for_capture()  # our own windows must not be in the screenshot
@@ -344,11 +344,11 @@ class SettingsWindow(ctk.CTkToplevel):
 
     def _snip_done(self, img, box, name=None):
         if name is None:
-            name = self._ask_name("New Snip", "Pangalan ng snip (hal. attack_button):")
+            name = self._ask_name("New Snip", "Snip name (e.g. attack_button):")
             if not name:
                 return
             if name in snips.load_all() and not messagebox.askyesno(
-                    "Snip", f"May '{name}' na. Idagdag ito bilang isa pang image ng '{name}'?", parent=self):
+                    "Snip", f"'{name}' already exists. Add this as another image of '{name}'?", parent=self):
                 return
         snips.add_image(name, img, box, config.get("game_region"))
         self.show_page("Snips")
@@ -358,7 +358,7 @@ class SettingsWindow(ctk.CTkToplevel):
         region = config.get("game_region")
         info = snips.load_all().get(name)
         if not region or not info:
-            messagebox.showwarning("Preview", "Kailangan ng Area Screen para ma-preview.", parent=self)
+            messagebox.showwarning("Preview", "An Area Screen is needed to preview.", parent=self)
             return
         for i, im in enumerate(info["images"], 1):
             FlashBox(self, snips.to_screen(im["rel"], region), f"{name} #{i}")
@@ -369,8 +369,8 @@ class SettingsWindow(ctk.CTkToplevel):
         if not info:
             return
         last = len(info["images"]) == 1
-        msg = (f"Ito na lang ang image ng '{name}'. Mabubura rin ang snip mismo. Ituloy?" if last
-               else f"Alisin ang image #{index + 1} ng '{name}'?")
+        msg = (f"This is the last image of '{name}'. The snip itself will be deleted too. Continue?" if last
+               else f"Remove image #{index + 1} of '{name}'?")
         if messagebox.askyesno("Remove image", msg, parent=self):
             snips.remove_image(name, index)
             if last:
@@ -379,18 +379,18 @@ class SettingsWindow(ctk.CTkToplevel):
 
     # Update (name)
     def rename_snip(self, name):
-        new = self._ask_name("Rename", f"Bagong pangalan para sa '{name}':", initial=name)
+        new = self._ask_name("Rename", f"New name for '{name}':", initial=name)
         if not new or new == name:
             return
         if not snips.rename(name, new):
-            messagebox.showwarning("Rename", f"May '{new}' na.", parent=self)
+            messagebox.showwarning("Rename", f"'{new}' already exists.", parent=self)
             return
         points.relink_snip(name, new)
         self._fill_snip_list()
 
     # Delete
     def delete_snip(self, name):
-        if messagebox.askyesno("Delete snip", f"Burahin ang '{name}'?\nMabubura rin ang lahat ng image nito.", parent=self):
+        if messagebox.askyesno("Delete snip", f"Delete '{name}'?\nAll of its images will be deleted too.", parent=self):
             snips.delete(name)
             points.relink_snip(name, None)
             self._fill_snip_list()
@@ -411,7 +411,7 @@ class SettingsWindow(ctk.CTkToplevel):
         left = ctk.CTkFrame(top, fg_color="transparent")
         left.pack(side="left", fill="x", expand=True)
         ctk.CTkLabel(left, text="Click Points", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 18, "bold")).pack(anchor="w")
-        ctk.CTkLabel(left, text="Eksaktong lugar na iki-click ng bot. Ikaw mismo ang pipili (relative sa game area).",
+        ctk.CTkLabel(left, text="Exact spots the bot clicks. You pick them yourself (relative to the game area).",
                      text_color=MUTED, font=ctk.CTkFont("Segoe UI", 12)).pack(anchor="w", pady=(2, 0))
         ctk.CTkButton(top, text="+  New Point", width=120, height=36, fg_color=ACCENT,
                       hover_color=ACCENT_HOVER, font=ctk.CTkFont("Segoe UI", 13, "bold"),
@@ -432,8 +432,8 @@ class SettingsWindow(ctk.CTkToplevel):
         q = self.point_search.get().strip().lower()
         items = [(n, i) for n, i in (config.get("points") or {}).items() if q in n.lower()]
         if not items:
-            ctk.CTkLabel(self.point_list, text="Wala pang point. Click '+ New Point' para gumawa." if not q
-                         else "Walang tugma.", text_color=MUTED).pack(pady=30)
+            ctk.CTkLabel(self.point_list, text="No points yet. Click '+ New Point' to add one." if not q
+                         else "No matches.", text_color=MUTED).pack(pady=30)
             return
         for name, info in items:
             self._point_row(name, info)
@@ -491,7 +491,7 @@ class SettingsWindow(ctk.CTkToplevel):
     def pick_point(self, name=None):
         region = config.get("game_region")
         if not region:
-            messagebox.showwarning("Click Point", "I-detect muna ang Area Screen (Game Screen page).", parent=self)
+            messagebox.showwarning("Click Point", "Detect the Area Screen first (Game Screen page).", parent=self)
             return
         self._hide_for_capture()
         self.after(250, lambda: PointOverlay(self, region, lambda x, y, t: self._point_done(x, y, t, name),
@@ -499,11 +499,11 @@ class SettingsWindow(ctk.CTkToplevel):
 
     def _point_done(self, x, y, thumb, name=None):
         if name is None:
-            name = self._ask_name("New Point", "Pangalan ng click point (hal. attack_button):")
+            name = self._ask_name("New Point", "Click point name (e.g. attack_button):")
             if not name:
                 return
             if name in (config.get("points") or {}) and not messagebox.askyesno(
-                    "Click Point", f"May '{name}' na. Palitan?", parent=self):
+                    "Click Point", f"'{name}' already exists. Replace it?", parent=self):
                 return
         points.save(name, x, y, config.get("game_region"), thumb)
         self.show_page("Click Points")
@@ -513,24 +513,24 @@ class SettingsWindow(ctk.CTkToplevel):
         region = config.get("game_region")
         info = (config.get("points") or {}).get(name)
         if not region or not info:
-            messagebox.showwarning("Preview", "Kailangan ng Area Screen para ma-preview.", parent=self)
+            messagebox.showwarning("Preview", "An Area Screen is needed to preview.", parent=self)
             return
         x, y = points.to_screen(info["rel"], region)
         FlashBox(self, (x - 10, y - 10, 20, 20), name)
 
     # Update (name)
     def rename_point(self, name):
-        new = self._ask_name("Rename", f"Bagong pangalan para sa '{name}':", initial=name)
+        new = self._ask_name("Rename", f"New name for '{name}':", initial=name)
         if not new or new == name:
             return
         if not points.rename(name, new):
-            messagebox.showwarning("Rename", f"May '{new}' na.", parent=self)
+            messagebox.showwarning("Rename", f"'{new}' already exists.", parent=self)
             return
         self._fill_point_list()
 
     # Delete
     def delete_point(self, name):
-        if messagebox.askyesno("Delete point", f"Burahin ang '{name}'?", parent=self):
+        if messagebox.askyesno("Delete point", f"Delete '{name}'?", parent=self):
             points.delete(name)
             self._fill_point_list()
 

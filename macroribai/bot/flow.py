@@ -43,7 +43,7 @@ def run_start_sequence(stop):
         for label, snip, click_msg in START_STEPS:
             point = points.for_snip(snip)
             if not point:
-                log.log(f"Walang click point na naka-assign sa '{snip}' (Settings > Click Points)")
+                log.log(f"No click point assigned to '{snip}' (Settings > Click Points)")
                 return False
             log.log(f"Checking {label}...")
             found, score = wait_for(snip, stop)

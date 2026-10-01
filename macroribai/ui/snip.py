@@ -29,7 +29,7 @@ class SnipOverlay(tk.Toplevel):
         gx, gy, gw, gh = game_region
         c.create_rectangle(gx, gy, gx + gw, gy + gh, outline=GREEN, width=2, dash=(6, 4))
         c.create_text(sw // 2, 30, fill="white", font=("Segoe UI", 13, "bold"),
-                      text="I-drag ang area na ii-snip (sa loob ng green na area) · Esc = cancel")
+                      text="Drag over the area to snip (inside the green area) · Esc = cancel")
         self.start = None
         self.sel = None
         c.bind("<ButtonPress-1>", self._press)
@@ -102,7 +102,7 @@ class PointOverlay(tk.Toplevel):
         c.create_rectangle(gx, gy, gx + gw, gy + gh, outline=GREEN, width=2, dash=(6, 4))
         c.create_rectangle(sw // 2 - 330, 12, sw // 2 + 330, 48, fill="#1e1e1e", outline="")
         c.create_text(sw // 2, 30, fill="white", font=("Segoe UI", 12, "bold"),
-                      text="I-click ang eksaktong pupuntahan ng click (sa loob ng green na area) · Esc = cancel")
+                      text="Click the exact spot to save (inside the green area) · Esc = cancel")
         c.bind("<Motion>", self._move)
         c.bind("<ButtonRelease-1>", self._click)
         self.bind("<Escape>", lambda e: self.destroy())

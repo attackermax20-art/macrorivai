@@ -64,7 +64,7 @@ class GridCalibrator(tk.Toplevel):
             img = Adb().screenshot()
         except AdbError as e:
             self._set_image(None)
-            self.status.config(text=f"ADB error: {e}\nBuksan ang LDPlayer, o gamitin ang 'Load image'.")
+            self.status.config(text=f"ADB error: {e}\nOpen LDPlayer, or use 'Load image'.")
             return
         self._set_image(img)
 
@@ -73,7 +73,7 @@ class GridCalibrator(tk.Toplevel):
         if path:
             img = cv2.imread(path)
             if img is None:
-                messagebox.showerror("Load image", "Hindi mabasa ang image.", parent=self)
+                messagebox.showerror("Load image", "Could not read the image.", parent=self)
                 return
             self._set_image(img)
 
@@ -207,7 +207,7 @@ class GridCalibrator(tk.Toplevel):
         if self.img is None:
             return
         img, cells = self.img.copy(), grid.cells(self.g)
-        self.status.config(text="Scanning... (unang scan ay mabagal habang nilo-load ang OCR)")
+        self.status.config(text="Scanning... (first scan is slow while OCR loads)")
 
         def work():
             try:
@@ -243,7 +243,7 @@ class GridCalibrator(tk.Toplevel):
         config.update(wall_grid=self.g)
         if self.on_saved:
             self.on_saved(self.g)
-        messagebox.showinfo("Saved", "Na-save ang wall grid.", parent=self)
+        messagebox.showinfo("Saved", "Wall grid saved.", parent=self)
         self.destroy()
 
 
