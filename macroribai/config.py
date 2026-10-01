@@ -19,6 +19,11 @@ DEFAULTS = {
     "zoom_out_steps": 10,  # Ctrl+scroll notches on the home village before attacking
     "auto_end_enabled": True,  # surrender at auto_end_percent destruction, then Return Home
     "auto_end_percent": 50,
+    "auto_stop_enabled": False,  # stop the bot when MY loot reaches these (0 = ignore)
+    "auto_stop_mode": "any",
+    "auto_stop_gold": 0,
+    "auto_stop_elixir": 0,
+    "auto_stop_dark": 0,
     "loot_mode": "any",  # "any" = one resource is enough, "all" = every set minimum must be met
     "wall_upgrade_enabled": False,
     "snips": {},  # name -> {"file", "rel": [rx, ry, rw, rh] of game area, "base": [w, h]}

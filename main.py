@@ -97,7 +97,7 @@ if __name__ == "__main__":
             settings_win.destroy()
         start_dialog = StartDialog(app, run_bot)
 
-    def run_bot(mins, mode, attack, end_pct):
+    def run_bot(mins, mode, attack, end_pct, stop_at):
         if bot_running.is_set():
             return
         bot_stop.clear()
@@ -105,13 +105,14 @@ if __name__ == "__main__":
         bot_running.set()
         recorder.begin()
         log.log(f"Looking for {flow.fmt_loot(mins)} ({mode}) · attack: {attack or 'none'}"
-                + (f" · end at {end_pct}%" if end_pct else ""))
+                + (f" · end at {end_pct}%" if end_pct else "")
+                + (f" · stop at my {flow.fmt_loot(stop_at[0])} ({stop_at[1]})" if stop_at else ""))
 
         def work():
             try:
                 flow.run_loop(bot_stop, bot_pause, mins, mode, attack, end_pct, read_enemy_loot, show_loot,
                               read_battle_percent, on_target=lambda: winsound.MessageBeep(winsound.MB_ICONASTERISK),
-                              read_home_loot=read_home_loot, show_home_loot=show_home_loot)
+                              read_home_loot=read_home_loot, show_home_loot=show_home_loot, stop_at=stop_at)
             except Exception as e:  # show the problem instead of failing silently
                 log.log(f"Error: {e}")
             finally:

@@ -44,7 +44,7 @@ def _loot_icons(size=26):
 
 class StartDialog(ctk.CTkToplevel):
     def __init__(self, master, on_start):
-        """on_start(mins, mode "any"|"all", attack_folder, end_percent or None) runs after saving."""
+        """on_start(mins, mode, attack_folder, end_percent|None, (stop_at, stop_mode)|None) runs after saving."""
         super().__init__(master)
         self.on_start = on_start
         self.overrideredirect(True)          # no title bar: no minimize / maximize / close
@@ -145,6 +145,40 @@ class StartDialog(ctk.CTkToplevel):
         self.end_pct.pack(side="right")
         self._auto_end_changed()
 
+        # auto stop: stop the bot once MY loot reaches these amounts (checked at home, before attacking)
+        stop_box = ctk.CTkFrame(card, fg_color="#f6f8fa", corner_radius=10)
+        stop_box.pack(fill="x", padx=14, pady=(10, 0))
+        top = ctk.CTkFrame(stop_box, fg_color="transparent")
+        top.pack(fill="x", padx=8, pady=(8, 2))
+        self.auto_stop = tk.BooleanVar(value=bool(config.get("auto_stop_enabled")))
+        ctk.CTkSwitch(top, text="Auto stop when my loot is", variable=self.auto_stop, progress_color=ACCENT,
+                      text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13, "bold"),
+                      command=self._auto_stop_changed).pack(side="left")
+        self.stop_mode = config.get("auto_stop_mode") or "any"
+        self.stop_seg = ctk.CTkSegmentedButton(
+            top, values=list(MODES.values()), width=90, height=26, selected_color=ACCENT,
+            selected_hover_color=ACCENT_HOVER, unselected_color="#e6eaee", unselected_hover_color="#dde2e7",
+            fg_color="#e6eaee", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 11, "bold"),
+            command=self._stop_mode_changed, variable=tk.StringVar(value=MODES[self.stop_mode]))
+        self.stop_seg.pack(side="right")
+        vals = ctk.CTkFrame(stop_box, fg_color="transparent")
+        vals.pack(fill="x", padx=6, pady=(2, 8))
+        self.stop_entries = {}
+        for i, (key, cfg) in enumerate((("gold", "auto_stop_gold"), ("elixir", "auto_stop_elixir"),
+                                        ("dark", "auto_stop_dark"))):
+            cell = ctk.CTkFrame(vals, fg_color="transparent")
+            cell.pack(side="left", expand=True, fill="x", padx=2)
+            if self._icons[i]:
+                ctk.CTkLabel(cell, image=self._icons[i], text="", width=22).pack(side="left")
+            e = ctk.CTkEntry(cell, width=88, height=28, justify="right", corner_radius=8, fg_color="white",
+                             border_width=1, border_color="#d6dbe1", text_color=TEXT,
+                             font=ctk.CTkFont("Segoe UI", 12, "bold"))
+            e.insert(0, f"{int(config.get(cfg) or 0):,}")
+            e.pack(side="left", padx=(3, 0), fill="x", expand=True)
+            e.bind("<FocusOut>", lambda ev, w=e: self._reformat(w))
+            self.stop_entries[key] = (cfg, e)
+        self._auto_stop_changed()
+
         # actions
         btns = ctk.CTkFrame(card, fg_color="transparent")
         btns.pack(fill="x", padx=14, pady=(12, 16))
@@ -192,13 +226,26 @@ class StartDialog(ctk.CTkToplevel):
         self.end_pct.configure(state="normal" if self.auto_end.get() else "disabled",
                                text_color=TEXT if self.auto_end.get() else MUTED)
 
+    def _stop_mode_changed(self, label):
+        self.stop_mode = next(k for k, v in MODES.items() if v == label)
+
+    def _auto_stop_changed(self):
+        on = bool(self.auto_stop.get())
+        for _, e in self.stop_entries.values():
+            e.configure(state="normal" if on else "disabled", text_color=TEXT if on else MUTED)
+        self.stop_seg.configure(state="normal" if on else "disabled")
+
     def _start(self):
         mins = {key: _parse(e.get()) for key, e in self.entries.items()}
         mode = self.mode.get()
         attack = self._attacks.get(self.attack_var.get())
         pct = min(100, max(1, _parse(self.end_pct.get()) or 50))
         enabled = bool(self.auto_end.get())
-        config.update(loot_mode=mode, active_attack=attack, auto_end_enabled=enabled, auto_end_percent=pct, **mins)
+        stop_vals = {key: _parse(e.get()) for key, (cfg, e) in self.stop_entries.items()}
+        stop_on = bool(self.auto_stop.get()) and any(stop_vals.values())
+        config.update(loot_mode=mode, active_attack=attack, auto_end_enabled=enabled, auto_end_percent=pct,
+                      auto_stop_enabled=bool(self.auto_stop.get()), auto_stop_mode=self.stop_mode,
+                      **{cfg: stop_vals[key] for key, (cfg, e) in self.stop_entries.items()}, **mins)
         self.destroy()
         self.on_start({"gold": mins["min_gold"], "elixir": mins["min_elixir"], "dark": mins["min_dark"]},
-                      mode, attack, pct if enabled else None)
+                      mode, attack, pct if enabled else None, (stop_vals, self.stop_mode) if stop_on else None)

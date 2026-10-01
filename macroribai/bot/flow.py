@@ -67,11 +67,12 @@ def wait_for(snip, stop, pause=None, timeout=STEP_TIMEOUT):
     return False, best
 
 
-def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_home_loot=None):
+def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_home_loot=None, stop_at=None):
     """Returns True when all steps were done, False if a screen never showed up.
 
     from_step lets the bot start mid-way (e.g. already on the Find a Match screen).
     read_home_loot() -> {"gold", "elixir", "dark"}: your own loot, read while zooming out.
+    stop_at = ({"gold": n, ...}, "any"|"all"): stop instead of attacking once my loot reaches it.
     """
     try:
         for label, snip, click_msg in START_STEPS[from_step:]:
@@ -108,6 +109,11 @@ def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_
                         log.log(f"My loot: {fmt_loot(mine)}")
                         if show_home_loot:
                             show_home_loot(mine)
+                        if stop_at and loot_ok(mine, *stop_at):
+                            goal = ", ".join(f"{NAMES[k]} {v:,}" for k, v in stop_at[0].items() if v > 0)
+                            log.log(f"My loot reached {goal} - auto stop")
+                            stop.set()
+                            raise Stopped
             log.log(click_msg)
             mouse.click_point(point)
             sleep(AFTER_CLICK, stop, pause)
@@ -317,7 +323,7 @@ def detect_stage(stop, pause=None, timeout=DETECT_TIMEOUT):
 
 
 def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, read_percent, on_target=None,
-             read_home_loot=None, show_home_loot=None):
+             read_home_loot=None, show_home_loot=None, stop_at=None):
     """Keep attacking until Stop. Returns when stopped or when a screen can't be recognised."""
     rounds = 0
     while not stop.is_set():
@@ -342,7 +348,7 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
             if stage != "search":
                 step = {"home": 0, "find_match": 1, "confirm": 2}[stage]
                 if not run_start_sequence(stop, pause, from_step=step, read_home_loot=read_home_loot,
-                                          show_home_loot=show_home_loot):
+                                          show_home_loot=show_home_loot, stop_at=stop_at):
                     return
             if not run_search(stop, pause, mins, mode, read_loot, show_loot):
                 return
