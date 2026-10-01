@@ -236,3 +236,78 @@ def click_wall(wall):
     x, y, w, h = match[0]["box"]
     mouse.click_xy(x + w / 2, y + h / 2)
     return True
+
+
+COUNT_POINT = "upgrade_wall_count"     # each press adds one more wall to the upgrade
+PRICE_SNIP = "wall_price"              # where the upgrade price shows after selecting
+GOLD_POINT = "upgrade_using_gold"
+OKAY_POINT = "okay_upgrade"
+
+
+def read_upgrade_price():
+    """Price shown in the 'wall_price' snip area (digits reader first, OCR fallback)."""
+    region = config.get("game_region")
+    info = snips.load_all().get(PRICE_SNIP)
+    if not region or not info:
+        raise WallError(f"missing: snip '{PRICE_SNIP}'")
+    x, y, w, h = snips.to_screen(info["images"][0]["rel"], region)
+    img = cv2.cvtColor(np.array(ImageGrab.grab((x, y, x + w, y + h))), cv2.COLOR_RGB2BGR)
+    mask, pos = loot._digit_mask(img, red=True)
+    if pos:
+        value, confident = digits.read(mask)
+        if confident and value >= 1000:
+            return value
+    return _ocr_price(img)[0]
+
+
+def _press(name, wait):
+    pts = config.get("points") or {}
+    if name not in pts:
+        raise WallError(f"missing: click point '{name}'")
+    mouse.click_point(name)
+    time.sleep(wait)
+
+
+def upgrade_cheapest(gold, stop=None, show=None):
+    """Find walls, pick the cheapest, upgrade as many as `gold` pays for. Returns walls upgraded.
+    show(found, best) is called once the walls are read (e.g. to draw the green boxes)."""
+    found = find_walls(stop)
+    best = cheapest(found)
+    if show and found:
+        show(found, best)
+    if not best:
+        log.log("No wall with a readable price - no upgrade")
+        return 0
+    price = best["price"]
+    n = min(best["count"] or 1, gold // price)
+    log.log(f"Cheapest: {best['label']} at {price:,} · my gold {gold:,} -> upgrade {n}")
+    if n < 1:
+        log.log("Not enough gold for one wall")
+        return 0
+    if not click_wall(best):
+        return 0
+    time.sleep(1.0)
+    if stop is not None and stop.is_set():
+        return 0
+
+    # verify: one press must show the same price as the list
+    _press(COUNT_POINT, 0.7)
+    shown = read_upgrade_price()
+    if shown != price:
+        log.log(f"Price check failed: list {price:,} vs upgrade {shown:,}" if shown else
+                "Price check failed: upgrade price not readable")
+        return 0
+    log.log(f"Price check OK ({shown:,})")
+    for _ in range(n - 1):
+        if stop is not None and stop.is_set():
+            return 0
+        _press(COUNT_POINT, 0.3)
+    total = read_upgrade_price()
+    if total not in (price * n, price):    # the panel shows either the total or the per-wall price
+        log.log(f"Total check failed: expected {price * n:,}, shows {total if total is None else f'{total:,}'}")
+        return 0
+    log.log(f"Upgrading {n} wall(s) with gold ({price * n:,})")
+    _press(GOLD_POINT, 1.0)
+    _press(OKAY_POINT, 1.0)
+    log.log(f"Upgraded {n} wall(s)")
+    return n

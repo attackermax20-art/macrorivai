@@ -97,7 +97,7 @@ if __name__ == "__main__":
             settings_win.destroy()
         start_dialog = StartDialog(app, run_bot)
 
-    def run_bot(mins, mode, attack, end_pct, stop_at):
+    def run_bot(mins, mode, attack, end_pct, stop_at, wall_gold):
         if bot_running.is_set():
             return
         bot_stop.clear()
@@ -105,13 +105,15 @@ if __name__ == "__main__":
         bot_running.set()
         log.log(f"Looking for {flow.fmt_loot(mins)} ({mode}) · attack: {attack or 'none'}"
                 + (f" · end at {end_pct}%" if end_pct else "")
-                + (f" · stop at my {flow.fmt_loot(stop_at[0])} ({stop_at[1]})" if stop_at else ""))
+                + (f" · stop at my {flow.fmt_loot(stop_at[0])} ({stop_at[1]})" if stop_at else "")
+                + (f" · walls at gold {wall_gold:,}" if wall_gold else ""))
 
         def work():
             try:
                 flow.run_loop(bot_stop, bot_pause, mins, mode, attack, end_pct, read_enemy_loot, show_loot,
                               read_battle_percent, on_target=lambda: winsound.MessageBeep(winsound.MB_ICONASTERISK),
-                              read_home_loot=read_home_loot, show_home_loot=show_home_loot, stop_at=stop_at)
+                              read_home_loot=read_home_loot, show_home_loot=show_home_loot, stop_at=stop_at,
+                              wall_gold=wall_gold, show_walls=show_walls)
             except Exception as e:  # show the problem instead of failing silently
                 log.log(f"Error: {e}")
             finally:
@@ -230,31 +232,31 @@ if __name__ == "__main__":
             return
         log.log("Debug: no loot on screen (not home, not searching)")
 
-    def debug_wall_search():
-        """Debug: open Recommended Upgrades and look for walls (no upgrade clicks yet)."""
-        try:
-            found = walls.find_walls(bot_stop)
-        except walls.WallError as e:
-            log.log(f"Wall search: {e}")
+    def show_walls(found, best):
+        """Green boxes: name label over each wall name, price label over each price."""
+        log.log(f"Found {len(found)} wall row(s): " + " | ".join(
+            f"{w['label']} {w['price']:,}" if w["price"] is not None else f"{w['label']} ?" for w in found))
+        boxes = []
+        for w in found:
+            boxes.append((w["box"], ("★ CHEAPEST  " if w is best else "") + w["label"]))
+            if w["price_box"]:
+                boxes.append((w["price_box"], f"{w['price']:,} {w['currency'] or ''}".strip()))
+        results.put(("flash", None, boxes))
+
+    def debug_wall_upgrade():
+        """Debug: read my gold, then upgrade the cheapest walls (same steps the bot uses at home)."""
+        if not detect.find_snip(flow.HOME_SNIP)[0]:
+            log.log("Debug: go to the home village first")
             return
-        if found:
-            def desc(w):
-                price = f"{w['price']:,}" if w["price"] is not None else "?"
-                return f"{w['label']} {price} {w['currency'] or ''}".strip()
-            log.log(f"Found {len(found)} wall row(s): " + " | ".join(desc(w) for w in found))
-            best = walls.cheapest(found)
-            boxes = []
-            for w in found:   # name label over the name, price label over the price
-                boxes.append((w["box"], ("★ CHEAPEST  " if w is best else "") + w["label"]))
-                if w["price_box"]:
-                    boxes.append((w["price_box"], f"{w['price']:,} {w['currency'] or ''}".strip()))
-            results.put(("flash", None, boxes))
-            if not best:
-                log.log("Could not read any wall price - not clicking")
-                return
-            log.log(f"Cheapest: {desc(best)} - clicking")
-            if walls.click_wall(best):
-                log.log(f"Clicked {best['label']}")
+        gold = read_home_loot().get("gold")
+        if gold is None:
+            log.log("Debug: could not read my gold")
+            return
+        log.log(f"Debug · my gold: {gold:,}")
+        try:
+            walls.upgrade_cheapest(gold, bot_stop, show=show_walls)
+        except walls.WallError as e:
+            log.log(f"Wall upgrade: {e}")
 
     def scan_screen():
         """Which saved snips are visible right now -> which screen the game is on."""
@@ -307,7 +309,7 @@ if __name__ == "__main__":
         ("▶", "Start / Stop", start),
         ("⏸", "Pause / Resume", toggle_pause),
         ("🔍", "Scan screen", lambda: run_in_background(scan_screen)),
-        ("🐞", "Debug: wall search", lambda: run_in_background(debug_wall_search)),
+        ("🐞", "Debug: wall upgrade", lambda: run_in_background(debug_wall_upgrade)),
         ("⚙", "Settings", open_settings),
         ("⏻", "Exit", lambda: app.destroy()),
     ])

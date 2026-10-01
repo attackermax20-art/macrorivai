@@ -195,6 +195,22 @@ class StartDialog(ctk.CTkToplevel):
             self.stop_entries[key] = (cfg, e)
         self._auto_stop_changed()
 
+        # wall upgrade: when my gold reaches this, upgrade the cheapest walls (at home, before attacking)
+        wall_row = ctk.CTkFrame(card, fg_color="transparent")
+        wall_row.pack(fill="x", padx=18, pady=(10, 0))
+        self.wall_on = tk.BooleanVar(value=bool(config.get("wall_upgrade_enabled")))
+        ctk.CTkSwitch(wall_row, text="Upgrade walls at gold", variable=self.wall_on, progress_color=ACCENT,
+                      text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13, "bold"),
+                      command=self._wall_changed).pack(side="left")
+        self.wall_gold = ctk.CTkEntry(wall_row, width=140, height=30, justify="right", corner_radius=8,
+                                      fg_color="white", border_width=1, border_color="#d6dbe1", text_color=TEXT,
+                                      font=ctk.CTkFont("Segoe UI", 14, "bold"))
+        self.wall_gold.insert(0, f"{int(config.get('wall_min_gold') or 0):,}")
+        self.wall_gold.pack(side="right")
+        self.wall_gold.bind("<FocusOut>", lambda ev: self._reformat(self.wall_gold))
+        self._add_hint(self.wall_gold)
+        self._wall_changed()
+
         # actions
         btns = ctk.CTkFrame(card, fg_color="transparent")
         btns.pack(fill="x", padx=14, pady=(12, 16))
@@ -264,6 +280,11 @@ class StartDialog(ctk.CTkToplevel):
         self.end_pct.configure(state="normal" if self.auto_end.get() else "disabled",
                                text_color=TEXT if self.auto_end.get() else MUTED)
 
+    def _wall_changed(self):
+        on = bool(self.wall_on.get())
+        self.wall_gold.configure(state="normal" if on else "disabled", text_color=TEXT if on else MUTED)
+        self.wall_gold._hint_update()
+
     def _stop_mode_changed(self, label):
         self.stop_mode = next(k for k, v in MODES.items() if v == label)
 
@@ -282,9 +303,13 @@ class StartDialog(ctk.CTkToplevel):
         enabled = bool(self.auto_end.get())
         stop_vals = {key: _parse(e.get()) for key, (cfg, e) in self.stop_entries.items()}
         stop_on = bool(self.auto_stop.get()) and any(stop_vals.values())
+        wall_gold = _parse(self.wall_gold.get())
+        wall_on = bool(self.wall_on.get()) and wall_gold > 0
+        config.update(wall_upgrade_enabled=bool(self.wall_on.get()), wall_min_gold=wall_gold)
         config.update(loot_mode=mode, active_attack=attack, auto_end_enabled=enabled, auto_end_percent=pct,
                       auto_stop_enabled=bool(self.auto_stop.get()), auto_stop_mode=self.stop_mode,
                       **{cfg: stop_vals[key] for key, (cfg, e) in self.stop_entries.items()}, **mins)
         self.destroy()
         self.on_start({"gold": mins["min_gold"], "elixir": mins["min_elixir"], "dark": mins["min_dark"]},
-                      mode, attack, pct if enabled else None, (stop_vals, self.stop_mode) if stop_on else None)
+                      mode, attack, pct if enabled else None, (stop_vals, self.stop_mode) if stop_on else None,
+                      wall_gold if wall_on else None)

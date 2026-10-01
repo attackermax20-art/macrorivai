@@ -359,6 +359,23 @@
           ]
         }
       ]
+    },
+    "wall_price": {
+      "images": [
+        {
+          "file": "wall_price_1.png",
+          "rel": [
+            0.50847,
+            0.7011,
+            0.09594,
+            0.0331
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        }
+      ]
     }
   },
   "points": {
@@ -423,6 +440,27 @@
         0.05817
       ],
       "file": "recommended_upgrades.png"
+    },
+    "upgrade_wall_count": {
+      "rel": [
+        0.4447,
+        0.82247
+      ],
+      "file": "upgrade_wall_count.png"
+    },
+    "upgrade_using_gold": {
+      "rel": [
+        0.55869,
+        0.82949
+      ],
+      "file": "upgrade_using_gold.png"
+    },
+    "okay_upgrade": {
+      "rel": [
+        0.61343,
+        0.67402
+      ],
+      "file": "okay_upgrade.png"
     }
   },
   "wall_grid": null,

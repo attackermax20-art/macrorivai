@@ -6,7 +6,7 @@ that snip (Settings > Click Points > Snip). Stops early if `stop` is set.
 import threading
 import time
 
-from .. import attacks, config, detect, log, mouse, points, replay
+from .. import attacks, config, detect, log, mouse, points, replay, walls
 
 # (what the user sees, snip that proves we're on that screen, what we click)
 START_STEPS = [
@@ -67,12 +67,14 @@ def wait_for(snip, stop, pause=None, timeout=STEP_TIMEOUT):
     return False, best
 
 
-def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_home_loot=None, stop_at=None):
+def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_home_loot=None, stop_at=None,
+                       wall_gold=None, show_walls=None):
     """Returns True when all steps were done, False if a screen never showed up.
 
     from_step lets the bot start mid-way (e.g. already on the Find a Match screen).
     read_home_loot() -> {"gold", "elixir", "dark"}: your own loot, read while zooming out.
     stop_at = ({"gold": n, ...}, "any"|"all"): stop instead of attacking once my loot reaches it.
+    wall_gold = n: when my gold is at least n, upgrade the cheapest walls first.
     """
     try:
         for label, snip, click_msg in START_STEPS[from_step:]:
@@ -114,6 +116,17 @@ def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_
                             log.log(f"My loot reached {goal} - auto stop")
                             stop.set()
                             raise Stopped
+                        if wall_gold and (mine.get("gold") or 0) >= wall_gold:
+                            log.log(f"My gold {mine['gold']:,} >= {wall_gold:,} - upgrading walls")
+                            try:
+                                walls.upgrade_cheapest(mine["gold"], stop, show=show_walls)
+                            except walls.WallError as e:
+                                log.log(f"Wall upgrade: {e}")
+                            checkpoint(stop, pause)
+                            found, score = wait_for(HOME_SNIP, stop, pause)   # back on the plain home screen?
+                            if not found:
+                                log.log(f"Home village not detected after walls ({score:.2f}) - stopped")
+                                return False
             log.log(click_msg)
             mouse.click_point(point)
             sleep(AFTER_CLICK, stop, pause)
@@ -324,7 +337,7 @@ def detect_stage(stop, pause=None, timeout=DETECT_TIMEOUT):
 
 
 def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, read_percent, on_target=None,
-             read_home_loot=None, show_home_loot=None, stop_at=None):
+             read_home_loot=None, show_home_loot=None, stop_at=None, wall_gold=None, show_walls=None):
     """Keep attacking until Stop. Returns when stopped or when a screen can't be recognised."""
     rounds = 0
     while not stop.is_set():
@@ -353,7 +366,8 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
             if stage != "search":
                 step = {"home": 0, "find_match": 1, "confirm": 2}[stage]
                 if not run_start_sequence(stop, pause, from_step=step, read_home_loot=read_home_loot,
-                                          show_home_loot=show_home_loot, stop_at=stop_at):
+                                          show_home_loot=show_home_loot, stop_at=stop_at,
+                                          wall_gold=wall_gold, show_walls=show_walls):
                     return
             if not run_search(stop, pause, mins, mode, read_loot, show_loot):
                 return
