@@ -5,7 +5,7 @@ that snip (Settings > Click Points > Snip). Stops early if `stop` is set.
 """
 import time
 
-from .. import detect, log, mouse, points
+from .. import config, detect, log, mouse, points
 
 # (what the user sees, snip that proves we're on that screen, what we click)
 START_STEPS = [
@@ -18,6 +18,7 @@ POLL = 0.4            # seconds between checks
 AFTER_CLICK = 1.0     # let the game react before checking the next screen
 
 
+HOME_SNIP = "Home_screen"   # zoom out here before clicking Attack
 SEARCH_SNIP = "next"        # Next button visible = enemy base loaded, loot readable
 SEARCH_TIMEOUT = 30.0       # clouds between bases can take a while
 NAMES = {"gold": "Gold", "elixir": "Elixir", "dark": "Dark"}
@@ -78,6 +79,10 @@ def run_start_sequence(stop, pause=None):
                 return False
             checkpoint(stop, pause)   # never click while paused
             log.log(f"{label} detected ({score:.2f})")
+            if snip == HOME_SNIP:
+                log.log("Zooming out")
+                mouse.zoom_out(config.get("zoom_out_steps"))
+                sleep(0.5, stop, pause)
             log.log(click_msg)
             mouse.click_point(point)
             sleep(AFTER_CLICK, stop, pause)

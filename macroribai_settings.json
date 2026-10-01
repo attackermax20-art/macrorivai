@@ -270,5 +270,6 @@
   },
   "settings_pinned": true,
   "wall_grid": null,
-  "active_attack": "4 valk eq"
+  "active_attack": "4 valk eq",
+  "attacks_dir": "C:\\Users\\Administrator\\Desktop\\TelegramBot\\macroribai\\attacks"
 }
