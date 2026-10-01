@@ -32,7 +32,7 @@
     "gold",
     "elixir"
   ],
-  "leftovers_enabled": false,
+  "leftovers_enabled": true,
   "leftovers_path": null,
   "leftovers_drag_sec": 1.5,
   "leftovers_repeats": 5,

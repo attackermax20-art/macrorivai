@@ -6,7 +6,7 @@ that snip (Settings > Click Points > Snip). Stops early if `stop` is set.
 import threading
 import time
 
-from .. import attacks, config, detect, leftovers, log, mouse, points, replay, verify, walls
+from .. import attacks, config, detect, leftovers, log, mouse, points, replay, snips, verify, walls
 
 # (what the user sees, snip that proves we're on that screen, what we click)
 START_STEPS = [
@@ -146,6 +146,8 @@ def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_
                             if not found:
                                 log.log(f"Home village not detected after walls ({score:.2f}) - stopped")
                                 return False
+            if dismiss_popups():                 # a popup appeared on top: close it first
+                sleep(0.5, stop, pause)
             log.log(click_msg)
             # zoom / loot reading / walls happened since the snip was seen: verify it again now
             if not verify.click(point, lambda: checkpoint(stop, pause), label=label, snip=snip):
@@ -359,6 +361,25 @@ DETECT_TIMEOUT = 30.0   # e.g. clouds or loading screens
 MAX_FAILS = 3           # steps in a row that may fail (each followed by a fresh screen scan) before stopping
 
 
+POPUP_PREFIX = "popup_"   # any snip named popup_... is a popup to close: its centre (the button) is clicked
+
+
+def dismiss_popups():
+    """Close every visible popup_... snip by clicking the middle of it. Returns the names closed."""
+    region = config.get("game_region")
+    closed = []
+    for name, info in snips.load_all().items():
+        if not name.startswith(POPUP_PREFIX) or not region:
+            continue
+        if detect.find_snip(name)[0]:
+            x, y, w, h = snips.to_screen(info["images"][0]["rel"], region)
+            log.log(f"Closing popup: {name[len(POPUP_PREFIX):]}")
+            mouse.click_xy(x + w / 2, y + h / 2)
+            time.sleep(1.0)
+            closed.append(name)
+    return closed
+
+
 def detect_stage(stop, pause=None, timeout=DETECT_TIMEOUT, event=None):
     """Which screen the game is on. Waits through clouds/loading. Returns stage name or None."""
     end = time.time() + timeout
@@ -369,6 +390,8 @@ def detect_stage(stop, pause=None, timeout=DETECT_TIMEOUT, event=None):
             event._next = 0                      # check now, not on its timer
             if event.visible():
                 return "reward"
+        if dismiss_popups():                     # e.g. Star Bonus: close it, then look again
+            continue
         for stage, names in STAGES:
             for name in names:
                 if detect.find_snip(name)[0]:
