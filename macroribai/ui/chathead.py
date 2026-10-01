@@ -28,24 +28,50 @@ STATUS_H = 18
 STATUS_FONT = ("Segoe UI", 8, "bold")
 
 
-def _draw_icon(c, icon, x, y, color="white"):
-    """Vector icons so they look clean at any size (emoji glyphs render poorly in tkinter)."""
+_gear_cache = {}
+
+
+def _gear_photo(bg, size=20):
+    """Standard settings gear, drawn 8x bigger then shrunk so the edges are smooth."""
+    if bg in _gear_cache:
+        return _gear_cache[bg]
     import math
+    ss = 8
+    S = size * ss
+    c = S / 2
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    body, tooth_len, tooth_w = S * 0.34, S * 0.13, S * 0.17
+    for k in range(8):
+        a = k * math.pi / 4
+        ca, sa = math.cos(a), math.sin(a)
+        pts = []
+        for along, across in ((body - 2 * ss, -tooth_w / 2), (body + tooth_len, -tooth_w * 0.4),
+                              (body + tooth_len, tooth_w * 0.4), (body - 2 * ss, tooth_w / 2)):
+            pts.append((c + along * ca - across * sa, c + along * sa + across * ca))
+        d.polygon(pts, fill="white")
+    d.ellipse((c - body, c - body, c + body, c + body), fill="white")
+    hole = S * 0.15
+    d.ellipse((c - hole, c - hole, c + hole, c + hole), fill=(0, 0, 0, 0))
+    out = Image.new("RGBA", (size, size), bg)
+    out.alpha_composite(img.resize((size, size), Image.LANCZOS))
+    _gear_cache[bg] = ImageTk.PhotoImage(out)
+    return _gear_cache[bg]
+
+
+def _draw_icon(c, icon, x, y, bg, color="white"):
+    """Drawn icons so they look clean at any size (emoji glyphs render poorly in tkinter)."""
     if icon == "▶":
         c.create_polygon(x - 4, y - 7, x - 4, y + 7, x + 8, y, fill=color, outline=color, joinstyle="round")
     elif icon == "⚙":
-        pts = []
-        for k in range(8):  # 8 chunky teeth around a solid body
-            a0 = k * math.pi / 4
-            for r, da in ((6.8, -0.36), (9.2, -0.22), (9.2, 0.22), (6.8, 0.36)):
-                pts += [x + r * math.cos(a0 + da), y + r * math.sin(a0 + da)]
-        c.create_polygon(pts, fill=color, outline=color)
-        c.create_oval(x - 2.8, y - 2.8, x + 2.8, y + 2.8, fill="#262a33", outline="#262a33")
+        img = _gear_photo(bg)
+        c.create_image(int(x), int(y), image=img)
     elif icon == "⏻":
         c.create_arc(x - 8, y - 8, x + 8, y + 8, start=120, extent=300, style="arc", outline=color, width=2)
         c.create_line(x, y - 9, x, y - 1, fill=color, width=2, capstyle="round")
     else:
         c.create_text(x, y, text=icon, fill=color, font=("Segoe UI Symbol", 12))
+
 
 class ChatHead(tk.Tk):
     def __init__(self, buttons):
@@ -183,7 +209,7 @@ class ChatHead(tk.Tk):
                 r = BTN / 2
                 fill = "#3a3f4b" if self._hovered == i else "#262a33"
                 c.create_oval(x - r, y - r, x + r, y + r, fill=fill, outline="#5b6270", width=2)
-                _draw_icon(c, icon, x, y)
+                _draw_icon(c, icon, x, y, fill)
         x, y = self._bubble_center()
         r = BUBBLE / 2
         if self._logo:

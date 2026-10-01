@@ -13,6 +13,7 @@
   "min_elixir": 1000000,
   "min_dark": 0,
   "wall_upgrade_enabled": false,
+  "snips": {},
   "wall_grid": null,
   "active_attack": "4 valk eq"
 }
