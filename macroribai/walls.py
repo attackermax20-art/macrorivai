@@ -155,13 +155,27 @@ def read_price(img, name_box, with_box=False):
     return (price, currency, pbox) if with_box else (price, currency)
 
 
-def scroll_down(box, px=None):
-    """Drag the list up by `px` (default: half its height), slowly and with a pause so it doesn't fling."""
+def scroll_down(box, px=None, rows=None):
+    """Drag the list up by `px` (default: half its height), slowly and with a pause so it doesn't fling.
+
+    rows: the list rows just read (boxes inside the list image). The drag starts on the lowest row
+    and stops below the highest one, so the mouse never leaves the list (a tap outside closes it)."""
     x, y, w, h = box
     px = h * 0.5 if px is None else px
-    cx = x + w * 0.25                 # left side: on the names, away from buttons
-    start = y + h * 0.85
-    mouse.drag(cx, start, cx, start - px, duration=0.6, hold_end=0.3)
+    if rows:
+        top = min(b[1] for _, b in rows)
+        bottom = max(b[1] + b[3] / 2 for _, b in rows)
+        cx = x + min(b[0] for _, b in rows) + 20          # on the names column
+        start = y + bottom
+        end = max(y + top + 5, start - px)
+        if start - end < 10:
+            return False
+    else:
+        cx = x + w * 0.25
+        start = y + h * 0.60
+        end = start - min(px, h * 0.5)
+    mouse.drag(cx, start, cx, end, duration=0.6, hold_end=0.3)
+    return True
 
 
 def walls_in(img, box, rows=None):
@@ -182,7 +196,7 @@ def walls_in(img, box, rows=None):
 REVEAL_MARGIN = 12      # px kept between the top found wall and the top of the list
 
 
-def reveal_more(box, found):
+def reveal_more(box, found, rows=None):
     """Scroll a little so rows below come into view, but never past the first wall we found.
     Returns the walls on screen afterwards (with fresh positions), or `found` if no room to scroll."""
     top_gap = min(w["box"][1] for w in found) - box[1] - REVEAL_MARGIN
@@ -190,7 +204,8 @@ def reveal_more(box, found):
     if px < box[3] * 0.08:            # the walls are already at the top: nothing to gain
         return found
     log.log("Walls found - scrolling a bit to see more below")
-    scroll_down(box, px)
+    if not scroll_down(box, px, rows):
+        return found
     time.sleep(0.6)
     again = walls_in(grab_list(box), box)
     return again if len(again) >= len(found) else found
@@ -219,14 +234,14 @@ def find_walls(stop=None):
             return []
         walls = walls_in(img, box, rows)
         if walls:
-            return reveal_more(box, walls)
+            return reveal_more(box, walls, name_rows(rows, img.shape[1]))
         texts = [t for t, _ in rows]
         if texts == last:                     # list didn't move: we're at the end
             log.log("End of list - no walls")
             return []
         last = texts
         _check(stop)
-        scroll_down(box)
+        scroll_down(box, rows=name_rows(rows, img.shape[1]))
         time.sleep(0.6)
     log.log("No walls after scrolling")
     return []
