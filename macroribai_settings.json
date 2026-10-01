@@ -12,6 +12,7 @@
   "min_gold": 1000000,
   "min_elixir": 1000000,
   "min_dark": 0,
+  "zoom_out_steps": 10,
   "loot_mode": "any",
   "wall_upgrade_enabled": false,
   "snips": {

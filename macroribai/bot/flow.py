@@ -5,7 +5,7 @@ that snip (Settings > Click Points > Snip). Stops early if `stop` is set.
 """
 import time
 
-from .. import config, detect, log, mouse, points
+from .. import attacks, config, detect, log, mouse, points, replay
 
 # (what the user sees, snip that proves we're on that screen, what we click)
 START_STEPS = [
@@ -150,3 +150,19 @@ def run_search(stop, pause, mins, mode, read_loot, show_loot):
     except Stopped:
         log.log("Stopped")
         return False
+
+
+def run_attack(stop, pause, folder):
+    """Replay the chosen recorded attack. Returns True when it played to the end."""
+    atk = attacks.load(folder) if folder else None
+    if not atk or not atk["events"]:
+        log.log("No attack selected (Settings > Attacks)")
+        return False
+    log.log(f"Performing attack: {atk['name']} ({atk['duration']:.0f}s)")
+    try:
+        replay.play(atk["events"], stop, pause)
+    except replay.Stopped:
+        log.log("Stopped")
+        return False
+    log.log("Attack deployed")
+    return True

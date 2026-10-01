@@ -105,6 +105,7 @@ if __name__ == "__main__":
                 if flow.run_start_sequence(bot_stop, bot_pause):
                     if flow.run_search(bot_stop, bot_pause, mins, mode, read_enemy_loot, show_loot):
                         winsound.MessageBeep(winsound.MB_ICONASTERISK)
+                        flow.run_attack(bot_stop, bot_pause, attack)
             except Exception as e:  # show the problem instead of failing silently
                 log.log(f"Error: {e}")
             finally:
