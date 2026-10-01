@@ -1,0 +1,96 @@
+"""Emergency recorder: keeps the last minute of the screen in memory (1080p, JPEG frames)
+and writes it to an .mp4 when asked (Ctrl+Shift+R). Each frame also shows the time,
+the mouse cursor and the bot's current status, so mistakes are easy to follow.
+"""
+import collections
+import ctypes
+import ctypes.wintypes as W
+import os
+import threading
+import time
+
+import cv2
+import mss
+import numpy as np
+
+from . import config
+
+FPS = 10
+SECONDS = 60
+SIZE = (1920, 1080)
+JPEG_QUALITY = 70
+OUT_DIR = os.path.join(config.ROOT, "recordings")
+
+
+class Recorder:
+    def __init__(self, status_fn=None):
+        """status_fn() -> str shown on every frame (e.g. the bot's current status)."""
+        self.status_fn = status_fn or (lambda: "")
+        self.frames = collections.deque(maxlen=FPS * SECONDS)   # (timestamp, jpeg bytes)
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread = None
+        self.saving = threading.Event()
+
+    def start(self):
+        if self._thread is None:
+            self._thread = threading.Thread(target=self._run, daemon=True)
+            self._thread.start()
+
+    def stop(self):
+        self._stop.set()
+
+    def _run(self):
+        user32 = ctypes.windll.user32
+        pt = W.POINT()
+        with mss.mss() as sct:
+            mon = sct.monitors[1]   # primary screen
+            sx, sy = SIZE[0] / mon["width"], SIZE[1] / mon["height"]
+            next_t = time.time()
+            while not self._stop.is_set():
+                try:
+                    img = np.asarray(sct.grab(mon))[:, :, :3]
+                    if img.shape[1] != SIZE[0] or img.shape[0] != SIZE[1]:
+                        img = cv2.resize(img, SIZE, interpolation=cv2.INTER_AREA)
+                    else:
+                        img = img.copy()
+                    user32.GetCursorPos(ctypes.byref(pt))
+                    cx, cy = int((pt.x - mon["left"]) * sx), int((pt.y - mon["top"]) * sy)
+                    cv2.circle(img, (cx, cy), 9, (0, 0, 255), 2)          # mouse position
+                    cv2.circle(img, (cx, cy), 2, (0, 0, 255), -1)
+                    now = time.time()
+                    label = time.strftime("%H:%M:%S", time.localtime(now)) + f".{int(now % 1 * 10)}  " \
+                        + (self.status_fn() or "")
+                    cv2.rectangle(img, (0, 0), (SIZE[0], 34), (0, 0, 0), -1)
+                    cv2.putText(img, label, (10, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2,
+                                cv2.LINE_AA)
+                    ok, jpg = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
+                    if ok:
+                        with self._lock:
+                            self.frames.append((now, jpg.tobytes()))
+                except Exception:
+                    time.sleep(0.5)      # e.g. screen locked; try again
+                next_t += 1 / FPS
+                delay = next_t - time.time()
+                if delay > 0:
+                    time.sleep(delay)
+                else:
+                    next_t = time.time()  # running behind: don't try to catch up
+
+    def save(self):
+        """Write the buffered minute to recordings/macroribai_YYYYmmdd_HHMMSS.mp4. Returns path or None."""
+        with self._lock:
+            frames = list(self.frames)
+        if not frames:
+            return None
+        os.makedirs(OUT_DIR, exist_ok=True)
+        path = os.path.join(OUT_DIR, time.strftime("macroribai_%Y%m%d_%H%M%S.mp4"))
+        span = frames[-1][0] - frames[0][0]
+        fps = max(1.0, (len(frames) - 1) / span) if span > 0 else FPS   # real capture rate -> real-time video
+        out = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"mp4v"), fps, SIZE)
+        try:
+            for _, jpg in frames:
+                out.write(cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR))
+        finally:
+            out.release()
+        return path

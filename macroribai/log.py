@@ -5,10 +5,18 @@ Safe to call from any thread: messages go into a queue that the UI drains on its
 import queue
 
 _q = queue.Queue()
+_last = ""
 
 
 def log(msg):
+    global _last
+    _last = msg
     _q.put(msg)
+
+
+def last():
+    """The most recent status line (any thread; used by the emergency recorder)."""
+    return _last
 
 
 def drain():

@@ -1,5 +1,6 @@
 """Macroribai launcher: floating chat-head."""
 import ctypes
+import os
 import queue
 import threading
 import time
@@ -16,6 +17,7 @@ from PIL import ImageGrab  # noqa: E402
 
 from macroribai import config, detect, log, snips, vision  # noqa: E402
 from macroribai.bot import flow  # noqa: E402
+from macroribai.recorder import Recorder  # noqa: E402
 from macroribai.loot import read_loot, read_number_area, read_percent  # noqa: E402
 from macroribai.ui.chathead import ChatHead  # noqa: E402
 from macroribai.ui.loot_hud import HomeLootHud, LootHud  # noqa: E402
@@ -165,18 +167,41 @@ if __name__ == "__main__":
         if area:
             results.put(("hud", area, (values, dict(last_layout))))   # HUD is drawn on the UI thread
 
-    def emergency_stop_watcher():
-        """Shift+Esc anywhere (even while the game has focus) force-stops the bot."""
+    def save_recording():
+        if recorder.saving.is_set():
+            return
+        recorder.saving.set()
+        log.log("Saving last minute of the screen...")
+
+        def work():
+            try:
+                path = recorder.save()
+                log.log(f"Recording saved: recordings/{os.path.basename(path)}" if path else "Nothing recorded yet")
+                winsound.MessageBeep(winsound.MB_OK)
+            except Exception as e:  # show the problem instead of failing silently
+                log.log(f"Recording error: {e}")
+            finally:
+                recorder.saving.clear()
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def hotkey_watcher():
+        """Global hotkeys (work even while the game has focus):
+        Shift+Esc = force-stop the bot, Ctrl+Shift+R = save the last minute of the screen."""
         key_down = ctypes.windll.user32.GetAsyncKeyState
-        was_down = False
+        held = lambda vk: bool(key_down(vk) & 0x8000)  # noqa: E731
+        stop_was = rec_was = False
         while True:
-            down = bool(key_down(0x10) & 0x8000) and bool(key_down(0x1B) & 0x8000)   # Shift + Esc
-            if down and not was_down and bot_running.is_set():
+            stop_now = held(0x10) and held(0x1B)                       # Shift + Esc
+            rec_now = held(0x11) and held(0x10) and held(0x52)         # Ctrl + Shift + R
+            if stop_now and not stop_was and bot_running.is_set():
                 bot_stop.set()
                 bot_pause.clear()
                 log.log("EMERGENCY STOP (Shift+Esc)")
                 winsound.MessageBeep(winsound.MB_ICONHAND)
-            was_down = down
+            if rec_now and not rec_was:
+                save_recording()
+            stop_was, rec_was = stop_now, rec_now
             time.sleep(0.03)
 
     def toggle_pause():
@@ -260,6 +285,8 @@ if __name__ == "__main__":
     app.after(100, poll_results)
     # load the OCR model in the background so the first scan is not slow
     threading.Thread(target=vision.reader, daemon=True).start()
-    threading.Thread(target=emergency_stop_watcher, daemon=True).start()
-    log.log("Macroribai ready · Shift+Esc = emergency stop")
+    recorder = Recorder(status_fn=log.last)
+    recorder.start()   # always keeps the last minute, saved with Ctrl+Shift+R
+    threading.Thread(target=hotkey_watcher, daemon=True).start()
+    log.log("Macroribai ready · Shift+Esc = stop · Ctrl+Shift+R = save last minute")
     app.mainloop()
