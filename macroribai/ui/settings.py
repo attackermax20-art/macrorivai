@@ -5,6 +5,7 @@ Pages: Game Screen (detect/clear area) · Snips · Click Points
 """
 import os
 import tkinter as tk
+import tkinter.font as tkfont
 from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
@@ -85,11 +86,14 @@ class FlashBox(tk.Toplevel):
         self.attributes("-transparentcolor", KEY)
         x, y, w, h = box
         pad = 22
-        self.geometry(f"{w + 2 * pad}x{h + 2 * pad}+{x - pad}+{y - pad}")
-        c = tk.Canvas(self, bg=KEY, highlightthickness=0, width=w + 2 * pad, height=h + 2 * pad)
+        font = ("Segoe UI", 10, "bold")
+        text_w = tkfont.Font(self, font=font).measure(label) + 8   # never cut the label off
+        cw = max(w + 2 * pad, pad + text_w)
+        self.geometry(f"{cw}x{h + 2 * pad}+{x - pad}+{y - pad}")
+        c = tk.Canvas(self, bg=KEY, highlightthickness=0, width=cw, height=h + 2 * pad)
         c.pack()
         c.create_rectangle(pad, pad, pad + w, pad + h, outline=GREEN, width=3)
-        c.create_text(pad, pad - 4, anchor="sw", text=label, fill=GREEN, font=("Segoe UI", 10, "bold"))
+        c.create_text(pad, pad - 4, anchor="sw", text=label, fill=GREEN, font=font)
         self.after(ms, self.destroy)
 
 

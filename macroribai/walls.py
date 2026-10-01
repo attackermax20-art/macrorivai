@@ -68,41 +68,65 @@ def read_rows(img):
     for quad, text, _conf in vision.reader().readtext(img, detail=1, paragraph=False):
         xs, ys = [p[0] for p in quad], [p[1] for p in quad]
         rows.append((text.strip(), (int(min(xs)), int(min(ys)), int(max(xs) - min(xs)), int(max(ys) - min(ys)))))
-    return sorted(rows, key=lambda r: r[1][1])
+    return merge_lines(rows)
+
+
+def merge_lines(rows):
+    """OCR sometimes splits one name ('Wall' + 'x43'); join pieces on the same line that sit close together."""
+    out = []
+    for text, (x, y, w, h) in sorted(rows, key=lambda r: (r[1][1], r[1][0])):
+        if out:
+            pt, (px, py, pw, ph) = out[-1]
+            same_line = abs((y + h / 2) - (py + ph / 2)) < max(h, ph) * 0.5
+            close = 0 <= x - (px + pw) < max(h, ph) * 1.5
+            if same_line and close and not re.fullmatch(r"[\d\s]+", text):   # never glue the price on
+                nx, ny = min(x, px), min(y, py)
+                out[-1] = (f"{pt} {text}", (nx, ny, max(x + w, px + pw) - nx, max(y + h, py + ph) - ny))
+                continue
+        out.append((text, (x, y, w, h)))
+    return sorted(out, key=lambda r: r[1][1])
 
 
 def _price_band(img, name_box):
-    """Right part of the list on the same line as the name: currency icon + price."""
+    """Right part of the list on the same line as the name: currency icon + price. Returns (band, x0, y0)."""
     _, ny, _, nh = name_box
     cy, half = ny + nh / 2, nh * 0.95
     y0, y1 = max(0, int(cy - half)), min(img.shape[0], int(cy + half))
-    return img[y0:y1, int(img.shape[1] * 0.55):]
+    x0 = int(img.shape[1] * 0.55)
+    return img[y0:y1, x0:], x0, y0
 
 
 def _ocr_price(band):
+    """(price, (x, y, w, h) in band) via OCR (digits only), or (None, None)."""
     big = cv2.resize(band, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
     res = vision.reader().readtext(big, detail=1, paragraph=False, allowlist="0123456789 ")
     best = None
-    for _quad, text, _conf in res:
+    for quad, text, _conf in res:
         d = re.sub(r"\D", "", text)
-        if len(d) >= 4 and (best is None or len(d) > len(best)):
-            best = d
-    return int(best) if best else None
+        if len(d) >= 4 and (best is None or len(d) > len(best[0])):
+            xs, ys = [p[0] / 2 for p in quad], [p[1] / 2 for p in quad]
+            best = (d, (int(min(xs)), int(min(ys)), int(max(xs) - min(xs)), int(max(ys) - min(ys))))
+    return (int(best[0]), best[1]) if best else (None, None)
 
 
-def read_price(img, name_box):
-    """(price or None, "gold" | "elixir" | "dark" | None) for the row whose name is at name_box."""
-    band = _price_band(img, name_box)
+def read_price(img, name_box, with_box=False):
+    """(price or None, "gold" | "elixir" | "dark" | None) for the row whose name is at name_box.
+    with_box=True adds the price's (x, y, w, h) inside img (or None)."""
+    band, bx, by = _price_band(img, name_box)
     if band.size == 0:
-        return None, None
+        return (None, None, None) if with_box else (None, None)
     mask, pos = loot._digit_mask(band, red=True)
-    price = None
+    price = pbox = None
     if pos:
         value, confident = digits.read(mask)
         if confident and value >= 1000:      # list prices are never below 1 000
             price = value
+            ys, xs = np.where(mask > 0)
+            pbox = (bx + int(xs.min()), by + int(ys.min()), int(xs.max() - xs.min()), int(ys.max() - ys.min()))
     if price is None:                         # busy background or unsure: OCR the band, digits only
-        price = _ocr_price(band)
+        price, ob = _ocr_price(band)
+        if ob:
+            pbox = (bx + ob[0], by + ob[1], ob[2], ob[3])
     # currency = colour of the icon left of the digits
     cols = np.where(mask.max(axis=0) > 0)[0]
     left = cols.min() if len(cols) and price is not None else int(band.shape[1] * 0.35)
@@ -115,7 +139,7 @@ def read_price(img, name_box):
         currency = "gold" if 15 <= hue <= 40 else "elixir" if 125 <= hue <= 175 else None
     elif ((hsv[:, 2] < 70) & (hsv[:, 1] < 120)).sum() > 40:
         currency = "dark"
-    return price, currency
+    return (price, currency, pbox) if with_box else (price, currency)
 
 
 def scroll_down(box):
@@ -151,10 +175,11 @@ def find_walls(stop=None):
             if not WALL_RE.match(t) or re.search(r"level", t, re.I):
                 continue
             label = wall_label(t)
-            price, currency = read_price(img, b)
+            price, currency, pb = read_price(img, b, with_box=True)
             walls.append({"label": label, "count": int(label[6:]) if label[6:].isdigit() else None,
                           "price": price, "currency": currency,
-                          "box": (box[0] + b[0], box[1] + b[1], b[2], b[3])})
+                          "box": (box[0] + b[0], box[1] + b[1], b[2], b[3]),
+                          "price_box": (box[0] + pb[0], box[1] + pb[1], pb[2], pb[3]) if pb else None})
         if walls:
             return walls
         texts = [t for t, _ in rows]
