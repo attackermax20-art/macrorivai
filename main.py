@@ -12,7 +12,7 @@ import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 from PIL import ImageGrab  # noqa: E402
 
-from macroribai import config, detect, log, mouse, points, snips, vision  # noqa: E402
+from macroribai import config, detect, log, snips, vision  # noqa: E402
 from macroribai.bot import flow  # noqa: E402
 from macroribai.loot import read_loot  # noqa: E402
 from macroribai.ui.chathead import ChatHead  # noqa: E402
@@ -20,8 +20,6 @@ from macroribai.ui.loot_hud import LootHud  # noqa: E402
 from macroribai.ui.settings import SettingsWindow  # noqa: E402
 
 LOOT_SNIP = "Attack_Loot"
-HOME_SNIP = "Home_screen"   # visible only in the home village
-ATTACK_POINT = "Attack"       # click point the user picked on the Attack button
 # what it means when a snip is visible (snips not listed here are just reported by name)
 SCREEN_OF_SNIP = {
     "Home_screen": "Home village",
@@ -65,6 +63,7 @@ if __name__ == "__main__":
     scanning = threading.Event()
     bot_running = threading.Event()   # only one bot run at a time
     bot_stop = threading.Event()
+    bot_pause = threading.Event()
 
     def open_settings():
         global settings_win
@@ -74,26 +73,37 @@ if __name__ == "__main__":
         settings_win = SettingsWindow(app)
 
     def start():
-        """Play: run the start sequence. Pressing Play again while it runs stops it."""
+        """Play: run the start sequence. While running the button shows Stop."""
         if bot_running.is_set():
             bot_stop.set()
+            bot_pause.clear()
             log.log("Stopping...")
             return
         # Settings must not cover the game while the bot runs
         if settings_win is not None and settings_win.winfo_exists():
             settings_win.destroy()
         bot_stop.clear()
+        bot_pause.clear()
         bot_running.set()
 
         def work():
             try:
-                flow.run_start_sequence(bot_stop)
+                flow.run_start_sequence(bot_stop, bot_pause)
             except Exception as e:  # show the problem instead of failing silently
                 log.log(f"Error: {e}")
             finally:
                 bot_running.clear()
 
         threading.Thread(target=work, daemon=True).start()
+
+    def toggle_pause():
+        if not bot_running.is_set():
+            log.log("Not running")
+            return
+        if bot_pause.is_set():
+            bot_pause.clear()
+        else:
+            bot_pause.set()
 
     def scan_loot():
         """Read enemy loot and show it beside the loot area (used later by the bot)."""
@@ -105,19 +115,6 @@ if __name__ == "__main__":
         shot = ImageGrab.grab((x, y, x + w, y + h))
         bgr = cv2.cvtColor(np.array(shot), cv2.COLOR_RGB2BGR)
         results.put(("loot", area, read_loot(bgr)))
-
-    def test_home_attack():
-        """Test: if the home village is showing (Attack button visible), click Attack."""
-        log.log("Checking home village...")
-        found, score = detect.find_snip(HOME_SNIP)
-        if not found:
-            log.log(f"Home village not detected ({score:.2f})")
-            return
-        log.log(f"Home village detected ({score:.2f})")
-        point = points.for_snip(HOME_SNIP) or ATTACK_POINT   # point assigned in Settings wins
-        log.log("Clicking attack button")
-        mouse.click_point(point)
-        log.log("Attack button clicked")
 
     def scan_screen():
         """Which saved snips are visible right now -> which screen the game is on."""
@@ -158,12 +155,15 @@ if __name__ == "__main__":
                     log.log(f"Scan error: {data}")
         except queue.Empty:
             pass
+        # Play shows Stop while the bot runs; Pause is highlighted while paused
+        app.set_button(0, "■" if bot_running.is_set() else "▶")
+        app.set_button(1, "⏸", active=bot_running.is_set() and bot_pause.is_set())
         app.after(100, poll_results)
 
     app = ChatHead([
-        ("▶", "Start", start),
-        ("🔍", "Test", lambda: run_in_background(test_home_attack)),
-        ("🖥", "Scan screen", lambda: run_in_background(scan_screen)),
+        ("▶", "Start / Stop", start),
+        ("⏸", "Pause / Resume", toggle_pause),
+        ("🔍", "Scan screen", lambda: run_in_background(scan_screen)),
         ("⚙", "Settings", open_settings),
         ("⏻", "Exit", lambda: app.destroy()),
     ])
