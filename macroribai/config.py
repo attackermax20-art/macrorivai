@@ -28,6 +28,7 @@ DEFAULTS = {
     "auto_stop_elixir": 0,
     "auto_stop_dark": 0,
     "loot_mode": "any",  # "any" = one resource is enough, "all" = every set minimum must be met
+    "popups": ["star_bonus"],    # snips of popups to close (plus any snip named popup_...)
     "reward_enabled": False,     # event: 'Pick a Reward' cards during battle (Settings > Update)
     "reward_prefer": "loot",     # "loot" or "troops"
     "reward_troops": "",         # favourite troops, comma separated, best first

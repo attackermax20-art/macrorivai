@@ -664,6 +664,23 @@
           ]
         }
       ]
+    },
+    "star_bonus": {
+      "images": [
+        {
+          "file": "star_bonus_1.png",
+          "rel": [
+            0.32619,
+            0.07924,
+            0.36005,
+            0.06219
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        }
+      ]
     }
   },
   "points": {
@@ -768,6 +785,14 @@
       ],
       "file": "connection_lost_reload.png",
       "snip": "Connection_lost_reload"
+    },
+    "star_bonus": {
+      "rel": [
+        0.50113,
+        0.85557
+      ],
+      "file": "star_bonus.png",
+      "snip": "star_bonus"
     }
   },
   "wall_grid": null,

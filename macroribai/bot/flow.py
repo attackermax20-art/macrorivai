@@ -365,18 +365,28 @@ POPUP_PREFIX = "popup_"   # any snip named popup_... is a popup to close: its ce
 
 
 def dismiss_popups():
-    """Close every visible popup_... snip by clicking the middle of it. Returns the names closed."""
+    """Close every visible popup: snips named popup_... or listed in settings 'popups' (e.g. star_bonus).
+    Clicks the click point assigned to that snip (e.g. its Okay button), else the middle of the snip."""
     region = config.get("game_region")
+    if not region:
+        return []
+    listed = set(config.get("popups") or [])
     closed = []
     for name, info in snips.load_all().items():
-        if not name.startswith(POPUP_PREFIX) or not region:
+        if not (name.startswith(POPUP_PREFIX) or name in listed):
             continue
-        if detect.find_snip(name)[0]:
+        if not detect.find_snip(name)[0]:
+            continue
+        label = name[len(POPUP_PREFIX):] if name.startswith(POPUP_PREFIX) else name
+        log.log(f"Closing popup: {label}")
+        point = points.for_snip(name)
+        if point:
+            mouse.click_point(point)
+        else:
             x, y, w, h = snips.to_screen(info["images"][0]["rel"], region)
-            log.log(f"Closing popup: {name[len(POPUP_PREFIX):]}")
             mouse.click_xy(x + w / 2, y + h / 2)
-            time.sleep(1.0)
-            closed.append(name)
+        time.sleep(1.0)
+        closed.append(name)
     return closed
 
 
