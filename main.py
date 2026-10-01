@@ -142,7 +142,7 @@ if __name__ == "__main__":
                 stats.stop()       # saves the run, so it still shows after the PC restarts
                 if timer["fired"] and shutdown and shutdown[1]:
                     log.log("Turning off the PC in 60 seconds (cancel: run 'shutdown /a')")
-                    subprocess.Popen(["shutdown", "/s", "/t", "60", "/c", "Macroribai: auto shutdown"],
+                    subprocess.Popen(["shutdown", "/s", "/f", "/t", "60", "/c", "Macroribai: auto shutdown"],  # /f = force
                                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
         threading.Thread(target=work, daemon=True).start()
