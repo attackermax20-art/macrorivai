@@ -46,6 +46,25 @@ def zoom_out(steps=10, delay=0.05):
     _user32.SetCursorPos(old.x, old.y)
 
 
+def drag(x1, y1, x2, y2, duration=0.5, hold_end=0.2, steps=20):
+    """Press at (x1, y1), move smoothly to (x2, y2), wait, release (e.g. to scroll a list)."""
+    old = W.POINT()
+    _user32.GetCursorPos(ctypes.byref(old))
+    _user32.SetCursorPos(int(x1), int(y1))
+    time.sleep(0.05)
+    _user32.mouse_event(_LEFTDOWN, 0, 0, 0, 0)
+    try:
+        for i in range(1, steps + 1):
+            t = i / steps
+            _user32.SetCursorPos(int(x1 + (x2 - x1) * t), int(y1 + (y2 - y1) * t))
+            time.sleep(duration / steps)
+        time.sleep(hold_end)   # stop before letting go, so the list doesn't keep sliding
+    finally:
+        _user32.mouse_event(_LEFTUP, 0, 0, 0, 0)
+    time.sleep(0.03)
+    _user32.SetCursorPos(old.x, old.y)
+
+
 def click_point(name):
     """Click a saved Click Point. Raises ValueError if it or the game area is missing."""
     region = config.get("game_region")

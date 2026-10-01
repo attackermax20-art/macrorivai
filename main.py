@@ -15,13 +15,13 @@ import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 from PIL import ImageGrab  # noqa: E402
 
-from macroribai import config, detect, log, snips, vision  # noqa: E402
+from macroribai import config, detect, log, snips, vision, walls  # noqa: E402
 from macroribai.bot import flow  # noqa: E402
 from macroribai.recorder import Recorder  # noqa: E402
 from macroribai.loot import read_loot, read_number_area, read_percent  # noqa: E402
 from macroribai.ui.chathead import ChatHead  # noqa: E402
 from macroribai.ui.loot_hud import HomeLootHud, LootHud  # noqa: E402
-from macroribai.ui.settings import SettingsWindow  # noqa: E402
+from macroribai.ui.settings import FlashBox, SettingsWindow  # noqa: E402
 from macroribai.ui.start_dialog import StartDialog  # noqa: E402
 
 LOOT_SNIP = "Attack_Loot"
@@ -232,6 +232,17 @@ if __name__ == "__main__":
             return
         log.log("Debug: no loot on screen (not home, not searching)")
 
+    def debug_wall_search():
+        """Debug: open Recommended Upgrades and look for walls (no upgrade clicks yet)."""
+        try:
+            found = walls.find_walls(bot_stop)
+        except walls.WallError as e:
+            log.log(f"Wall search: {e}")
+            return
+        if found:
+            log.log(f"Found {len(found)} wall row(s): " + ", ".join(t for t, _ in found))
+            results.put(("flash", None, [(box, text) for text, box in found]))
+
     def scan_screen():
         """Which saved snips are visible right now -> which screen the game is on."""
         log.log("Scanning screen...")
@@ -263,7 +274,10 @@ if __name__ == "__main__":
         try:
             while True:
                 kind, area, data = results.get_nowait()
-                if kind == "homehud":
+                if kind == "flash":
+                    for box, text in data:
+                        FlashBox(app, box, text, ms=4000)
+                elif kind == "homehud":
                     home_hud.show(*data)
                 elif kind == "hud":
                     loot_hud.show(area, *data)
@@ -280,7 +294,7 @@ if __name__ == "__main__":
         ("▶", "Start / Stop", start),
         ("⏸", "Pause / Resume", toggle_pause),
         ("🔍", "Scan screen", lambda: run_in_background(scan_screen)),
-        ("🐞", "Debug: check loot", lambda: run_in_background(debug_check_loot)),
+        ("🐞", "Debug: wall search", lambda: run_in_background(debug_wall_search)),
         ("⚙", "Settings", open_settings),
         ("⏻", "Exit", lambda: app.destroy()),
     ])
