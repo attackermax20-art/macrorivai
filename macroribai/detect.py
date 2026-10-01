@@ -16,6 +16,23 @@ def _load(path):
     return img
 
 
+def _solid_mask(tpl):
+    """Pixels that belong to the button itself: white text/icons, strong colours, dark outlines.
+    Semi-transparent background (which changes with the base behind it) is left out."""
+    hsv = cv2.cvtColor(tpl, cv2.COLOR_BGR2HSV)
+    h, s, v = cv2.split(hsv)
+    m = ((v > 200) & (s < 70)) | ((s > 140) & (v > 120)) | (v < 60)
+    return (m * 255).astype(np.uint8)
+
+
+def _solid_score(shot, tpl):
+    mask = _solid_mask(tpl)
+    if mask.mean() < 255 * 0.15:          # too little solid detail to judge by
+        return 0.0
+    res = np.nan_to_num(cv2.matchTemplate(shot, tpl, cv2.TM_CCOEFF_NORMED, mask=mask), nan=0.0, posinf=0.0)
+    return float(res.max())
+
+
 def scan_all(threshold=MATCH_THRESHOLD):
     """Check every saved snip. Returns [(name, found, score)], best score first."""
     out = []
@@ -49,6 +66,8 @@ def find_snip(name, threshold=MATCH_THRESHOLD):
         if shot.shape[0] < th or shot.shape[1] < tw:
             continue
         score = float(cv2.minMaxLoc(cv2.matchTemplate(shot, tpl, cv2.TM_CCOEFF_NORMED))[1])
+        if score < threshold:             # second try: ignore see-through background (e.g. transparent buttons)
+            score = max(score, _solid_score(shot, tpl))
         best = max(best, score)
         if best >= threshold:
             break

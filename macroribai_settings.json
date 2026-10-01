@@ -464,6 +464,100 @@
           ]
         }
       ]
+    },
+    "upgrade_wall_count": {
+      "images": [
+        {
+          "file": "upgrade_wall_count_1.png",
+          "rel": [
+            0.39729,
+            0.77031,
+            0.09481,
+            0.09228
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        },
+        {
+          "file": "upgrade_wall_count_2.png",
+          "rel": [
+            0.39729,
+            0.77031,
+            0.09481,
+            0.09228
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        },
+        {
+          "file": "upgrade_wall_count_3.png",
+          "rel": [
+            0.39729,
+            0.77031,
+            0.09481,
+            0.09228
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        }
+      ]
+    },
+    "upgrade_using_gold": {
+      "images": [
+        {
+          "file": "upgrade_using_gold_1.png",
+          "rel": [
+            0.5079,
+            0.72618,
+            0.0965,
+            0.13842
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        }
+      ]
+    },
+    "upgrade_using_elixir": {
+      "images": [
+        {
+          "file": "upgrade_using_elixir_1.png",
+          "rel": [
+            0.61964,
+            0.72818,
+            0.09424,
+            0.13641
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        }
+      ]
+    },
+    "okay_upgrade": {
+      "images": [
+        {
+          "file": "okay_upgrade_1.png",
+          "rel": [
+            0.51354,
+            0.57372,
+            0.19131,
+            0.14243
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        }
+      ]
     }
   },
   "points": {

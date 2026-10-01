@@ -289,6 +289,30 @@ def read_upgrade_price(with_red=False):
     return (value, price_is_red(img)) if with_red else value
 
 
+PAY_SNIP = {"gold": "upgrade_using_gold", "elixir": "upgrade_using_elixir"}
+
+
+def currency_ok(resource):
+    """The Gold and Elixir upgrade buttons look the same; only the price icon above them differs
+    (yellow coin / pink drop). Check that colour just above the button we are about to press.
+    Returns (ok, message)."""
+    region = config.get("game_region")
+    info = snips.load_all().get(PAY_SNIP[resource])
+    if not region or not info:
+        return True, "no button snip to check"          # nothing to compare with: as before
+    x, y, w, h = snips.to_screen(info["images"][0]["rel"], region)
+    top, bottom = max(region[1], int(y - h * 0.40)), int(y + h * 0.25)
+    img = cv2.cvtColor(np.array(ImageGrab.grab((x, top, x + w, bottom))), cv2.COLOR_RGB2BGR)
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV).reshape(-1, 3)
+    vivid = hsv[(hsv[:, 1] > 120) & (hsv[:, 2] > 140)]
+    yellow = int(((vivid[:, 0] >= 15) & (vivid[:, 0] <= 40)).sum())
+    pink = int(((vivid[:, 0] >= 130) & (vivid[:, 0] <= 170)).sum())
+    want, other = (yellow, pink) if resource == "gold" else (pink, yellow)
+    if want >= 20 and want > other * 2:
+        return True, f"{resource} icon found"
+    return False, f"{resource} icon not found above the button (yellow {yellow}, pink {pink})"
+
+
 def _press(name, wait, stop=None):
     """Click a point; if a snip is assigned to it, that snip must be on screen first."""
     pts = config.get("points") or {}
@@ -344,6 +368,10 @@ def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
         log.log(f"Price is red (not enough {resource}) - not upgrading")
         return 0
     _check(stop)
+    ok, why = currency_ok(resource)
+    if not ok:     # e.g. only one button showed up and it is the other currency
+        log.log(f"Not pressing Upgrade: {why}")
+        return 0
     log.log(f"Upgrading {n} wall(s) with {resource} ({price * n:,})")
     _press(PAY_POINT[resource], 1.0, stop)
     _check(stop)
