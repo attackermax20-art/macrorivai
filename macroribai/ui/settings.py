@@ -256,7 +256,8 @@ class SettingsWindow(ctk.CTkToplevel):
             w.destroy()
         self._thumbs = []
         q = self.search.get().strip().lower()
-        items = [(n, i) for n, i in snips.load_all().items() if q in n.lower()]
+        # newest first (saved in the order they were made)
+        items = [(n, i) for n, i in reversed(list(snips.load_all().items())) if q in n.lower()]
         if not items:
             ctk.CTkLabel(self.snip_list, text="No snips yet. Click '+ New Snip' to add one." if not q
                          else "No matches.", text_color=MUTED).pack(pady=30)
@@ -516,7 +517,8 @@ class SettingsWindow(ctk.CTkToplevel):
             w.destroy()
         self._thumbs = []
         q = self.point_search.get().strip().lower()
-        items = [(n, i) for n, i in (config.get("points") or {}).items() if q in n.lower()]
+        # newest first (saved in the order they were made)
+        items = [(n, i) for n, i in reversed(list((config.get("points") or {}).items())) if q in n.lower()]
         if not items:
             ctk.CTkLabel(self.point_list, text="No points yet. Click '+ New Point' to add one." if not q
                          else "No matches.", text_color=MUTED).pack(pady=30)
