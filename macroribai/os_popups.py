@@ -27,7 +27,7 @@ def _exe_path(hwnd):
 
 def _is_360(path):
     p = path.lower()
-    return "\360" in p or os.path.basename(p).startswith("360")
+    return "\\360\\" in p or os.path.basename(p).startswith("360")
 
 
 def close_all():
