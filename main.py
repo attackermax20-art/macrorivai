@@ -19,6 +19,7 @@ from PIL import ImageGrab  # noqa: E402
 from macroribai import config, detect, log, reward, snips, stats, vision, walls  # noqa: E402
 from macroribai.bot import flow  # noqa: E402
 from macroribai.recorder import Recorder  # noqa: E402
+from macroribai import os_popups  # noqa: E402
 from macroribai.loot import read_loot, read_number_area, read_percent  # noqa: E402
 from macroribai.ui.chathead import ChatHead  # noqa: E402
 from macroribai.ui.loot_hud import HomeLootHud, LootHud  # noqa: E402
@@ -383,5 +384,6 @@ if __name__ == "__main__":
     recorder = Recorder(status_fn=log.last)
     recorder.begin()   # always keeps the last minute (even before Play); saved with Ctrl+Shift+R
     threading.Thread(target=hotkey_watcher, daemon=True).start()
+    threading.Thread(target=os_popups.watcher, daemon=True).start()   # 360 ads can cover buttons
     log.log("Macroribai ready · Shift+Esc = stop · Ctrl+Shift+R = save last minute")
     app.mainloop()
