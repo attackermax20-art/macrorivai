@@ -15,8 +15,8 @@ import numpy as np
 
 from . import config
 
-FPS = 10
-SECONDS = 60
+FPS = 5
+SECONDS = 300     # last 5 minutes
 SIZE = (1920, 1080)
 JPEG_QUALITY = 90       # frames kept in memory
 VIDEO_QUALITY = 95      # MJPG quality in the saved file (no blurry video codec)

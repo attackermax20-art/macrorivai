@@ -139,6 +139,8 @@ if __name__ == "__main__":
                 log.log(f"Error: {e}")
             finally:
                 bot_running.clear()
+                if not bot_stop.is_set():   # stopped by an error (not by you / auto stop): keep the last 5 min
+                    save_recording()
                 stats.stop()       # saves the run, so it still shows after the PC restarts
                 if timer["fired"] and shutdown and shutdown[1]:
                     log.log("Turning off the PC in 60 seconds (cancel: run 'shutdown /a')")
@@ -221,7 +223,7 @@ if __name__ == "__main__":
         if recorder.saving.is_set():
             return
         recorder.saving.set()
-        log.log("Saving last minute of the screen...")
+        log.log("Saving the last 5 minutes of the screen...")
 
         def work():
             try:
