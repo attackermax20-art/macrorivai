@@ -235,16 +235,11 @@ class StartDialog(ctk.CTkToplevel):
                                      font=ctk.CTkFont("Segoe UI", 14, "bold"))
         self.sd_hours.insert(0, f"{float(config.get('auto_shutdown_hours') or 5):g}")
         self.sd_hours.pack(side="right")
-        self.sd_pc = tk.BooleanVar(value=bool(config.get("auto_shutdown_pc")))
-        self.sd_pc_box = ctk.CTkCheckBox(card, text="Then turn off the PC (60 s warning)", variable=self.sd_pc,
-                                         fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=TEXT,
+        self.sd_pc = tk.BooleanVar(value=bool(config.get("pc_off_on_stop") or config.get("auto_shutdown_pc")))
+        self.sd_pc_box = ctk.CTkCheckBox(card, text="Turn off the PC when the bot stops (time up, loot reached, error)",
+                                         variable=self.sd_pc, fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=TEXT,
                                          font=ctk.CTkFont("Segoe UI", 12), checkbox_width=18, checkbox_height=18)
         self.sd_pc_box.pack(anchor="w", padx=22, pady=(4, 0))
-        self.stop_pc = tk.BooleanVar(value=bool(config.get("pc_off_on_stop")))
-        ctk.CTkCheckBox(card, text="Turn off the PC if the bot stops early (loot reached, error)",
-                        variable=self.stop_pc, fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=TEXT,
-                        font=ctk.CTkFont("Segoe UI", 12), checkbox_width=18, checkbox_height=18
-                        ).pack(anchor="w", padx=22, pady=(4, 0))
         self._sd_changed()
 
         # wall upgrade: when my loot reaches these, upgrade the cheapest walls (at home, before attacking)
@@ -375,7 +370,6 @@ class StartDialog(ctk.CTkToplevel):
     def _sd_changed(self):
         on = bool(self.sd_on.get())
         self.sd_hours.configure(state="normal" if on else "disabled", text_color=TEXT if on else MUTED)
-        self.sd_pc_box.configure(state="normal" if on else "disabled")
 
     def _stop_mode_changed(self, label):
         self.stop_mode = next(k for k, v in MODES.items() if v == label)
@@ -400,7 +394,7 @@ class StartDialog(ctk.CTkToplevel):
         except ValueError:
             hours = 5.0
         config.update(auto_shutdown_enabled=bool(self.sd_on.get()), auto_shutdown_hours=hours,
-                      auto_shutdown_pc=bool(self.sd_pc.get()), pc_off_on_stop=bool(self.stop_pc.get()))
+                      auto_shutdown_pc=bool(self.sd_pc.get()), pc_off_on_stop=bool(self.sd_pc.get()))
         shutdown = (hours, bool(self.sd_pc.get())) if self.sd_on.get() else None
         no_end = {k: _parse(e.get()) for k, (cfg, e) in self.no_end_entries.items()}
         config.update(**{cfg: no_end[k] for k, (cfg, e) in self.no_end_entries.items()})
