@@ -33,6 +33,7 @@ DEFAULTS = {
     "auto_shutdown_enabled": False,
     "auto_shutdown_hours": 5.0,
     "auto_shutdown_pc": False,   # also turn the PC off (60 s warning, cancel with: shutdown /a)
+    "pc_off_on_stop": False,     # turn the PC off when the bot stops by itself (loot reached, error...)
     "popups": ["star_bonus"],    # snips of popups to close (plus any snip named popup_...)
     "reward_enabled": False,     # event: 'Pick a Reward' cards during battle (Settings > Update)
     "reward_prefer": "loot",     # "loot" or "troops"

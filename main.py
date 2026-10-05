@@ -74,6 +74,7 @@ if __name__ == "__main__":
     results = queue.Queue()     # worker threads -> UI thread
     scanning = threading.Event()
     bot_running = threading.Event()   # only one bot run at a time
+    user_stopped = threading.Event()   # Stop / Shift+Esc pressed by you (never turn the PC off then)
     bot_stop = threading.Event()
     task_stop = threading.Event()     # stops the debug / scan buttons
     bot_pause = threading.Event()
@@ -89,6 +90,7 @@ if __name__ == "__main__":
         """Play: ask for minimum loot, then run. While running the button shows Stop."""
         global start_dialog
         if bot_running.is_set():
+            user_stopped.set()
             bot_stop.set()
             bot_pause.clear()
             log.log("Stopping...")
@@ -105,6 +107,7 @@ if __name__ == "__main__":
         if bot_running.is_set():
             return
         bot_stop.clear()
+        user_stopped.clear()
         bot_pause.clear()
         bot_running.set()
         stats.start()
@@ -143,7 +146,8 @@ if __name__ == "__main__":
                 if not bot_stop.is_set():   # stopped by an error (not by you / auto stop): keep the last 5 min
                     save_recording()
                 stats.stop()       # saves the run, so it still shows after the PC restarts
-                if timer["fired"] and shutdown and shutdown[1]:
+                by_itself = not user_stopped.is_set() and not timer["fired"]
+                if (timer["fired"] and shutdown and shutdown[1]) or (by_itself and config.get("pc_off_on_stop")):
                     log.log("Turning off the PC in 60 seconds (cancel: run 'shutdown /a')")
                     subprocess.Popen(["shutdown", "/s", "/f", "/t", "60", "/c", "Macroribai: auto shutdown"],  # /f = force
                                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -249,6 +253,7 @@ if __name__ == "__main__":
             stop_now = held(0x10) and held(0x1B)                       # Shift + Esc
             rec_now = held(0x11) and held(0x10) and held(0x52)         # Ctrl + Shift + R
             if stop_now and not stop_was and (bot_running.is_set() or scanning.is_set()):
+                user_stopped.set()
                 bot_stop.set()
                 bot_pause.clear()
                 task_stop.set()          # debug / scan buttons
