@@ -117,7 +117,7 @@ if __name__ == "__main__":
                 + (" · walls at " + ", ".join(f"{k} {wall_gold[k]:,}" for k in ("gold", "elixir")
                                               if wall_gold.get(k)) + f" ({wall_gold.get('mode', 'any')})"
                    if wall_gold else "")
-                + (f" · shutdown after {shutdown[0]:g} h" + (" (PC off)" if shutdown[1] else "") if shutdown else ""))
+                + (f" · stop after {shutdown[0]:g} h" + (" (PC off)" if shutdown[1] else "") if shutdown else ""))
         timer = {"fired": False}
 
         def shutdown_timer():
@@ -127,7 +127,7 @@ if __name__ == "__main__":
                 time.sleep(1)
             if bot_running.is_set():
                 timer["fired"] = True
-                log.log(f"Auto shutdown: {shutdown[0]:g} hours reached - stopping")
+                log.log(f"Time limit: {shutdown[0]:g} hours reached - stopping the bot")
                 bot_stop.set()
                 bot_pause.clear()
 

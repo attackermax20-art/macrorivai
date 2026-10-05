@@ -225,7 +225,7 @@ class StartDialog(ctk.CTkToplevel):
         sd_row = ctk.CTkFrame(card, fg_color="transparent")
         sd_row.pack(fill="x", padx=18, pady=(10, 0))
         self.sd_on = tk.BooleanVar(value=bool(config.get("auto_shutdown_enabled")))
-        ctk.CTkSwitch(sd_row, text="Auto shutdown after", variable=self.sd_on, progress_color=ACCENT,
+        ctk.CTkSwitch(sd_row, text="Stop the bot after", variable=self.sd_on, progress_color=ACCENT,
                       text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13, "bold"),
                       command=self._sd_changed).pack(side="left")
         ctk.CTkLabel(sd_row, text="hours", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13, "bold")).pack(
@@ -236,12 +236,12 @@ class StartDialog(ctk.CTkToplevel):
         self.sd_hours.insert(0, f"{float(config.get('auto_shutdown_hours') or 5):g}")
         self.sd_hours.pack(side="right")
         self.sd_pc = tk.BooleanVar(value=bool(config.get("auto_shutdown_pc")))
-        self.sd_pc_box = ctk.CTkCheckBox(card, text="Also turn off the PC (60 s warning)", variable=self.sd_pc,
+        self.sd_pc_box = ctk.CTkCheckBox(card, text="Then turn off the PC (60 s warning)", variable=self.sd_pc,
                                          fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=TEXT,
                                          font=ctk.CTkFont("Segoe UI", 12), checkbox_width=18, checkbox_height=18)
         self.sd_pc_box.pack(anchor="w", padx=22, pady=(4, 0))
         self.stop_pc = tk.BooleanVar(value=bool(config.get("pc_off_on_stop")))
-        ctk.CTkCheckBox(card, text="Turn off the PC when the bot stops by itself (loot reached, error)",
+        ctk.CTkCheckBox(card, text="Turn off the PC if the bot stops early (loot reached, error)",
                         variable=self.stop_pc, fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=TEXT,
                         font=ctk.CTkFont("Segoe UI", 12), checkbox_width=18, checkbox_height=18
                         ).pack(anchor="w", padx=22, pady=(4, 0))
