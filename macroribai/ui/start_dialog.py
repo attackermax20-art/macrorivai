@@ -370,6 +370,7 @@ class StartDialog(ctk.CTkToplevel):
     def _sd_changed(self):
         on = bool(self.sd_on.get())
         self.sd_hours.configure(state="normal" if on else "disabled", text_color=TEXT if on else MUTED)
+        self.sd_pc_box.configure(state="normal" if on else "disabled")
 
     def _stop_mode_changed(self, label):
         self.stop_mode = next(k for k, v in MODES.items() if v == label)
@@ -394,7 +395,7 @@ class StartDialog(ctk.CTkToplevel):
         except ValueError:
             hours = 5.0
         config.update(auto_shutdown_enabled=bool(self.sd_on.get()), auto_shutdown_hours=hours,
-                      auto_shutdown_pc=bool(self.sd_pc.get()), pc_off_on_stop=bool(self.sd_pc.get()))
+                      auto_shutdown_pc=bool(self.sd_pc.get()), pc_off_on_stop=bool(self.sd_pc.get()) and bool(self.sd_on.get()))
         shutdown = (hours, bool(self.sd_pc.get())) if self.sd_on.get() else None
         no_end = {k: _parse(e.get()) for k, (cfg, e) in self.no_end_entries.items()}
         config.update(**{cfg: no_end[k] for k, (cfg, e) in self.no_end_entries.items()})
