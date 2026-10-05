@@ -108,6 +108,7 @@ if __name__ == "__main__":
             return
         bot_stop.clear()
         user_stopped.clear()
+        bot_stop.by_itself = False
         bot_pause.clear()
         bot_running.set()
         stats.start()
@@ -146,11 +147,18 @@ if __name__ == "__main__":
                 if not bot_stop.is_set():   # stopped by an error (not by you / auto stop): keep the last 5 min
                     save_recording()
                 stats.stop()       # saves the run, so it still shows after the PC restarts
-                by_itself = not user_stopped.is_set() and not timer["fired"]
+                # by itself = an error (stop never pressed) or auto stop (loot reached / no walls)
+                by_itself = not timer["fired"] and (not bot_stop.is_set() or getattr(bot_stop, "by_itself", False))
                 if (timer["fired"] and shutdown and shutdown[1]) or (by_itself and config.get("pc_off_on_stop")):
-                    log.log("Turning off the PC in 60 seconds (cancel: run 'shutdown /a')")
+                    log.log("Turning off the PC in 60 seconds")
                     subprocess.Popen(["shutdown", "/s", "/f", "/t", "60", "/c", "Macroribai: auto shutdown"],  # /f = force
                                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                    # on top of everything: one click cancels it
+                    if ctypes.windll.user32.MessageBoxW(
+                            None, "The PC will turn off in 60 seconds.\n\nPress Cancel to keep it on.",
+                            "Macroribai", 0x1 | 0x30 | 0x40000 | 0x10000) == 2:     # OK/Cancel, warning, topmost
+                        subprocess.Popen(["shutdown", "/a"], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                        log.log("PC turn-off cancelled")
 
         threading.Thread(target=work, daemon=True).start()
         if shutdown:

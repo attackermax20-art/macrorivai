@@ -127,6 +127,7 @@ def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_
                         if stop_at and loot_ok(mine, *stop_at):
                             goal = ", ".join(f"{NAMES[k]} {v:,}" for k, v in stop_at[0].items() if v > 0)
                             log.log(f"My loot reached {goal} - auto stop")
+                            stop.by_itself = True      # not you: may turn the PC off
                             stop.set()
                             raise Stopped
                         did_walls = False
@@ -144,6 +145,7 @@ def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_
                                 raise Stopped
                             if walls.last_search["no_walls"]:     # every wall is done: nothing left to do
                                 log.log("No walls left to upgrade - stopping the bot")
+                                stop.by_itself = True
                                 stop.set()
                                 raise Stopped
                             checkpoint(stop, pause)
