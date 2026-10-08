@@ -5,20 +5,16 @@ recording tap the wrong slots. So after the recording, look at the bar: a colour
 something to deploy, a grey card is used up, a green (map) slot is empty. Each coloured card is
 tapped and then held down on the deploy spot the recording used first.
 """
-import ctypes
 import time
 
 import cv2
 import numpy as np
-from PIL import ImageGrab
-
-from . import attacks, config, log, mouse, snips
+from . import attacks, config, device, log, mouse, snips
 
 BAR_SNIP = "troop_bar"
 SLOTS = 11            # card slots across the bar
 HOLD = 2.0            # seconds to hold on the deploy spot per try
 TRIES = 3             # holds per card before giving up on it
-_u = ctypes.windll.user32
 
 
 def bar_box():
@@ -42,7 +38,7 @@ def scan(box=None):
     """[(slot index, (x, y) screen centre, state)] left to right."""
     box = box or bar_box()
     x, y, w, h = box
-    img = cv2.cvtColor(np.array(ImageGrab.grab((x, y, x + w, y + h))), cv2.COLOR_RGB2BGR)
+    img = cv2.cvtColor(np.array(device.grab((x, y, x + w, y + h))), cv2.COLOR_RGB2BGR)
     out = []
     for i in range(SLOTS):
         cx = int(w * (i + 0.5) / SLOTS)
@@ -74,16 +70,14 @@ def deploy_spot(folder):
 
 
 def _hold(x, y, seconds, check):
-    _u.SetCursorPos(int(x), int(y))
-    time.sleep(0.05)
-    _u.mouse_event(0x0002, 0, 0, 0, 0)          # left down
+    mouse.press(x, y)                           # left down
     try:
         end = time.time() + seconds
         while time.time() < end:
             check()
             time.sleep(0.05)
     finally:
-        _u.mouse_event(0x0004, 0, 0, 0, 0)      # always let go
+        mouse.release()                         # always let go
 
 
 def path_screen():
@@ -100,19 +94,17 @@ def _drag_path(pts, seconds, check):
     """Press at the start of the path, move along it over `seconds`, release (troops pour out)."""
     seg = [((ax, ay), (bx, by)) for (ax, ay), (bx, by) in zip(pts, pts[1:])]
     total = sum(abs(bx - ax) + abs(by - ay) for (ax, ay), (bx, by) in seg) or 1
-    _u.SetCursorPos(*pts[0])
-    time.sleep(0.05)
-    _u.mouse_event(0x0002, 0, 0, 0, 0)          # left down
+    mouse.press(*pts[0])                        # left down
     try:
         for (ax, ay), (bx, by) in seg:
             dur = seconds * (abs(bx - ax) + abs(by - ay)) / total
             steps = max(1, int(dur / 0.02))
             for k in range(1, steps + 1):
                 check()
-                _u.SetCursorPos(int(ax + (bx - ax) * k / steps), int(ay + (by - ay) * k / steps))
+                mouse.move_to(int(ax + (bx - ax) * k / steps), int(ay + (by - ay) * k / steps))
                 time.sleep(dur / steps)
     finally:
-        _u.mouse_event(0x0004, 0, 0, 0, 0)      # always let go
+        mouse.release()                         # always let go
 
 
 def deploy_slots(slots, folder, check=None):

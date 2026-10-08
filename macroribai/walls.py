@@ -10,9 +10,7 @@ import time
 
 import cv2
 import numpy as np
-from PIL import ImageGrab
-
-from . import config, digits, log, loot, mouse, points, snips, stats, verify, vision
+from . import config, device, digits, log, loot, mouse, points, snips, stats, verify, vision
 
 LIST_SNIP = "recommended_upgrades"     # snip = the list area
 OPEN_POINT = "recommended_upgrades"    # click point = the builder icon that opens the list
@@ -81,7 +79,7 @@ def list_box():
 
 def grab_list(box):
     x, y, w, h = box
-    return cv2.cvtColor(np.array(ImageGrab.grab((x, y, x + w, y + h))), cv2.COLOR_RGB2BGR)
+    return cv2.cvtColor(np.array(device.grab((x, y, x + w, y + h))), cv2.COLOR_RGB2BGR)
 
 
 def read_rows(img):
@@ -344,7 +342,7 @@ def read_confirm_price():
     x, y, w, h = snips.to_screen(info["images"][0]["rel"], region)
     gx, gy, gw, gh = region
     pad = int(h * 0.3)
-    line = ImageGrab.grab((gx + int(gw * 0.25), y - pad, gx + int(gw * 0.75), y + h + pad))
+    line = device.grab((gx + int(gw * 0.25), y - pad, gx + int(gw * 0.75), y + h + pad))
     gray = cv2.cvtColor(np.array(line), cv2.COLOR_RGB2GRAY)
     reads = []
     for scale in (2, 3):
@@ -376,7 +374,7 @@ def read_upgrade_price(with_red=False, resource="gold"):
     """Price shown above the `resource` upgrade button (digits reader first, OCR fallback).
     with_red=True returns (price, is_red)."""
     x, y, w, h = price_box(resource)
-    img = cv2.cvtColor(np.array(ImageGrab.grab((x, y, x + w, y + h))), cv2.COLOR_RGB2BGR)
+    img = cv2.cvtColor(np.array(device.grab((x, y, x + w, y + h))), cv2.COLOR_RGB2BGR)
     mask, pos = loot._digit_mask(img, red=True)
     value = None
     if pos:
@@ -400,7 +398,7 @@ def currency_ok(resource):
     # the icon sits at the button's top-right corner, next to the price
     top, bottom = max(region[1], int(y - h * 0.20)), int(y + h * 0.12)
     left, right = int(x + w * 0.72), int(x + w * 0.98)
-    img = cv2.cvtColor(np.array(ImageGrab.grab((left, top, right, bottom))), cv2.COLOR_RGB2BGR)
+    img = cv2.cvtColor(np.array(device.grab((left, top, right, bottom))), cv2.COLOR_RGB2BGR)
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV).reshape(-1, 3)
     vivid = hsv[(hsv[:, 1] > 120) & (hsv[:, 2] > 140)]
     yellow = int(((vivid[:, 0] >= 15) & (vivid[:, 0] <= 40)).sum())

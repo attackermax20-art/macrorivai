@@ -9,9 +9,7 @@ import time
 
 import cv2
 import numpy as np
-from PIL import ImageGrab
-
-from . import config, log, mouse, snips, vision
+from . import config, device, log, mouse, snips, vision
 
 CARD_SNIPS = ("Pick_reward_1", "Pick_reward_2", "Pick_reward_3")
 BAR_SNIP = "troop_bar"
@@ -25,16 +23,20 @@ def card_boxes():
     return config.get("game_region")
 
 
-def find_cards(region=None):
+def find_cards(region=None, nowait=False):
     """Screen boxes (x, y, w, h) of the 3 reward cards, left to right, or [] if not exactly 3.
-    Cards are tall rectangles with a bright (or grey, when 'Full!') frame in the middle of the screen."""
+    Cards are tall rectangles with a bright (or grey, when 'Full!') frame in the middle of the screen.
+    nowait: background mode only - look at the latest frame at once instead of waiting for a new one."""
     region = region or config.get("game_region")
     if not region:
         return []
     gx, gy, gw, gh = region
     x0, y0 = gx + int(gw * 0.15), gy + int(gh * 0.20)
     x1, y1 = gx + int(gw * 0.85), gy + int(gh * 0.90)
-    roi = cv2.cvtColor(np.array(ImageGrab.grab((x0, y0, x1, y1))), cv2.COLOR_RGB2BGR)
+    shot = device.grab((x0, y0, x1, y1), wait=not nowait)
+    if shot is None:
+        return []
+    roi = cv2.cvtColor(np.array(shot), cv2.COLOR_RGB2BGR)
     hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
     mask = ((hsv[..., 2] > 120) & (hsv[..., 1] < 70)).astype(np.uint8) * 255
     cnts, _ = cv2.findContours(mask, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
@@ -81,13 +83,13 @@ def grab_cards(boxes):
     y0 = min(b[1] for b in boxes)
     x1 = max(b[0] + b[2] for b in boxes)
     y1 = max(b[1] + b[3] for b in boxes)
-    shot = cv2.cvtColor(np.array(ImageGrab.grab((x0, y0, x1, y1))), cv2.COLOR_RGB2BGR)
+    shot = cv2.cvtColor(np.array(device.grab((x0, y0, x1, y1))), cv2.COLOR_RGB2BGR)
     return [shot[y - y0:y - y0 + h, x - x0:x - x0 + w] for x, y, w, h in boxes]
 
 
 def popup_visible(boxes=None):
     """Fast check (~10 ms): are three reward cards on screen?"""
-    return bool(find_cards())
+    return bool(find_cards(nowait=True))
 
 
 def read_card(card):
@@ -260,7 +262,7 @@ class EventHook:
             return None
         region = config.get("game_region")
         x, y, w, h = snips.to_screen(self._bar_rel, region)
-        return cv2.cvtColor(np.array(ImageGrab.grab((x, y, x + w, y + h))), cv2.COLOR_RGB2BGR)
+        return cv2.cvtColor(np.array(device.grab((x, y, x + w, y + h))), cv2.COLOR_RGB2BGR)
 
     def adjust(self, ev):
         """Recorded taps inside the troop bar move right by the slots new cards pushed them."""

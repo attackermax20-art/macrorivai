@@ -4,6 +4,7 @@ Pages: Game Screen (detect/clear area) · Snips · Click Points
 (each list: create, preview, rename, redo, delete).
 """
 import os
+import threading
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import filedialog, messagebox
@@ -11,7 +12,7 @@ from tkinter import filedialog, messagebox
 import customtkinter as ctk
 from PIL import Image, ImageDraw, ImageGrab
 
-from .. import attacks, config, points, screen, snips
+from .. import attacks, config, device, points, screen, snips
 from .snip import FlashPath, PathOverlay, PointOverlay, SnipOverlay
 
 KEY = "#010203"
@@ -209,7 +210,42 @@ class SettingsWindow(ctk.CTkToplevel):
         if r:
             self._danger_btn(btns, "Clear", self.clear_region, width=80).pack(side="left", padx=4)
         ctk.CTkLabel(self.content, text="Tip: Detect again after moving or resizing the LDPlayer window.",
-                     text_color=MUTED, font=ctk.CTkFont("Segoe UI", 11)).pack(anchor="w")
+                     text_color=MUTED, font=ctk.CTkFont("Segoe UI", 11)).pack(anchor="w", pady=(0, 14))
+        self._adb_card()
+
+    def _adb_card(self):
+        """Background mode: the bot sees and touches the game over ADB, so LDPlayer can be covered."""
+        card = self._card()
+        card.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(card, text="Background mode (ADB)", text_color=TEXT,
+                     font=ctk.CTkFont("Segoe UI", 14, "bold")).grid(row=0, column=0, sticky="w", padx=16, pady=(14, 0))
+        ctk.CTkLabel(card, text="The bot looks at the game and touches it through ADB, so LDPlayer can be covered "
+                                "or minimized and you can keep using the PC (and the mouse).",
+                     text_color=MUTED, wraplength=430, justify="left",
+                     font=ctk.CTkFont("Segoe UI", 11)).grid(row=1, column=0, sticky="w", padx=16)
+        on = tk.BooleanVar(value=bool(config.get("adb_mode")))
+        ctk.CTkSwitch(card, text="", variable=on, progress_color=ACCENT, width=46,
+                      command=lambda: config.update(adb_mode=bool(on.get()))).grid(row=0, column=1, rowspan=2, padx=14)
+        row = ctk.CTkFrame(card, fg_color="transparent")
+        row.grid(row=2, column=0, columnspan=2, sticky="ew", padx=16, pady=(8, 14))
+        status = ctk.CTkLabel(row, text="Press Check to test the connection.", text_color=MUTED,
+                              wraplength=330, justify="left", font=ctk.CTkFont("Segoe UI", 11))
+        button = ctk.CTkButton(row, text="Check", width=80, height=28, fg_color=ACCENT, hover_color=ACCENT_HOVER)
+        button.pack(side="right")
+        status.pack(side="left", fill="x", expand=True)
+
+        def check():
+            button.configure(state="disabled")
+            status.configure(text="Checking...", text_color=MUTED)
+
+            def work():
+                ok, text = device.check()
+                self.after(0, lambda: (status.configure(text=("✓ " if ok else "✗ ") + text,
+                                                        text_color=ACCENT if ok else DANGER_TEXT),
+                                       button.configure(state="normal")))
+            threading.Thread(target=work, daemon=True).start()
+
+        button.configure(command=check)
 
     def detect(self):
         region = screen.detect_game_region()

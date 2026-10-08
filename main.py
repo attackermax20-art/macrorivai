@@ -14,9 +14,8 @@ except (AttributeError, OSError):
 
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
-from PIL import ImageGrab  # noqa: E402
 
-from macroribai import config, detect, log, reward, snips, stats, vision, walls  # noqa: E402
+from macroribai import config, detect, device, log, reward, snips, stats, vision, walls  # noqa: E402
 from macroribai.bot import flow  # noqa: E402
 from macroribai.recorder import Recorder  # noqa: E402
 from macroribai import os_popups  # noqa: E402
@@ -134,6 +133,7 @@ if __name__ == "__main__":
 
         def work():
             try:
+                device.begin()      # background mode (ADB) or screen + mouse: fixed for this whole run
                 flow.run_loop(bot_stop, bot_pause, mins, mode, attack, end_pct, read_enemy_loot, show_loot,
                               read_battle_percent, on_target=lambda: winsound.MessageBeep(winsound.MB_ICONASTERISK),
                               read_home_loot=read_home_loot, show_home_loot=show_home_loot, stop_at=stop_at,
@@ -144,6 +144,8 @@ if __name__ == "__main__":
                 log.log(f"Error: {e}")
             finally:
                 bot_running.clear()
+                if device.on():
+                    device.release_all()    # never leave a finger down
                 if not bot_stop.is_set():   # stopped by an error (not by you / auto stop): keep the last 5 min
                     save_recording()
                 stats.stop()       # saves the run, so it still shows after the PC restarts
@@ -170,7 +172,7 @@ if __name__ == "__main__":
         if not area:
             raise RuntimeError("loot area missing")
         x, y, w, h = area
-        bgr = cv2.cvtColor(np.array(ImageGrab.grab((x, y, x + w, y + h))), cv2.COLOR_RGB2BGR)
+        bgr = cv2.cvtColor(np.array(device.grab((x, y, x + w, y + h))), cv2.COLOR_RGB2BGR)
         layout = {}
         values = read_loot(bgr, layout)
         last_layout.clear()
@@ -183,7 +185,7 @@ if __name__ == "__main__":
         reads = [read_home_loot_once()]
         for _ in range(3):
             time.sleep(0.15)
-            reads.append(read_home_loot_once())
+            reads.append(read_home_loot_once(fresh=True))     # background mode: a new frame, not the same one
             agreed = {k: reads[-1][k] if reads[-1][k] is not None and reads[-1][k] == reads[-2][k] else None
                       for k in reads[-1]}
             if all(v is not None for k, v in agreed.items() if reads[-1][k] is not None):
@@ -197,7 +199,7 @@ if __name__ == "__main__":
                 agreed[k] = None
         return agreed
 
-    def read_home_loot_once():
+    def read_home_loot_once(fresh=False):
         region = config.get("game_region")
         all_snips = snips.load_all()
         shots = {}
@@ -205,7 +207,7 @@ if __name__ == "__main__":
             info = all_snips.get(name)
             if region and info:
                 x, y, w, h = snips.to_screen(info["images"][0]["rel"], region)
-                shots[key] = cv2.cvtColor(np.array(ImageGrab.grab((x, y, x + w, y + h))), cv2.COLOR_RGB2BGR)
+                shots[key] = cv2.cvtColor(np.array(device.grab((x, y, x + w, y + h), fresh=fresh)), cv2.COLOR_RGB2BGR)
         return {key: read_number_area(shots[key]) if key in shots else None for key in HOME_LOOT_SNIPS}
 
     def home_loot_boxes():
@@ -224,7 +226,7 @@ if __name__ == "__main__":
         if not region or not info:
             return None
         x, y, w, h = snips.to_screen(info["images"][0]["rel"], region)
-        bgr = cv2.cvtColor(np.array(ImageGrab.grab((x, y, x + w, y + h))), cv2.COLOR_RGB2BGR)
+        bgr = cv2.cvtColor(np.array(device.grab((x, y, x + w, y + h))), cv2.COLOR_RGB2BGR)
         return read_percent(bgr)
 
     def show_loot(values):
@@ -253,7 +255,7 @@ if __name__ == "__main__":
 
     def hotkey_watcher():
         """Global hotkeys (work even while the game has focus):
-        Shift+Esc = force-stop the bot, Ctrl+Shift+R = save the last minute of the screen."""
+        Shift+Esc = force-stop the bot, Ctrl+Shift+R = save the last 5 minutes of the screen."""
         key_down = ctypes.windll.user32.GetAsyncKeyState
         held = lambda vk: bool(key_down(vk) & 0x8000)  # noqa: E731
         stop_was = rec_was = False
@@ -351,12 +353,16 @@ if __name__ == "__main__":
 
         def work():
             try:
+                if not bot_running.is_set():    # while the bot runs its mode is already decided
+                    device.begin()
                 fn()
             except walls.WallStopped:
                 log.log("Stopped")
             except Exception as e:  # show the problem instead of failing silently
                 log.log(f"Error: {e}")
             finally:
+                if device.on() and not bot_running.is_set():
+                    device.release_all()
                 scanning.clear()
 
         threading.Thread(target=work, daemon=True).start()
@@ -395,8 +401,9 @@ if __name__ == "__main__":
     # load the OCR model in the background so the first scan is not slow
     threading.Thread(target=vision.reader, daemon=True).start()
     recorder = Recorder(status_fn=log.last)
-    recorder.begin()   # always keeps the last minute (even before Play); saved with Ctrl+Shift+R
+    recorder.begin()   # always keeps the last minutes (even before Play); saved with Ctrl+Shift+R
+    device.add_frame_listener(recorder.push)   # background mode: the recording is what the bot sees
     threading.Thread(target=hotkey_watcher, daemon=True).start()
     threading.Thread(target=os_popups.watcher, daemon=True).start()   # 360 ads can cover buttons
-    log.log("Macroribai ready · Shift+Esc = stop · Ctrl+Shift+R = save last minute")
+    log.log("Macroribai ready · Shift+Esc = stop · Ctrl+Shift+R = save last 5 min")
     app.mainloop()

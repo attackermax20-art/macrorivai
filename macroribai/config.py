@@ -13,6 +13,7 @@ DEFAULTS = {
     "screen_w": 1280,
     "screen_h": 720,
     "game_region": None,  # [x, y, w, h] screen pixels of the LDPlayer game area
+    "adb_mode": False,    # background mode: look at the game and touch it over ADB (LDPlayer may be covered)
     "min_gold": 1_000_000,
     "min_elixir": 1_000_000,
     "min_dark": 0,

@@ -1,9 +1,7 @@
 """Is a snip visible on screen right now? (template matching near where it was snipped)"""
 import cv2
 import numpy as np
-from PIL import ImageGrab
-
-from . import config, snips
+from . import config, device, snips
 
 MATCH_THRESHOLD = 0.80   # 1.0 = identical
 SEARCH_MARGIN = 0.5      # look this much (x snip size) around the saved spot
@@ -36,12 +34,13 @@ def _solid_score(shot, tpl):
 def scan_all(threshold=MATCH_THRESHOLD):
     """Check every saved snip. Returns [(name, found, score)], best score first."""
     out = []
-    for name in snips.load_all():
-        try:
-            found, score = find_snip(name, threshold)
-        except (OSError, ValueError):
-            found, score = False, 0.0
-        out.append((name, found, score))
+    with device.look():                   # background mode: all snips are checked on one and the same frame
+        for name in snips.load_all():
+            try:
+                found, score = find_snip(name, threshold)
+            except (OSError, ValueError):
+                found, score = False, 0.0
+            out.append((name, found, score))
     return sorted(out, key=lambda r: -r[2])
 
 
@@ -62,7 +61,7 @@ def find_snip(name, threshold=MATCH_THRESHOLD):
         x, y, w, h = snips.to_screen(im["rel"], region)
         mx, my = int(w * SEARCH_MARGIN), int(h * SEARCH_MARGIN)
         box = (max(gx, x - mx), max(gy, y - my), min(gx + gw, x + w + mx), min(gy + gh, y + h + my))
-        shot = cv2.cvtColor(np.array(ImageGrab.grab(box)), cv2.COLOR_RGB2BGR)
+        shot = cv2.cvtColor(np.array(device.grab(box)), cv2.COLOR_RGB2BGR)
         if shot.shape[0] < th or shot.shape[1] < tw:
             continue
         score = float(cv2.minMaxLoc(cv2.matchTemplate(shot, tpl, cv2.TM_CCOEFF_NORMED))[1])

@@ -1,9 +1,9 @@
-"""Real mouse clicks at saved click points (relative to the game area)."""
+"""Clicks at saved click points (relative to the game area): the real mouse, or touches over ADB in background mode."""
 import ctypes
 import ctypes.wintypes as W
 import time
 
-from . import config, points
+from . import config, device, points
 
 _user32 = ctypes.windll.user32
 _LEFTDOWN, _LEFTUP = 0x0002, 0x0004
@@ -11,6 +11,9 @@ _LEFTDOWN, _LEFTUP = 0x0002, 0x0004
 
 def click_xy(x, y, hold=0.05):
     """Left-click at screen (x, y), then put the cursor back where the user had it."""
+    if device.on():
+        device.tap(x, y, hold)
+        return
     old = W.POINT()
     _user32.GetCursorPos(ctypes.byref(old))
     _user32.SetCursorPos(int(x), int(y))
@@ -30,6 +33,9 @@ def zoom_out(steps=10, delay=0.05):
     region = config.get("game_region")
     if not region:
         raise ValueError("missing: Area Screen")
+    if device.on():
+        device.zoom_out(steps)
+        return
     gx, gy, gw, gh = region
     old = W.POINT()
     _user32.GetCursorPos(ctypes.byref(old))
@@ -48,6 +54,9 @@ def zoom_out(steps=10, delay=0.05):
 
 def drag(x1, y1, x2, y2, duration=0.5, hold_end=0.2, steps=20):
     """Press at (x1, y1), move smoothly to (x2, y2), wait, release (e.g. to scroll a list)."""
+    if device.on():
+        device.drag(x1, y1, x2, y2, duration, hold_end, steps)
+        return
     old = W.POINT()
     _user32.GetCursorPos(ctypes.byref(old))
     _user32.SetCursorPos(int(x1), int(y1))
@@ -63,6 +72,31 @@ def drag(x1, y1, x2, y2, duration=0.5, hold_end=0.2, steps=20):
         _user32.mouse_event(_LEFTUP, 0, 0, 0, 0)
     time.sleep(0.03)
     _user32.SetCursorPos(old.x, old.y)
+
+
+def press(x, y):
+    """Button down at (x, y) and keep it down (finger down in background mode). Always pair with release()."""
+    if device.on():
+        device.touch_down(x, y)
+        return
+    _user32.SetCursorPos(int(x), int(y))
+    time.sleep(0.05)
+    _user32.mouse_event(_LEFTDOWN, 0, 0, 0, 0)
+
+
+def move_to(x, y):
+    """Move to (x, y); while pressed this drags."""
+    if device.on():
+        device.touch_move(x, y)
+        return
+    _user32.SetCursorPos(int(x), int(y))
+
+
+def release():
+    if device.on():
+        device.touch_up()
+        return
+    _user32.mouse_event(_LEFTUP, 0, 0, 0, 0)
 
 
 def click_point(name):
