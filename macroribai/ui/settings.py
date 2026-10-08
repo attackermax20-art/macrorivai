@@ -14,6 +14,7 @@ from PIL import Image, ImageDraw, ImageGrab
 
 from .. import attacks, config, device, points, screen, snips
 from .overlay import GameOnly
+from .record_bar import RecordBar
 from .snip import FlashPath, PathOverlay, PointOverlay, SnipOverlay
 
 KEY = "#010203"
@@ -720,50 +721,133 @@ class SettingsWindow(ctk.CTkToplevel):
         left = ctk.CTkFrame(top, fg_color="transparent")
         left.pack(side="left", fill="x", expand=True)
         ctk.CTkLabel(left, text="Attacks", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 18, "bold")).pack(anchor="w")
-        ctk.CTkLabel(left, text="Recorded attacks to play when a target is found.",
-                     text_color=MUTED, font=ctk.CTkFont("Segoe UI", 12)).pack(anchor="w", pady=(2, 0))
+        ctk.CTkLabel(left, text="One folder = one attack. Put several recordings in a folder and the bot plays "
+                                "one at random each time.", text_color=MUTED, wraplength=380, justify="left",
+                     font=ctk.CTkFont("Segoe UI", 12)).pack(anchor="w", pady=(2, 0))
+        ctk.CTkButton(top, text="+  New folder", width=120, height=36, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                      font=ctk.CTkFont("Segoe UI", 13, "bold"), command=self.new_attack_folder).pack(side="right")
 
-        folder = self._card()
-        folder.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(folder, text="Folder", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13, "bold")).grid(
-            row=0, column=0, sticky="w", padx=14, pady=(10, 0))
-        ctk.CTkLabel(folder, text=attacks.attacks_dir() or "(not set)", text_color=MUTED, wraplength=360,
-                     justify="left", font=ctk.CTkFont("Consolas", 10)).grid(row=1, column=0, sticky="w",
-                                                                            padx=14, pady=(0, 10))
-        fb = ctk.CTkFrame(folder, fg_color="transparent")
-        fb.grid(row=0, column=1, rowspan=2, padx=10)
+        foot = ctk.CTkFrame(self.content, fg_color="transparent")
+        foot.pack(side="bottom", fill="x", pady=(6, 0))
         small = {"width": 62, "height": 26, "font": ctk.CTkFont("Segoe UI", 11)}
-        ctk.CTkButton(fb, text="Change", command=self.change_attacks_dir, **small, **GHOST).pack(side="left", padx=2)
-        ctk.CTkButton(fb, text="Open", command=lambda: attacks.open_folder(), **small, **GHOST).pack(side="left", padx=2)
+        ctk.CTkButton(foot, text="Open", command=lambda: attacks.open_folder(), **small, **GHOST).pack(
+            side="right", padx=2)
+        ctk.CTkButton(foot, text="Change", command=self.change_attacks_dir, **small, **GHOST).pack(
+            side="right", padx=2)
+        ctk.CTkLabel(foot, text=attacks.attacks_dir() or "(not set)", text_color=MUTED, anchor="w",
+                     font=ctk.CTkFont("Consolas", 10)).pack(side="left", fill="x", expand=True)
 
         lst = ctk.CTkScrollableFrame(self.content, fg_color="transparent",
                                      scrollbar_button_color="#d1d5db", scrollbar_button_hover_color="#b8bec6")
-        lst.pack(fill="both", expand=True, pady=(4, 0))
+        lst.pack(fill="both", expand=True, pady=(10, 0))
         items = attacks.list_all()
         if not items:
-            ctk.CTkLabel(lst, text="No attacks in this folder.", text_color=MUTED).pack(pady=30)
+            ctk.CTkLabel(lst, text="No attack folders yet.\nClick  + New folder,  then record your first attack.",
+                         text_color=MUTED, justify="center").pack(pady=40)
             return
+        folders = [a["folder"] for a in items]
         active = config.get("active_attack")
+        opened = getattr(self, "_open_folder", None)
+        if opened not in folders:
+            opened = active if active in folders else None
         for a in items:
-            row = self._card(lst)
-            row.grid_columnconfigure(0, weight=1)
-            name = a["name"] + ("   ✓ selected" if a["folder"] == active else "")
-            ctk.CTkLabel(row, text=name, text_color=TEXT, font=ctk.CTkFont("Segoe UI", 14, "bold")).grid(
-                row=0, column=0, sticky="w", padx=14, pady=(10, 0))
-            ctk.CTkLabel(row, text=f"{a['gestures']} actions  ·  {a['duration']:.1f}s",
-                         text_color=MUTED, font=ctk.CTkFont("Segoe UI", 11)).grid(
-                row=1, column=0, sticky="w", padx=14, pady=(0, 10))
-            b = ctk.CTkFrame(row, fg_color="transparent")
-            b.grid(row=0, column=1, rowspan=2, padx=10)
-            f = a["folder"]
-            ctk.CTkButton(b, text="Select", command=lambda f=f: self.select_attack(f), fg_color=ACCENT,
+            self._attack_card(lst, a, a["folder"] == active, a["folder"] == opened)
+
+    def _attack_card(self, parent, a, in_use, opened):
+        f = a["folder"]
+        card = self._card(parent)
+        if in_use:
+            card.configure(border_color=ACCENT, border_width=2)
+        head = ctk.CTkFrame(card, fg_color="transparent", cursor="hand2")
+        head.pack(fill="x", padx=12, pady=(10, 6 if opened else 10))
+        head.grid_columnconfigure(0, weight=1)
+        n = a["count"]
+        title = ctk.CTkLabel(head, text=f"{'▾' if opened else '▸'}   {a['name']}", text_color=TEXT, anchor="w",
+                             font=ctk.CTkFont("Segoe UI", 14, "bold"), cursor="hand2")
+        title.grid(row=0, column=0, sticky="w")
+        sub = ctk.CTkLabel(head, text=(f"{n} recording{'s' if n != 1 else ''}" if n else "empty")
+                           + ("  ·  one at random each attack" if n > 1 else ""),
+                           text_color=MUTED, anchor="w", font=ctk.CTkFont("Segoe UI", 11), cursor="hand2")
+        sub.grid(row=1, column=0, sticky="w", padx=(22, 0))
+        for w in (head, title, sub):
+            w.bind("<Button-1>", lambda e, f=f: self._toggle_folder(f))
+        b = ctk.CTkFrame(head, fg_color="transparent")
+        b.grid(row=0, column=1, rowspan=2, sticky="e")
+        small = {"width": 62, "height": 26, "font": ctk.CTkFont("Segoe UI", 11)}
+        if in_use:
+            ctk.CTkLabel(b, text="✓ In use", text_color=ACCENT, width=62,
+                         font=ctk.CTkFont("Segoe UI", 12, "bold")).pack(side="left", padx=2)
+        else:
+            ctk.CTkButton(b, text="Use", command=lambda f=f: self.select_attack(f), fg_color=ACCENT,
                           hover_color=ACCENT_HOVER, **small).pack(side="left", padx=2)
-            ctk.CTkButton(b, text="Rename", command=lambda f=f, n=a["name"]: self.rename_attack(f, n),
-                          **small, **GHOST).pack(side="left", padx=2)
-            ctk.CTkButton(b, text="Open", command=lambda f=f: attacks.open_folder(f), **small, **GHOST).pack(
-                side="left", padx=2)
-            self._danger_btn(b, "Delete", lambda f=f, n=a["name"]: self.delete_attack(f, n), **small).pack(
-                side="left", padx=2)
+        ctk.CTkButton(b, text="Rename", command=lambda f=f, nm=a["name"]: self.rename_attack(f, nm),
+                      **small, **GHOST).pack(side="left", padx=2)
+        self._danger_btn(b, "Delete", lambda f=f, nm=a["name"], n=n: self.delete_attack(f, nm, n), **small).pack(
+            side="left", padx=2)
+        if not opened:
+            return
+        body = ctk.CTkFrame(card, fg_color="transparent")
+        body.pack(fill="x", padx=12, pady=(0, 10))
+        recs = attacks.recordings(f)
+        if not recs:
+            ctk.CTkLabel(body, text="Nothing recorded yet.", text_color=MUTED, anchor="w",
+                         font=ctk.CTkFont("Segoe UI", 11)).pack(fill="x", pady=(0, 6))
+        for i, r in enumerate(recs, 1):
+            row = ctk.CTkFrame(body, fg_color=CELL_BG, corner_radius=8)
+            row.pack(fill="x", pady=2)
+            row.grid_columnconfigure(1, weight=1)
+            ctk.CTkLabel(row, text=f"Attack {i}", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 12, "bold"),
+                         width=70, anchor="w").grid(row=0, column=0, padx=(10, 4), pady=6)
+            ctk.CTkLabel(row, text=f"{r['when']}   ·   {r['actions']} actions   ·   {r['duration']:.1f}s",
+                         text_color=MUTED, anchor="w", font=ctk.CTkFont("Segoe UI", 11)).grid(
+                row=0, column=1, sticky="w")
+            self._danger_btn(row, "Delete", lambda f=f, rec=r["file"], i=i: self.delete_recording(f, rec, i),
+                             **small).grid(row=0, column=2, padx=8)
+        acts = ctk.CTkFrame(body, fg_color="transparent")
+        acts.pack(fill="x", pady=(6, 0))
+        ctk.CTkButton(acts, text="●  Record new attack", width=150, height=30, fg_color=ACCENT,
+                      hover_color=ACCENT_HOVER, font=ctk.CTkFont("Segoe UI", 12, "bold"),
+                      command=lambda f=f: self.record_attack(f)).pack(side="left")
+        ctk.CTkButton(acts, text="Open folder", command=lambda f=f: attacks.open_folder(f), **small,
+                      **GHOST).pack(side="left", padx=8)
+
+    def _toggle_folder(self, folder):
+        self._open_folder = None if getattr(self, "_open_folder", None) == folder else folder
+        self.show_page("Attacks")
+
+    def new_attack_folder(self):
+        name = self._ask_name("New folder", "Name of the attack (the folder):", raw=True)
+        if not name:
+            return
+        try:
+            folder = attacks.create(name)
+        except (ValueError, OSError) as e:
+            messagebox.showwarning("New folder", str(e), parent=self)
+            return
+        self._open_folder = folder
+        if not config.get("active_attack"):
+            config.update(active_attack=folder)
+        self.show_page("Attacks")
+
+    def record_attack(self, folder):
+        region = config.get("game_region")
+        if not region:
+            messagebox.showwarning("Record attack", "Detect the Area Screen first (Game Screen page).", parent=self)
+            return
+        self._hide_for_capture()
+
+        def done(events):
+            self._restore_windows()
+            if events is None:
+                return
+            if not any(e.get("pressed") is True for e in events):
+                messagebox.showwarning("Record attack", "Nothing was recorded (no clicks).", parent=self)
+                return
+            attacks.save_recording(folder, events)
+            self._open_folder = folder
+            self.show_page("Attacks")
+
+        self.after(250, lambda: RecordBar(self, region, done))
 
     def change_attacks_dir(self):
         path = filedialog.askdirectory(parent=self, initialdir=attacks.attacks_dir() or "",
@@ -774,18 +858,29 @@ class SettingsWindow(ctk.CTkToplevel):
 
     def select_attack(self, folder):
         config.update(active_attack=folder)
+        self._open_folder = folder
         self.show_page("Attacks")
 
     def rename_attack(self, folder, name):
-        new = self._ask_name("Rename attack", f"New name for '{name}':", initial=name, raw=True)
+        new = self._ask_name("Rename folder", f"New name for '{name}':", initial=name, raw=True)
         if new and new != name:
-            attacks.rename(folder, new)
+            try:
+                renamed = attacks.rename(folder, new)
+            except (ValueError, OSError) as e:
+                messagebox.showwarning("Rename folder", str(e), parent=self)
+                return
+            self._open_folder = renamed
             self.show_page("Attacks")
 
-    def delete_attack(self, folder, name):
-        if messagebox.askyesno("Delete attack", f"Delete '{name}'?\nIts folder and recordings will be removed.",
-                               parent=self):
+    def delete_attack(self, folder, name, count=0):
+        if messagebox.askyesno("Delete folder", f"Delete the folder '{name}' and its {count} recording(s)?\n"
+                                                "This cannot be undone.", parent=self):
             attacks.delete(folder)
+            self.show_page("Attacks")
+
+    def delete_recording(self, folder, rec, number):
+        if messagebox.askyesno("Delete recording", f"Delete Attack {number}?\nThis cannot be undone.", parent=self):
+            attacks.delete_recording(folder, rec)
             self.show_page("Attacks")
 
     # ---------- page: Click Points (CRUD) ----------

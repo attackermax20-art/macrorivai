@@ -232,11 +232,14 @@ def run_search(stop, pause, mins, mode, read_loot, show_loot):
 
 def run_attack(stop, pause, folder, event=None):
     """Replay the chosen recorded attack. Returns True when it played to the end."""
+    if folder:
+        attacks.choose(folder)                       # several recordings in the folder: one at random
     atk = attacks.load(folder) if folder else None
     if not atk or not atk["events"]:
-        log.log("No attack selected (Settings > Attacks)")
+        log.log("No attack selected, or its folder has no recording (Settings > Attacks)")
         return False
-    log.log(f"Performing attack: {atk['name']} ({atk['duration']:.0f}s)")
+    which = f" · recording {atk['recordings'].index(atk['active_recording']) + 1}/{atk['count']}"         if atk["count"] > 1 else ""
+    log.log(f"Performing attack: {atk['name']}{which} ({atk['duration']:.0f}s)")
     try:
         replay.play(atk["events"], stop, pause, event=event)
     except replay.Stopped:

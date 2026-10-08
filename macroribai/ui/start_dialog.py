@@ -133,7 +133,7 @@ class StartDialog(ctk.CTkToplevel):
         atk_row.pack(fill="x", padx=18, pady=(10, 0))
         ctk.CTkLabel(atk_row, text="Attack", text_color=TEXT,
                      font=ctk.CTkFont("Segoe UI", 13, "bold")).pack(side="left")
-        self._attacks = {a["name"]: a["folder"] for a in attacks.list_all()}
+        self._attacks = {f"{a['name']}  ({a['count']})": a["folder"] for a in attacks.list_all()}   # (recordings)
         names = list(self._attacks) or ["(no attacks)"]
         current = next((n for n, f in self._attacks.items() if f == config.get("active_attack")), names[0])
         self.attack_var = tk.StringVar(value=current)
