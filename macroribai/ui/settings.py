@@ -237,13 +237,21 @@ class SettingsWindow(ctk.CTkToplevel):
         def check():
             button.configure(state="disabled")
             status.configure(text="Checking...", text_color=MUTED)
+            result = {}
 
             def work():
-                ok, text = device.check()
-                self.after(0, lambda: (status.configure(text=("✓ " if ok else "✗ ") + text,
-                                                        text_color=ACCENT if ok else DANGER_TEXT),
-                                       button.configure(state="normal")))
+                result["r"] = device.check()
+
+            def poll():                      # the worker never touches the UI: look for its answer from here
+                if "r" not in result:
+                    self.after(150, poll)
+                    return
+                ok, text = result["r"]
+                status.configure(text=("✓ " if ok else "✗ ") + text, text_color=ACCENT if ok else DANGER_TEXT)
+                button.configure(state="normal")
+
             threading.Thread(target=work, daemon=True).start()
+            poll()
 
         button.configure(command=check)
 
