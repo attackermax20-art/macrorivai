@@ -200,6 +200,30 @@ def _save_debug(img, n):
         pass
 
 
+def read_count(img, name_box):
+    """How many walls the row has ('x42'): the piece of the line right of the word 'Wall' (the 'x' and the digits) is
+    read again on its own, digits only, in colour and in grey at two sizes; the answer most reads agree on wins.
+    (The first read of the whole line turns digits hidden behind a little bubble icon into '?'.) None if unreadable."""
+    x, y, w, h = name_box
+    x0 = x + int(h * 1.85)                                       # right after "Wall "
+    x1 = min(int(img.shape[1] * 0.52), x + w + 12)               # never into the price column
+    y0, y1 = max(0, y - 3), min(img.shape[0], y + h + 3)
+    if x1 - x0 < 10 or y1 - y0 < 8:
+        return None
+    crop = img[y0:y1, x0:x1]
+    votes = {}
+    for scale in (3, 4):
+        big = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+        for variant in (big, cv2.cvtColor(big, cv2.COLOR_BGR2GRAY)):
+            text = " ".join(vision.reader().readtext(variant, detail=0, paragraph=False, allowlist="xX0123456789"))
+            m = re.search(r"[xX]\s*(\d+)", text)
+            digits_only = re.sub(r"\D", "", text)
+            n = int(m.group(1)) if m else (int(digits_only) if digits_only else None)
+            if n:
+                votes[n] = votes.get(n, 0) + 1
+    return max(votes, key=lambda n: (votes[n], n)) if votes else None
+
+
 def walls_in(img, box, rows=None):
     """Wall rows in a list screenshot (see find_walls for the dict format)."""
     out = []
@@ -216,6 +240,9 @@ def walls_in(img, box, rows=None):
                     t = f"{t} {t2}"
                     break
         label = wall_label(t)
+        count = read_count(img, b)                    # the number again, closer: more reliable than the line read
+        if count:
+            label = f"Wall x{count}"
         price, currency, pb = read_price(img, b, with_box=True)
         out.append({"label": label, "count": int(label[6:]) if label[6:].isdigit() else None,
                     "price": price, "currency": currency,
