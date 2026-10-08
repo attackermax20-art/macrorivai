@@ -2,10 +2,30 @@
 import copy
 import json
 import os
+import re
+import sys
 import threading
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SETTINGS_PATH = os.path.join(ROOT, "macroribai_settings.json")
+MAIN_SETTINGS = os.path.join(ROOT, "macroribai_settings.json")
+
+
+def _arg(name):
+    for i, x in enumerate(sys.argv):
+        if x == name and i + 1 < len(sys.argv):
+            return sys.argv[i + 1]
+        if x.startswith(name + "="):
+            return x.split("=", 1)[1]
+    return None
+
+
+# One more LDPlayer = one more copy of the app: `main.py --instance NAME --device emulator-5556 --slot 1`.
+# Each has its own settings (profiles/NAME.json), logs, history and recordings; it works through ADB only.
+INSTANCE = re.sub(r'[\\/:*?"<>|]', "", _arg("--instance") or "").strip()
+SLOT = int(_arg("--slot") or 0)
+SETTINGS_PATH = os.path.join(ROOT, "profiles", INSTANCE + ".json") if INSTANCE else MAIN_SETTINGS
+SHARED_KEYS = ("snips", "points", "game_region", "popups", "zoom_out_steps", "attacks_dir", "adb_path",
+               "wall_grid", "leftovers_path", "reward_loot_types")   # follow the main app (snips, click points...)
 
 DEFAULTS = {
     "adb_path": r"C:\LDPlayer\LDPlayer9\adb.exe",
@@ -13,6 +33,7 @@ DEFAULTS = {
     "screen_w": 1280,
     "screen_h": 720,
     "game_region": None,  # [x, y, w, h] screen pixels of the LDPlayer game area
+    "show_overlays": True,   # loot numbers / wall labels drawn on the screen (off for extra LDPlayers)
     "adb_mode": False,    # background mode: look at the game and touch it over ADB (LDPlayer may be covered)
     "min_gold": 1_000_000,
     "min_elixir": 1_000_000,
@@ -67,6 +88,27 @@ def _merge(defaults, loaded):
     return out
 
 
+def _instance_setup(data):
+    """An extra LDPlayer's settings: it follows the main app's snips / click points, always uses ADB, has no
+    screen overlays, never turns the PC off (the others may still be working)."""
+    try:
+        with open(MAIN_SETTINGS, "r", encoding="utf-8") as f:
+            main = json.load(f)
+    except (OSError, ValueError):
+        main = {}
+    for key in SHARED_KEYS:
+        if key in main:
+            data[key] = copy.deepcopy(main[key])
+    dev = _arg("--device")
+    if dev:
+        data["device"] = dev
+    data.update(adb_mode=True, show_overlays=False, pc_off_on_stop=False, auto_shutdown_pc=False)
+    if not os.path.exists(SETTINGS_PATH):            # first start of this profile: its own numbers
+        data.update(stats_total={"seconds": 0.0, "attacks": 0, "walls": 0}, stats_last_run=None)
+        if main.get("active_attack"):
+            data["active_attack"] = main["active_attack"]
+
+
 def load():
     """Return a copy of settings (loaded from disk once, then cached)."""
     global _data
@@ -81,6 +123,8 @@ def load():
                     # Keep the broken file for inspection instead of overwriting it silently.
                     os.replace(SETTINGS_PATH, SETTINGS_PATH + ".broken")
             _data = _merge(DEFAULTS, loaded)
+            if INSTANCE:
+                _instance_setup(_data)
         return copy.deepcopy(_data)
 
 
@@ -94,6 +138,7 @@ def update(**changes):
     load()
     with _lock:
         _data.update(changes)
+        os.makedirs(os.path.dirname(SETTINGS_PATH), exist_ok=True)
         tmp = SETTINGS_PATH + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(_data, f, indent=2)

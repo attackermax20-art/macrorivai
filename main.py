@@ -15,7 +15,7 @@ except (AttributeError, OSError):
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
-from macroribai import attacks, config, detect, device, history, log, reward, snips, stats, vision, walls  # noqa: E402
+from macroribai import attacks, config, detect, device, history, launcher, log, reward, snips, stats, vision, walls  # noqa: E402
 from macroribai.bot import flow  # noqa: E402
 from macroribai.recorder import Recorder  # noqa: E402
 from macroribai import os_popups  # noqa: E402
@@ -41,9 +41,9 @@ SCREEN_OF_SNIP = {
 
 
 def already_running():
-    """True if another Macroribai is open (named mutex lives as long as that process)."""
+    """True if another Macroribai (for the same LDPlayer) is open (named mutex lives as long as that process)."""
     global _mutex
-    _mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "Macroribai_FullMacro_SingleInstance")
+    _mutex = ctypes.windll.kernel32.CreateMutexW(None, False, launcher.mutex_name(config.INSTANCE))
     return ctypes.windll.kernel32.GetLastError() == 183  # ERROR_ALREADY_EXISTS
 
 
@@ -245,6 +245,8 @@ if __name__ == "__main__":
                 for key, name in HOME_LOOT_SNIPS.items() if region and name in all_snips}
 
     def show_home_loot(values):
+        if not config.get("show_overlays"):
+            return
         results.put(("homehud", None, (home_loot_boxes(), values)))   # drawn on the UI thread
 
     def read_battle_percent():
@@ -258,7 +260,7 @@ if __name__ == "__main__":
         return read_percent(bgr)
 
     def show_loot(values):
-        area = loot_area()
+        area = loot_area() if config.get("show_overlays") else None
         if area:
             results.put(("hud", area, (values, dict(last_layout))))   # HUD is drawn on the UI thread
 
@@ -335,7 +337,8 @@ if __name__ == "__main__":
             boxes.append((w["box"], ("★ CHEAPEST  " if w is best else "") + w["label"]))
             if w["price_box"]:
                 boxes.append((w["price_box"], f"{w['price']:,} {w['currency'] or ''}".strip()))
-        results.put(("flash", None, boxes))
+        if config.get("show_overlays"):
+            results.put(("flash", None, boxes))
 
     def debug_wall_upgrade():
         """Debug: read my gold, then upgrade the cheapest walls (same steps the bot uses at home)."""
@@ -438,6 +441,9 @@ if __name__ == "__main__":
     recorder.begin()   # always keeps the last minutes (even before Play); saved with Ctrl+Shift+R
     device.add_frame_listener(recorder.push)   # background mode: the recording is what the bot sees
     threading.Thread(target=hotkey_watcher, daemon=True).start()
-    threading.Thread(target=os_popups.watcher, daemon=True).start()   # 360 ads can cover buttons
+    if not config.INSTANCE:      # one watcher is enough for the whole PC
+        threading.Thread(target=os_popups.watcher, daemon=True).start()   # 360 ads can cover buttons
+    if config.INSTANCE:
+        app.set_tag(config.INSTANCE, config.SLOT)
     log.log("Macroribai ready · Shift+Esc = stop · Ctrl+Shift+R = save last 5 min")
     app.mainloop()

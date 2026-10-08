@@ -22,7 +22,7 @@ SECONDS = 300     # last 5 minutes
 SIZE = (1920, 1080)
 JPEG_QUALITY = 90       # frames kept in memory
 VIDEO_QUALITY = 95      # MJPG quality in the saved file (no blurry video codec)
-OUT_DIR = os.path.join(config.ROOT, "recordings")
+OUT_DIR = os.path.join(config.ROOT, "recordings", config.INSTANCE)
 
 
 class Recorder:

@@ -86,6 +86,8 @@ def begin():
     ok, text = check()
     if not ok:
         _on = False
+        if config.INSTANCE:        # an extra LDPlayer has no screen / mouse of its own: never fall back
+            raise DeviceError(f"ADB not available for {config.get('device')}: {text}")
         log.log(f"Background mode (ADB) not available - using the screen and the mouse instead. {text}")
         return False
     if _input is not None:

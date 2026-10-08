@@ -13,7 +13,7 @@ from tkinter import filedialog, messagebox
 import customtkinter as ctk
 from PIL import Image, ImageDraw, ImageGrab
 
-from .. import attacks, config, device, points, screen, snips
+from .. import attacks, config, device, launcher, points, screen, snips
 from .overlay import GameOnly
 from .record_bar import RecordBar
 from .snip import FlashPath, PathOverlay, PointOverlay, SnipOverlay
@@ -224,6 +224,54 @@ class SettingsWindow(ctk.CTkToplevel):
         ctk.CTkLabel(self.content, text="Tip: Detect again after moving or resizing the LDPlayer window.",
                      text_color=MUTED, font=ctk.CTkFont("Segoe UI", 11)).pack(anchor="w", pady=(0, 14))
         self._adb_card()
+        if not config.INSTANCE:                    # the extra bots are started from the main app only
+            self._multi_card()
+
+    def _multi_card(self):
+        """More LDPlayers at once: one bot (a copy of the app) per LDPlayer, all through ADB."""
+        card = self._card()
+        card.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(card, text="More LDPlayers at the same time", text_color=TEXT,
+                     font=ctk.CTkFont("Segoe UI", 14, "bold")).grid(row=0, column=0, sticky="w", padx=16, pady=(14, 0))
+        ctk.CTkButton(card, text="Refresh", width=74, height=26, font=ctk.CTkFont("Segoe UI", 11), **GHOST,
+                      command=lambda: self.show_page("Game Screen")).grid(row=0, column=1, padx=14, pady=(14, 0))
+        ctk.CTkLabel(card, text="Every LDPlayer gets its own bot with its own settings, loot targets, log and history. "
+                                "Open the LDPlayer first, then press Open bot. Snips and click points are shared with "
+                                "this app. Each bot uses ADB, so none needs the screen or the mouse.",
+                     text_color=MUTED, wraplength=520, justify="left",
+                     font=ctk.CTkFont("Segoe UI", 11)).grid(row=1, column=0, columnspan=2, sticky="w", padx=16)
+        rows = ctk.CTkFrame(card, fg_color="transparent")
+        rows.grid(row=2, column=0, columnspan=2, sticky="ew", padx=12, pady=(8, 12))
+        rows.grid_columnconfigure(1, weight=1)
+        found = launcher.list_instances()
+        if not found:
+            ctk.CTkLabel(rows, text="No LDPlayer found (ldconsole.exe next to adb.exe).", text_color=MUTED,
+                         font=ctk.CTkFont("Segoe UI", 11)).grid(row=0, column=0, columnspan=3, sticky="w", padx=4)
+        for r, info in enumerate(found):
+            name = launcher.instance_name(info["name"])
+            ctk.CTkLabel(rows, text="●", width=18, text_color="#3ddc84" if info["running"] else "#c5cad1",
+                         font=ctk.CTkFont("Segoe UI", 12)).grid(row=r, column=0, pady=3)
+            ctk.CTkLabel(rows, text=f"{info['name']}   ", text_color=TEXT, anchor="w",
+                         font=ctk.CTkFont("Segoe UI", 12, "bold")).grid(row=r, column=1, sticky="w")
+            ctk.CTkLabel(rows, text=info["serial"] + ("" if info["running"] else "  ·  not running"),
+                         text_color=MUTED, anchor="w", font=ctk.CTkFont("Consolas", 10)).grid(row=r, column=2, padx=8)
+            if info["main"]:
+                ctk.CTkLabel(rows, text="This bot", text_color=ACCENT, width=90,
+                             font=ctk.CTkFont("Segoe UI", 11, "bold")).grid(row=r, column=3, padx=4)
+            elif launcher.is_running(name):
+                ctk.CTkLabel(rows, text="✓ Bot open", text_color=ACCENT, width=90,
+                             font=ctk.CTkFont("Segoe UI", 11, "bold")).grid(row=r, column=3, padx=4)
+            else:
+                ctk.CTkButton(rows, text="Open bot", width=90, height=26, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                              font=ctk.CTkFont("Segoe UI", 11, "bold"),
+                              state="normal" if info["running"] else "disabled",
+                              command=lambda i=info: self._open_bot(i)).grid(row=r, column=3, padx=4)
+
+    def _open_bot(self, info):
+        problem = launcher.start(info, info["index"])
+        if problem:
+            messagebox.showwarning("Open bot", problem, parent=self)
+        self.after(2500, lambda: self.winfo_exists() and self.show_page("Game Screen"))
 
     def _adb_card(self):
         """Background mode: the bot sees and touches the game over ADB, so LDPlayer can be covered."""

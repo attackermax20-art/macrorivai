@@ -151,6 +151,7 @@ class ChatHead(tk.Tk):
         self.buttons = buttons
         self.expanded = False
         self.compact = False           # background mode: small logo + status pill when not expanded
+        self.tag = ""                  # name of this LDPlayer's bot (several bots, several heads)
         self._pill_text = "Ready"
         self._dot = DOTS["idle"]
         self._pill_rect = None
@@ -277,8 +278,11 @@ class ChatHead(tk.Tk):
         """Background mode: the pill grows toward the middle of the screen."""
         return self._cx > self.winfo_screenwidth() / 2
 
+    def _shown_text(self):
+        return f"{self.tag} · {self._pill_text}" if self.tag else self._pill_text
+
     def _pill_len(self):
-        return min(PILL_MAX, self._font.measure(self._pill_text) + 34)
+        return min(PILL_MAX + (50 if self.tag else 0), self._font.measure(self._shown_text()) + 34)
 
     def _width(self):
         if self._compact_view():
@@ -311,6 +315,12 @@ class ChatHead(tk.Tk):
         if self.expanded and not self._open_left:
             return PAD + BUBBLE / 2, self.h / 2
         return self._width() - PAD - BUBBLE / 2, self.h / 2
+
+    def set_tag(self, tag, slot=0):
+        """Name shown in front of the status; slot moves the head down so several bots do not overlap."""
+        self.tag = tag
+        self._top += slot * 46
+        self._render()
 
     def set_compact(self, on):
         """Background mode on/off (UI thread only): small logo + status pill instead of the big bubble."""
@@ -369,7 +379,7 @@ class ChatHead(tk.Tk):
         tx0 = x0 + 8 if left else bx + r + 4
         tx1 = bx - r - 4 if left else x1 - 8
         c.create_oval(tx0, by - 3, tx0 + 6, by + 3, fill=self._dot, outline=self._dot)
-        text, room = self._pill_text, tx1 - tx0 - 12
+        text, room = self._shown_text(), tx1 - tx0 - 12
         while len(text) > 3 and self._font.measure(text) > room:
             text = text[:-2].rstrip() + "…" if not text.endswith("…") else text[:-2] + "…"
         c.create_text(tx0 + 12, by, text=text, anchor="w", fill="white", font=self._font)

@@ -8,10 +8,12 @@ import queue
 import threading
 import time
 
+from . import config
+
 _q = queue.Queue()
 _last = ""
 _file_lock = threading.Lock()
-LOG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs")
+LOG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs", config.INSTANCE)
 LOG_FILE = os.path.join(LOG_DIR, "macroribai.log")
 MAX_BYTES = 2_000_000      # start a fresh file (keeping one old copy) when it gets this big
 
