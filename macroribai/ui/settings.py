@@ -110,7 +110,7 @@ class FlashBox(GameOnly, tk.Toplevel):
 
 
 class SettingsWindow(ctk.CTkToplevel):
-    PAGES = ("Game Screen", "Snips", "Click Points", "Attacks", "Halloween Event", "Stats", "History")
+    PAGES = ("Game Screen", "Snips", "Click Points", "Attacks", "Halloween Event", "History")
 
     def __init__(self, master):
         super().__init__(master)
@@ -185,7 +185,7 @@ class SettingsWindow(ctk.CTkToplevel):
         self._thumbs = []
         {"Game Screen": self._page_game_screen, "Snips": self._page_snips,
          "Click Points": self._page_points, "Attacks": self._page_attacks,
-         "Halloween Event": self._page_update, "Stats": self._page_stats, "History": self._page_log}[name]()
+         "Halloween Event": self._page_update, "History": self._page_history}[name]()
 
     def _header(self, title, subtitle):
         ctk.CTkLabel(self.content, text=title, text_color=TEXT,
@@ -605,78 +605,86 @@ class SettingsWindow(ctk.CTkToplevel):
             config.update(leftovers_path=None)
             self.show_page("Halloween Event")
 
-    # ---------- page: Stats ----------
-    STAT_ROWS = (("Running time", "time"), ("Attacks", "attacks"), ("Attacks / hour", "per_hour"),
-                 ("Attacks / 30 min", "per_30"), ("Walls upgraded", "walls"), ("Walls / hour", "walls_hour"),
-                 ("Walls / 30 min", "walls_30"), ("Minutes / wall", "min_per_wall"),
-                 ("Gold spent on walls", "gold_spent"), ("Elixir spent on walls", "elixir_spent"))
+    # ---------- page: History (live numbers on top, the story of every session below) ----------
+    TILES = (("Running time", "⏱"), ("Attacks", "⚔"), ("Walls upgraded", "▦"), ("Spent on walls", "◎"))
+    TAG_COLORS = {"⚔": "#0e9696", "💥": "#d9730d", "📈": "#16a34a", "🛑": "#dc2626", "⚠": "#b45309",
+                  "💎": "#7c3aed", "🧱": "#92400e", "🏡": "#2563eb", "🧹": "#6b7280", "⏸": "#b45309",
+                  "▶": "#16a34a", "🔌": "#dc2626", "🔍": "#2563eb"}
 
-    def _page_stats(self):
-        top = ctk.CTkFrame(self.content, fg_color="transparent")
-        top.pack(fill="x")
-        left = ctk.CTkFrame(top, fg_color="transparent")
-        left.pack(side="left", fill="x", expand=True)
-        ctk.CTkLabel(left, text="Stats", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 18, "bold")).pack(anchor="w")
-        self._stats_state = ctk.CTkLabel(left, text="", text_color=MUTED, font=ctk.CTkFont("Segoe UI", 12))
-        self._stats_state.pack(anchor="w", pady=(2, 0))
-
-        sf = ctk.CTkScrollableFrame(self.content, fg_color="transparent",
-                                    scrollbar_button_color="#d1d5db", scrollbar_button_hover_color="#b8bec6")
-        sf.pack(fill="both", expand=True, pady=(10, 0))
-        card = self._card(sf)
-        for c in (0, 1):
-            card.grid_columnconfigure(c, weight=1)
-        self._stat_cells = {}
-        for r, (label, key) in enumerate(self.STAT_ROWS, start=1):
-            ctk.CTkLabel(card, text=label, text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13)).grid(
-                row=r, column=0, sticky="w", padx=18, pady=(14 if r == 1 else 4, 4))
-            cell = ctk.CTkLabel(card, text="-", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 17, "bold"))
-            cell.grid(row=r, column=1, sticky="e", padx=24, pady=(14 if r == 1 else 4, 4))
-            self._stat_cells[("run", key)] = cell
-        ctk.CTkLabel(card, text="", height=6).grid(row=len(self.STAT_ROWS) + 1, column=0)
-        self._refresh_stats()
-
-    def _refresh_stats(self):
-        from .. import stats
-        cells = getattr(self, "_stat_cells", None)
-        if not cells or not next(iter(cells.values())).winfo_exists():
-            return
-        snap = stats.snapshot()
-        ended = snap["run"].get("ended")
-        self._stats_state.configure(text="Bot is running" if snap["running"] else
-                                    (f"Bot is stopped · last run ended {ended}" if ended else "Bot is stopped"))
-        for which in ("run",):
-            d = snap[which]
-            values = {"time": stats.fmt_time(d["seconds"]), "attacks": f"{d['attacks']:,}",
-                      "per_hour": f"{d['per_hour']:.1f}", "per_30": f"{d['per_hour'] / 2:.1f}",
-                      "walls": f"{d['walls']:,}", "walls_hour": f"{d['walls_per_hour']:.1f}",
-                      "walls_30": f"{d['walls_per_hour'] / 2:.1f}",
-                      "min_per_wall": f"{d['min_per_wall']:.1f}" if d["min_per_wall"] is not None else "-",
-                      "gold_spent": f"{d['gold_spent']:,}", "elixir_spent": f"{d['elixir_spent']:,}"}
-            for key, v in values.items():
-                cells[(which, key)].configure(text=v)
-        self.after(1000, self._refresh_stats)
-
-    # ---------- page: History (the readable story of every session) ----------
-    def _page_log(self):
+    def _page_history(self):
         from .. import history as status_log
         top = ctk.CTkFrame(self.content, fg_color="transparent")
         top.pack(fill="x")
         left = ctk.CTkFrame(top, fg_color="transparent")
         left.pack(side="left", fill="x", expand=True)
         ctk.CTkLabel(left, text="History", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 18, "bold")).pack(anchor="w")
-        ctk.CTkLabel(left, text="Every session: bases found, attacks, loot gained, walls, and why it stopped.",
-                     text_color=MUTED, font=ctk.CTkFont("Segoe UI", 12)).pack(anchor="w", pady=(2, 0))
+        self._stats_state = ctk.CTkLabel(left, text="", text_color=MUTED, font=ctk.CTkFont("Segoe UI", 12))
+        self._stats_state.pack(anchor="w", pady=(2, 0))
         small = {"width": 62, "height": 28, "font": ctk.CTkFont("Segoe UI", 11)}
         self._danger_btn(top, "Clear", lambda: self._clear_log(status_log), **small).pack(side="right", padx=2)
         ctk.CTkButton(top, text="Open file", command=lambda: self._open_log(status_log), **small, **GHOST).pack(
             side="right", padx=2)
+
+        # live numbers of the current / last run
+        tiles = ctk.CTkFrame(self.content, fg_color="transparent")
+        tiles.pack(fill="x", pady=(12, 0))
+        self._tiles = {}
+        for i, (title, icon) in enumerate(self.TILES):
+            tiles.grid_columnconfigure(i, weight=1, uniform="tile")
+            t = ctk.CTkFrame(tiles, fg_color=CARD_BG, corner_radius=10, border_width=1, border_color=BORDER)
+            t.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 4, 0 if i == 3 else 4))
+            ctk.CTkLabel(t, text=f"{icon}  {title}", text_color=MUTED, anchor="w",
+                         font=ctk.CTkFont("Segoe UI", 10)).pack(fill="x", padx=10, pady=(8, 0))
+            value = ctk.CTkLabel(t, text="-", text_color=TEXT, anchor="w", font=ctk.CTkFont("Segoe UI", 18, "bold"))
+            value.pack(fill="x", padx=10)
+            sub = ctk.CTkLabel(t, text="", text_color=MUTED, anchor="w", font=ctk.CTkFont("Segoe UI", 10))
+            sub.pack(fill="x", padx=10, pady=(0, 8))
+            self._tiles[i] = (value, sub)
+
         box = ctk.CTkTextbox(self.content, fg_color="white", border_width=1, border_color=BORDER, text_color=TEXT,
-                             font=ctk.CTkFont("Consolas", 11), wrap="none")
-        box.pack(fill="both", expand=True, pady=(12, 0))
+                             font=ctk.CTkFont("Consolas", 11), wrap="none", activate_scrollbars=True)
+        box.pack(fill="both", expand=True, pady=(10, 0))
+        tb = box._textbox
+        tb.tag_configure("time", foreground="#9ca3af")
+        tb.tag_configure("day", foreground="#0e9696", font=("Consolas", 12, "bold"))
+        tb.tag_configure("rail", foreground="#9ca3af")
+        tb.tag_configure("started", foreground="#16a34a", font=("Consolas", 11, "bold"))
+        tb.tag_configure("report", foreground="#0e9696", font=("Consolas", 11, "bold"))
+        tb.tag_configure("wall", foreground="#92400e", font=("Consolas", 11, "bold"))
+        tb.tag_configure("head", font=("Consolas", 11, "bold"))
+        for icon, color in self.TAG_COLORS.items():
+            tb.tag_configure(f"ev{icon}", foreground=color, font=("Consolas", 11, "bold"))
         self._log_box = box
         self._log_size = -1
+        self._log_filled = False
         self._refresh_log(status_log)
+        self._refresh_stats()
+
+    def _refresh_stats(self):
+        from .. import stats
+        tiles = getattr(self, "_tiles", None)
+        if not tiles or not tiles[0][0].winfo_exists():
+            return
+        snap = stats.snapshot()
+        d = snap["run"]
+        ended = d.get("ended")
+        self._stats_state.configure(
+            text="●  Bot is running" if snap["running"] else
+            (f"Bot is stopped  ·  last run ended {ended}" if ended else "Bot is stopped"),
+            text_color=ACCENT if snap["running"] else MUTED)
+        mpw = f"{d['min_per_wall']:.1f} min each" if d["min_per_wall"] is not None else ""
+        spent = d["gold_spent"] + d["elixir_spent"]
+        data = (
+            (stats.fmt_time(d["seconds"]), "this run"),
+            (f"{d['attacks']:,}", f"{d['per_hour']:.1f} / hour  ·  {d['per_hour'] / 2:.1f} / 30 min"),
+            (f"{d['walls']:,}", f"{d['walls_per_hour']:.1f} / hour" + (f"  ·  {mpw}" if mpw else "")),
+            (f"{spent:,}", f"🪙 {d['gold_spent']:,}  🧪 {d['elixir_spent']:,}"),
+        )
+        for i, (v, s) in enumerate(data):
+            value, sub = self._tiles[i]
+            value.configure(text=v)
+            sub.configure(text=s)
+        self.after(1000, self._refresh_stats)
 
     def _refresh_log(self, status_log, lines=4000):
         box = getattr(self, "_log_box", None)
@@ -690,17 +698,46 @@ class SettingsWindow(ctk.CTkToplevel):
             self._log_size = size
             try:
                 with open(status_log.LOG_FILE, encoding="utf-8") as f:
-                    text = "".join(f.readlines()[-lines:])
+                    text = f.readlines()[-lines:]
             except OSError:
-                text = "(no log yet)"
-            at_end = box.yview()[1] > 0.98
-            box.configure(state="normal")
-            box.delete("1.0", "end")
-            box.insert("end", text)
-            box.configure(state="disabled")
-            if at_end or self._log_size == size:
-                box.see("end")
+                text = ["(nothing yet - start the bot and it will be written here)\n"]
+            self._fill_history(box, text)
         self.after(1000, lambda: self._refresh_log(status_log))
+
+    def _fill_history(self, box, lines):
+        """Show the history with colours: times grey, each kind of event in its own colour, boxes with a rail."""
+        tb = box._textbox
+        at_end = box.yview()[1] > 0.98
+        box.configure(state="normal")
+        tb.delete("1.0", "end")
+        kind = None                                       # which box we are inside (title decides the colour)
+        for raw in lines:
+            line = raw.rstrip("\n")
+            tags = ()
+            if line.startswith(("┌", "├", "└")):
+                tags, kind = ("rail",), (None if line.startswith("└") else kind)
+            elif line.startswith("│"):
+                if kind is None:
+                    kind = "started" if "SESSION STARTED" in line else "report" if "SESSION REPORT" in line \
+                        else "wall" if "WALL UPGRADE" in line else "head"
+                    tags = (kind,)
+                else:
+                    tags = ()
+            elif line.startswith(("═", "  📅")):
+                tags = ("day",)
+            tb.insert("end", line + "\n", tags)
+            if not tags and line[:2].isdigit() and len(line) > 12 and line[8:12].strip() in ("AM", "PM", ""):
+                ln = int(tb.index("end-1c").split(".")[0]) - 1
+                tb.tag_add("time", f"{ln}.0", f"{ln}.11")
+                body = line[11:].strip()
+                for icon in self.TAG_COLORS:
+                    if body.startswith(icon):
+                        tb.tag_add(f"ev{icon}", f"{ln}.14", f"{ln}.{min(len(line), 14 + 17)}")
+                        break
+        box.configure(state="disabled")
+        if at_end or not self._log_filled:
+            box.see("end")
+        self._log_filled = True
 
     def _open_log(self, status_log):
         if os.path.exists(status_log.LOG_FILE):
