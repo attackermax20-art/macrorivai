@@ -124,7 +124,12 @@ def load():
                     os.replace(SETTINGS_PATH, SETTINGS_PATH + ".broken")
             _data = _merge(DEFAULTS, loaded)
             if INSTANCE:
+                fresh = not os.path.exists(SETTINGS_PATH)
                 _instance_setup(_data)
+                if fresh:                                # the profile exists from the first start
+                    os.makedirs(os.path.dirname(SETTINGS_PATH), exist_ok=True)
+                    with open(SETTINGS_PATH, "w", encoding="utf-8") as f:
+                        json.dump(_data, f, indent=2)
         return copy.deepcopy(_data)
 
 

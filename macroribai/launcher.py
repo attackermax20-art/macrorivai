@@ -62,6 +62,14 @@ def start(info, slot):
         return "This LDPlayer has no usable name."
     if is_running(name):
         return "A bot for it is already open."
+    try:
+        listed = subprocess.run([config.get("adb_path"), "devices"], capture_output=True, timeout=10,
+                                creationflags=_NO_WINDOW).stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.TimeoutExpired):
+        listed = ""
+    if info["serial"] not in listed:
+        return (f"{info['name']} is not connected over ADB ({info['serial']}).\nOpen it and turn on ADB debugging "
+                "(LDPlayer Settings > Other settings > ADB debugging > Open local connection).")
     pyw = sys.executable.replace("python.exe", "pythonw.exe")
     if not os.path.exists(pyw):
         pyw = sys.executable
