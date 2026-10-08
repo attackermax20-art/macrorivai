@@ -94,7 +94,26 @@ def trim_junk(mask):
         x, w, _ = gl[i]
         if (typical and w < typical * 0.3) or scores[i] < 0.3:
             out[:, x:x + w] = 0
-    return out
+    return _fit_groups(out)
+
+
+def _fit_groups(mask):
+    """An extra digit-like blob at an end (e.g. a flag of a passing balloon next to the loot) breaks the groups
+    of 3: 274 516 + '1' reads as 2,745,161. If dropping one or two end glyphs makes the groups right, drop them."""
+    gl = glyphs(mask)
+    if len(gl) < 4 or groups_ok(gl, len(gl)):
+        return mask
+    for first, last in ((0, 1), (1, 0), (0, 2), (2, 0), (1, 1)):
+        sub = gl[first:len(gl) - last]
+        if len(sub) < 4 or not groups_ok(sub, len(sub)):
+            continue
+        if min(classify(c)[1] for _, _, c in sub) < MIN_SCORE:
+            continue
+        out = mask.copy()
+        for x, w, _ in gl[:first] + gl[len(gl) - last:]:
+            out[:, x:x + w] = 0
+        return out
+    return mask
 
 
 def read(mask, min_score=MIN_SCORE):
