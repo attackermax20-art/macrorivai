@@ -10,7 +10,7 @@ import time
 
 import cv2
 import numpy as np
-from . import config, detect, device, digits, history, log, loot, mouse, points, snips, stats, verify, vision
+from . import config, device, digits, history, log, loot, mouse, points, snips, stats, verify, vision
 
 LIST_SNIP = "recommended_upgrades"     # snip = the list area
 OPEN_POINT = "recommended_upgrades"    # click point = the builder icon that opens the list
@@ -409,12 +409,12 @@ def currency_ok(resource):
     return False, f"{resource} icon not found above the button (yellow {yellow}, pink {pink})"
 
 
-def _press(name, wait, stop=None):
-    """Click a point; if a snip is assigned to it, that snip must be on screen first."""
+def _press(name, wait, stop=None, check=True):
+    """Click a point; if a snip is assigned to it, that snip must be on screen first (unless check=False)."""
     pts = config.get("points") or {}
     if name not in pts:
         raise WallError(f"missing: click point '{name}'")
-    if not verify.click(name, lambda: _check(stop), timeout=5.0):
+    if not verify.click(name, lambda: _check(stop), timeout=5.0, snip=None if check else False):
         raise WallError(f"'{verify.snip_of(name)}' not on screen - stopped before clicking {name}")
     time.sleep(wait)
 
@@ -439,20 +439,15 @@ def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
         log.log(f"Not enough {resource} for one wall")
         return 0
     _check(stop)
-    for attempt in range(2):          # the upgrade buttons should show up; if not, the tap missed: try once more
-        if not click_wall(best):
-            return 0
-        time.sleep(1.0)
-        _check(stop)
-        count_snip = verify.snip_of(COUNT_POINT)
-        if not count_snip or detect.find_snip(count_snip)[0] or attempt:
-            break
-        log.log("The upgrade buttons did not show - tapping the wall again")
+    if not click_wall(best):
+        return 0
+    time.sleep(1.0)
+    _check(stop)
 
     # add walls: one press per wall we can pay for (never more than the row has)
     for _ in range(n):
         _check(stop)
-        _press(COUNT_POINT, 0.3, stop)
+        _press(COUNT_POINT, 0.3, stop, check=False)     # no check: just press it
     _check(stop)
     ok, why = currency_ok(resource)
     if not ok:     # e.g. only one button showed up and it is the other currency
