@@ -116,7 +116,7 @@ class SettingsWindow(ctk.CTkToplevel):
         super().__init__(master)
         self.title("Macroribai — Settings")
         self.overrideredirect(True)      # no title bar; our own close button instead
-        w, h = 760, 480
+        w, h = 880, 620
         self.geometry(f"{w}x{h}+{(self.winfo_screenwidth() - w) // 2}+{(self.winfo_screenheight() - h) // 3}")
         self.configure(fg_color=CONTENT_BG)
         self.attributes("-alpha", 0.92)  # slightly see-through
@@ -634,15 +634,15 @@ class SettingsWindow(ctk.CTkToplevel):
             t = ctk.CTkFrame(tiles, fg_color=CARD_BG, corner_radius=10, border_width=1, border_color=BORDER)
             t.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 4, 0 if i == 3 else 4))
             ctk.CTkLabel(t, text=f"{icon}  {title}", text_color=MUTED, anchor="w",
-                         font=ctk.CTkFont("Segoe UI", 10)).pack(fill="x", padx=10, pady=(8, 0))
-            value = ctk.CTkLabel(t, text="-", text_color=TEXT, anchor="w", font=ctk.CTkFont("Segoe UI", 18, "bold"))
+                         font=ctk.CTkFont("Segoe UI", 10)).pack(fill="x", padx=10, pady=(6, 0))
+            value = ctk.CTkLabel(t, text="-", text_color=TEXT, anchor="w", font=ctk.CTkFont("Segoe UI", 17, "bold"))
             value.pack(fill="x", padx=10)
             sub = ctk.CTkLabel(t, text="", text_color=MUTED, anchor="w", font=ctk.CTkFont("Segoe UI", 10))
-            sub.pack(fill="x", padx=10, pady=(0, 8))
+            sub.pack(fill="x", padx=10, pady=(0, 6))
             self._tiles[i] = (value, sub)
 
         box = ctk.CTkTextbox(self.content, fg_color="white", border_width=1, border_color=BORDER, text_color=TEXT,
-                             font=ctk.CTkFont("Consolas", 11), wrap="none", activate_scrollbars=True)
+                             font=ctk.CTkFont("Consolas", 11), wrap="word", activate_scrollbars=True)
         box.pack(fill="both", expand=True, pady=(10, 0))
         tb = box._textbox
         tb.tag_configure("time", foreground="#9ca3af")
