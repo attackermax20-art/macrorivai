@@ -19,12 +19,58 @@ from . import config, device
 
 FPS = 5
 SECONDS = 300     # last 5 minutes
-VIDEO_FPS = 8           # background mode: frames kept (and saved) per second
-VIDEO_JPEG = 75         # background mode: quality of the frames kept in memory
+VIDEO_FPS = 16          # background mode: frames kept (and saved) per second at most
+VIDEO_SIZE = (1280, 720)    # background mode: size of the saved video (the live video is smaller and is scaled up)
+VIDEO_JPEG = 90         # background mode: quality of the frames kept in memory
 SIZE = (1920, 1080)
 JPEG_QUALITY = 90       # frames kept in memory
 VIDEO_QUALITY = 95      # MJPG quality in the saved file (no blurry video codec)
 OUT_DIR = os.path.join(config.ROOT, "recordings", config.INSTANCE)
+
+
+class _Mp4Writer:
+    """H.264 mp4 through PyAV: small files and quick to write, so a 5 minute video at 16 fps is ready in seconds."""
+
+    def __init__(self, base):
+        import av
+        self.av = av
+        self.path = base + ".mp4"
+        self.container = av.open(self.path, "w")
+        self.stream = self.container.add_stream("libx264", rate=VIDEO_FPS)
+        self.stream.width, self.stream.height = VIDEO_SIZE
+        self.stream.pix_fmt = "yuv420p"
+        self.stream.options = {"preset": "veryfast", "crf": "22"}
+
+    def write(self, img):
+        for pkt in self.stream.encode(self.av.VideoFrame.from_ndarray(img, format="bgr24")):
+            self.container.mux(pkt)
+
+    def close(self):
+        for pkt in self.stream.encode():
+            self.container.mux(pkt)
+        self.container.close()
+
+
+class _AviWriter:
+    """Fallback without PyAV: sharp MJPG (big files)."""
+
+    def __init__(self, base):
+        self.path = base + ".avi"
+        self.out = cv2.VideoWriter(self.path, cv2.VideoWriter_fourcc(*"MJPG"), VIDEO_FPS, VIDEO_SIZE)
+        self.out.set(cv2.VIDEOWRITER_PROP_QUALITY, VIDEO_QUALITY)
+
+    def write(self, img):
+        self.out.write(img)
+
+    def close(self):
+        self.out.release()
+
+
+def _open_writer(base):
+    try:
+        return _Mp4Writer(base)
+    except Exception:
+        return _AviWriter(base)
 
 
 class Recorder:
@@ -139,9 +185,8 @@ class Recorder:
         t_end = min(time.time(), max([vf[-1][0]] + [x[0] for x in st[-1:]] + [x[0] for x in tc[-1:]]))
         t_start = max(vf[0][0], t_end - SECONDS)
         os.makedirs(OUT_DIR, exist_ok=True)
-        path = os.path.join(OUT_DIR, time.strftime("macroribai_%Y%m%d_%H%M%S.avi"))
-        out = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"MJPG"), VIDEO_FPS, SIZE)
-        out.set(cv2.VIDEOWRITER_PROP_QUALITY, VIDEO_QUALITY)
+        writer = _open_writer(os.path.join(OUT_DIR, time.strftime("macroribai_%Y%m%d_%H%M%S")))
+        path = writer.path
         i = j = 0
         cached, base = -1, None
         try:
@@ -153,22 +198,22 @@ class Recorder:
                     j += 1
                 if i != cached:
                     base = cv2.imdecode(np.frombuffer(vf[i][1], np.uint8), cv2.IMREAD_COLOR)
-                    if base.shape[1] != SIZE[0] or base.shape[0] != SIZE[1]:
-                        base = cv2.resize(base, SIZE, interpolation=cv2.INTER_AREA)
+                    if base.shape[1] != VIDEO_SIZE[0] or base.shape[0] != VIDEO_SIZE[1]:
+                        base = cv2.resize(base, VIDEO_SIZE, interpolation=cv2.INTER_CUBIC)
                     cached = i
                 img = base.copy()
                 for tt, x, y in tc:                              # touches of the last 1.2 s
                     if t - 1.2 <= tt <= t:
-                        px, py = int(x * SIZE[0] / 1920), int(y * SIZE[1] / 1080)
-                        cv2.circle(img, (px, py), 18, (0, 0, 255), 3)
+                        px, py = int(x * VIDEO_SIZE[0] / 1920), int(y * VIDEO_SIZE[1] / 1080)
+                        cv2.circle(img, (px, py), 14, (0, 0, 255), 3)
                         cv2.circle(img, (px, py), 3, (0, 0, 255), -1)
                 label = time.strftime("%H:%M:%S", time.localtime(t)) + f".{int(t % 1 * 10)}  " \
                     + (st[j][1] if st and st[j][0] <= t else "")
-                cv2.rectangle(img, (0, 0), (SIZE[0], 34), (0, 0, 0), -1)
-                cv2.putText(img, label, (10, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
-                out.write(img)
+                cv2.rectangle(img, (0, 0), (VIDEO_SIZE[0], 30), (0, 0, 0), -1)
+                cv2.putText(img, label, (10, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (255, 255, 255), 2, cv2.LINE_AA)
+                writer.write(img)
         finally:
-            out.release()
+            writer.close()
         return path
 
     def save(self):

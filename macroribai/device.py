@@ -256,7 +256,10 @@ def look():
 
 _stream = {"on": False, "proc": None}
 _video_listeners = []
-RECORD_BITRATE = "6000000"
+# The emulator encodes the video in software, so the picture size decides the speed (measured while the screen
+# moves): 1920x1080 ~2 frames a second, 800x450 ~10, 640x360 ~16, 480x270 ~28.
+RECORD_SIZE = "640x360"
+RECORD_BITRATE = "2500000"
 RECORD_LIMIT = "170"           # screenrecord stops by itself after 3 minutes: a new one is started at once
 
 
@@ -294,7 +297,7 @@ def _video_loop():
             except DeviceError:
                 time.sleep(1.0)
         return
-    size = f"{_input.max_x + 1}x{_input.max_y + 1}" if _input else "1920x1080"
+    size = config.get("record_size") or RECORD_SIZE
     while _stream["on"]:
         proc = None
         try:
