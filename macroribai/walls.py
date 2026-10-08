@@ -10,7 +10,7 @@ import time
 
 import cv2
 import numpy as np
-from . import config, device, digits, history, log, loot, mouse, points, snips, stats, verify, vision
+from . import config, detect, device, digits, history, log, loot, mouse, points, snips, stats, verify, vision
 
 LIST_SNIP = "recommended_upgrades"     # snip = the list area
 OPEN_POINT = "recommended_upgrades"    # click point = the builder icon that opens the list
@@ -409,6 +409,24 @@ def currency_ok(resource):
     return False, f"{resource} icon not found above the button (yellow {yellow}, pink {pink})"
 
 
+def _locate_count():
+    """Where the 'Upgrade More' / 'Add Wall' button is right now (screen pixels), or None (then the fixed point is used)."""
+    snip = verify.snip_of(COUNT_POINT)
+    found = detect.locate_snip(snip) if snip else None
+    return found[1] if found else None
+
+
+def _press_count(spot, stop):
+    """Press the count button where it was found, else at its click point. Never refuses."""
+    if spot:
+        mouse.click_xy(*spot)
+    else:
+        if COUNT_POINT not in (config.get("points") or {}):
+            raise WallError(f"missing: click point '{COUNT_POINT}'")
+        mouse.click_point(COUNT_POINT)
+    time.sleep(0.6)
+
+
 def _press(name, wait, stop=None, check=True):
     """Click a point; if a snip is assigned to it, that snip must be on screen first (unless check=False)."""
     pts = config.get("points") or {}
@@ -445,9 +463,12 @@ def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
     _check(stop)
 
     # add walls: one press per wall we can pay for (never more than the row has)
-    for _ in range(n):
+    spot = None
+    for k in range(n):
         _check(stop)
-        _press(COUNT_POINT, 0.3, stop, check=False)     # no check: just press it
+        if k < 2:     # the row of buttons shifts after the first press (Upgrade More -> Add Wall): look again
+            spot = _locate_count()
+        _press_count(spot, stop)
     _check(stop)
     ok, why = currency_ok(resource)
     if not ok:     # e.g. only one button showed up and it is the other currency

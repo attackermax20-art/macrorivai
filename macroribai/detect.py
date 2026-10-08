@@ -1,4 +1,6 @@
 """Is a snip visible on screen right now? (template matching near where it was snipped)"""
+import os
+
 import cv2
 import numpy as np
 from . import config, device, snips
@@ -71,3 +73,30 @@ def find_snip(name, threshold=MATCH_THRESHOLD):
         if best >= threshold:
             break
     return best >= threshold, best
+
+
+def locate_snip(name, threshold=0.75):
+    """Where is a button that may sit at a different spot (e.g. a row of buttons that shifts)? Looks for any image of
+    the snip along the band the snip was cut from, across the whole game width. Returns (score, (x, y)) of the
+    best match centre in screen pixels, or None."""
+    region = config.get("game_region")
+    info = snips.load_all().get(name)
+    if not region or not info:
+        return None
+    gx, gy, gw, gh = region
+    best = None
+    for im in info["images"]:
+        tpl = _load(os.path.join(snips.SNIP_DIR, im["file"]))
+        scale = gw / im["base"][0]
+        if abs(scale - 1) > 0.01:
+            tpl = cv2.resize(tpl, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        th, tw = tpl.shape[:2]
+        x, y, w, h = snips.to_screen(im["rel"], region)
+        box = (gx, max(gy, y - int(h * 0.5)), gx + gw, min(gy + gh, y + h + int(h * 0.5)))
+        shot = cv2.cvtColor(np.array(device.grab(box)), cv2.COLOR_RGB2BGR)
+        if shot.shape[0] < th or shot.shape[1] < tw:
+            continue
+        _, score, _, loc = cv2.minMaxLoc(cv2.matchTemplate(shot, tpl, cv2.TM_CCOEFF_NORMED))
+        if score >= threshold and (best is None or score > best[0]):
+            best = (float(score), (box[0] + loc[0] + tw // 2, box[1] + loc[1] + th // 2))
+    return best
