@@ -439,7 +439,10 @@ if __name__ == "__main__":
     history.recover()   # a session that never closed (PC turned off, crash) gets a note in the history
     recorder = Recorder(status_fn=log.last)
     recorder.begin()   # always keeps the last minutes (even before Play); saved with Ctrl+Shift+R
-    device.add_frame_listener(recorder.push)   # background mode: the recording is what the bot sees
+    device.add_video_listener(recorder.push_video)   # background mode: live video of the emulator screen
+    device.add_frame_listener(recorder.push)         # ...or, without a decoder, the screenshots the bot takes
+    device.add_touch_listener(recorder.note_touch)   # red circles where the bot touched
+    log.add_hook(recorder.note_status)               # what the bot was doing, moment by moment
     threading.Thread(target=hotkey_watcher, daemon=True).start()
     if not config.INSTANCE:      # one watcher is enough for the whole PC
         threading.Thread(target=os_popups.watcher, daemon=True).start()   # 360 ads can cover buttons

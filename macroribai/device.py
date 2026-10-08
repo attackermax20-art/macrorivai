@@ -254,28 +254,82 @@ def look():
         _pin.frame = None
 
 
-_stream = {"on": False}
+_stream = {"on": False, "proc": None}
+_video_listeners = []
+RECORD_BITRATE = "6000000"
+RECORD_LIMIT = "170"           # screenrecord stops by itself after 3 minutes: a new one is started at once
+
+
+def add_video_listener(fn):
+    """fn(bgr_frame, time) for every frame of the live video of the emulator screen (the recorder keeps them)."""
+    _video_listeners.append(fn)
 
 
 def start_stream():
-    """Keep taking frames for as long as the bot runs (also while it replays an attack and does not look
-    at the screen itself), so the recording shows everything that happened."""
+    """Record the emulator screen as live video for as long as the bot runs (screenrecord over ADB, decoded here),
+    also while the bot replays an attack and does not look at the screen itself."""
     if _stream["on"] or not _on:
         return
     _stream["on"] = True
+    threading.Thread(target=_video_loop, daemon=True).start()
 
-    def loop():
+
+def stop_stream():
+    _stream["on"] = False
+    proc = _stream.get("proc")
+    if proc is not None and proc.poll() is None:
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+
+
+def _video_loop():
+    try:
+        import av
+    except ImportError:                                  # no decoder: keep the slow screenshots coming instead
         while _stream["on"]:
             try:
                 _grabber.get(fresh=True)
             except DeviceError:
                 time.sleep(1.0)
-
-    threading.Thread(target=loop, daemon=True).start()
-
-
-def stop_stream():
-    _stream["on"] = False
+        return
+    size = f"{_input.max_x + 1}x{_input.max_y + 1}" if _input else "1920x1080"
+    while _stream["on"]:
+        proc = None
+        try:
+            proc = subprocess.Popen(
+                [config.get("adb_path"), "-s", config.get("device"), "exec-out", "screenrecord",
+                 "--output-format=h264", "--size", size, "--bit-rate", RECORD_BITRATE,
+                 "--time-limit", RECORD_LIMIT, "-"],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=_NO_WINDOW)
+            _stream["proc"] = proc
+            codec = av.CodecContext.create("h264", "r")
+            got = False
+            while _stream["on"]:
+                chunk = proc.stdout.read1(65536)         # whatever has arrived: never wait for a full block
+                if not chunk:
+                    break
+                for pkt in codec.parse(chunk):
+                    for frame in codec.decode(pkt):
+                        got = True
+                        t = time.time()
+                        img = frame.to_ndarray(format="bgr24")
+                        for fn in list(_video_listeners):
+                            try:
+                                fn(img, t)
+                            except Exception:
+                                pass
+            if not got:
+                time.sleep(2.0)                          # screenrecord did not start: do not spin
+        except Exception:
+            time.sleep(2.0)
+        finally:
+            if proc is not None and proc.poll() is None:
+                try:
+                    proc.terminate()
+                except OSError:
+                    pass
 
 
 def _region_rgb(frame, snap, region):
@@ -536,8 +590,21 @@ def zoom_wheel(delta):
         pinch(int(mx * 0.08) + span, int(mx * 0.08), 0.2, 5)
 
 
+_touch_listeners = []
+
+
+def add_touch_listener(fn):
+    """fn(time, x, y) for every touch the bot makes (emulator pixels)."""
+    _touch_listeners.append(fn)
+
+
 def _mark(ex, ey):
     now = time.time()
+    for fn in list(_touch_listeners):
+        try:
+            fn(now, ex, ey)
+        except Exception:
+            pass
     _marks[:] = [m for m in _marks if now - m[0] < 3.0][-30:]
     _marks.append((now, ex, ey))
 

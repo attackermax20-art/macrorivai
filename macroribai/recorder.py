@@ -19,6 +19,8 @@ from . import config, device
 
 FPS = 5
 SECONDS = 300     # last 5 minutes
+VIDEO_FPS = 8           # background mode: frames kept (and saved) per second
+VIDEO_JPEG = 75         # background mode: quality of the frames kept in memory
 SIZE = (1920, 1080)
 JPEG_QUALITY = 90       # frames kept in memory
 VIDEO_QUALITY = 95      # MJPG quality in the saved file (no blurry video codec)
@@ -30,6 +32,10 @@ class Recorder:
         """status_fn() -> str shown on every frame (e.g. the bot's current status)."""
         self.status_fn = status_fn or (lambda: "")
         self.frames = collections.deque(maxlen=FPS * SECONDS)   # (timestamp, jpeg bytes)
+        self.vframes = collections.deque()        # background mode: (time, jpeg of the plain emulator frame)
+        self.status = collections.deque(maxlen=6000)    # (time, status text)
+        self.touches = collections.deque(maxlen=6000)   # (time, x, y) of the bot's touches
+        self._vlast = 0.0
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread = None
@@ -40,6 +46,7 @@ class Recorder:
         """Start a fresh recording (called on Play). Old frames are dropped."""
         with self._lock:
             self.frames.clear()
+            self.vframes.clear()
         self._active.set()
         if self._thread is None:
             self._thread = threading.Thread(target=self._run, daemon=True)
@@ -98,31 +105,79 @@ class Recorder:
                 else:
                     next_t = time.time()  # running behind: don't try to catch up
 
-    def push(self, frame):
-        """Background mode: one emulator frame the bot just looked at (called for every new frame)."""
-        if not self._active.is_set():
+    # ---- background mode (ADB): live video + a timeline of statuses and touches, put together when saving ----
+    def note_status(self, msg):
+        self.status.append((time.time(), str(msg)))
+
+    def note_touch(self, t, x, y):
+        self.touches.append((t, x, y))
+
+    def push_video(self, frame, t):
+        """One frame of the live video of the emulator (about 30 a second; at most VIDEO_FPS are kept)."""
+        if not self._active.is_set() or t - self._vlast < 1.0 / VIDEO_FPS - 0.005:
             return
-        img = frame if frame.shape[1] == SIZE[0] and frame.shape[0] == SIZE[1] else             cv2.resize(frame, SIZE, interpolation=cv2.INTER_AREA)
-        img = img.copy()
-        sx, sy = SIZE[0] / frame.shape[1], SIZE[1] / frame.shape[0]
-        for age, x, y in device.recent_touches():            # where the bot touched the game
-            cv2.circle(img, (int(x * sx), int(y * sy)), 18, (0, 0, 255), 3)
-            cv2.circle(img, (int(x * sx), int(y * sy)), 3, (0, 0, 255), -1)
-        now = time.time()
-        label = time.strftime("%H:%M:%S", time.localtime(now)) + f".{int(now % 1 * 10)}  " + (self.status_fn() or "")
-        cv2.rectangle(img, (0, 0), (SIZE[0], 34), (0, 0, 0), -1)
-        cv2.putText(img, label, (10, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
-        ok, jpg = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
+        self._keep(frame, t)
+
+    def push(self, frame):
+        """A screenshot the bot took (only used when there is no live video, e.g. no decoder)."""
+        if self._active.is_set() and time.time() - self._vlast > 3.0:
+            self._keep(frame, time.time())
+
+    def _keep(self, frame, t):
+        ok, jpg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, VIDEO_JPEG])
         if ok:
             with self._lock:
-                self.frames.append((now, jpg.tobytes()))
-                while self.frames and now - self.frames[0][0] > SECONDS:
-                    self.frames.popleft()
+                self._vlast = t
+                self.vframes.append((t, jpg.tobytes()))
+                while self.vframes and t - self.vframes[0][0] > SECONDS + 5:
+                    self.vframes.popleft()
+
+    def _save_video(self, vf):
+        """Constant-speed video from the kept frames: every moment shows the latest frame at that time, the time,
+        what the bot was doing, and a red circle where it touched."""
+        st, tc = list(self.status), list(self.touches)
+        t_end = min(time.time(), max([vf[-1][0]] + [x[0] for x in st[-1:]] + [x[0] for x in tc[-1:]]))
+        t_start = max(vf[0][0], t_end - SECONDS)
+        os.makedirs(OUT_DIR, exist_ok=True)
+        path = os.path.join(OUT_DIR, time.strftime("macroribai_%Y%m%d_%H%M%S.avi"))
+        out = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"MJPG"), VIDEO_FPS, SIZE)
+        out.set(cv2.VIDEOWRITER_PROP_QUALITY, VIDEO_QUALITY)
+        i = j = 0
+        cached, base = -1, None
+        try:
+            for k in range(int((t_end - t_start) * VIDEO_FPS) + 1):
+                t = t_start + k / VIDEO_FPS
+                while i + 1 < len(vf) and vf[i + 1][0] <= t:
+                    i += 1
+                while j + 1 < len(st) and st[j + 1][0] <= t:
+                    j += 1
+                if i != cached:
+                    base = cv2.imdecode(np.frombuffer(vf[i][1], np.uint8), cv2.IMREAD_COLOR)
+                    if base.shape[1] != SIZE[0] or base.shape[0] != SIZE[1]:
+                        base = cv2.resize(base, SIZE, interpolation=cv2.INTER_AREA)
+                    cached = i
+                img = base.copy()
+                for tt, x, y in tc:                              # touches of the last 1.2 s
+                    if t - 1.2 <= tt <= t:
+                        px, py = int(x * SIZE[0] / 1920), int(y * SIZE[1] / 1080)
+                        cv2.circle(img, (px, py), 18, (0, 0, 255), 3)
+                        cv2.circle(img, (px, py), 3, (0, 0, 255), -1)
+                label = time.strftime("%H:%M:%S", time.localtime(t)) + f".{int(t % 1 * 10)}  " \
+                    + (st[j][1] if st and st[j][0] <= t else "")
+                cv2.rectangle(img, (0, 0), (SIZE[0], 34), (0, 0, 0), -1)
+                cv2.putText(img, label, (10, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
+                out.write(img)
+        finally:
+            out.release()
+        return path
 
     def save(self):
         """Write the buffered minute to recordings/macroribai_YYYYmmdd_HHMMSS.avi (sharp MJPG). Returns path or None."""
         with self._lock:
             frames = list(self.frames)
+            vf = list(self.vframes)
+        if vf:                                           # background mode: video
+            return self._save_video(vf)
         if not frames:
             return None
         os.makedirs(OUT_DIR, exist_ok=True)
