@@ -203,7 +203,7 @@ def flush_walls():
             continue
         rows.append(f"{ICON[res]} {res.upper()} UPGRADES")
         for n, each in mine:
-            rows.append(f"   • {n}× wall @ {each:,} each  →  {ICON[res]} {n * each:,}")
+            rows.append(f"   • {n}× wall @ {each:,} each  {ICON[res]} {n * each:,}")
         sub = sum(n * each for n, each in mine)
         spent[res] += sub
         total_walls += sum(n for n, _ in mine)

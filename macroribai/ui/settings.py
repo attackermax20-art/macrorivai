@@ -4,6 +4,7 @@ Pages: Game Screen (detect/clear area) · Snips · Click Points
 (each list: create, preview, rename, redo, delete).
 """
 import os
+import re
 import threading
 import tkinter as tk
 import tkinter.font as tkfont
@@ -645,13 +646,15 @@ class SettingsWindow(ctk.CTkToplevel):
                              font=ctk.CTkFont("Consolas", 11), wrap="word", activate_scrollbars=True)
         box.pack(fill="both", expand=True, pady=(10, 0))
         tb = box._textbox
+        tb.configure(tabs=("96", "236", "366", "496", "626", "756"))
         tb.tag_configure("time", foreground="#9ca3af")
         tb.tag_configure("day", foreground="#0e9696", font=("Consolas", 12, "bold"))
-        tb.tag_configure("rail", foreground="#9ca3af")
-        tb.tag_configure("started", foreground="#16a34a", font=("Consolas", 11, "bold"))
-        tb.tag_configure("report", foreground="#0e9696", font=("Consolas", 11, "bold"))
-        tb.tag_configure("wall", foreground="#92400e", font=("Consolas", 11, "bold"))
-        tb.tag_configure("head", font=("Consolas", 11, "bold"))
+        tb.tag_configure("panel", background="#f1f4f7")
+        tb.tag_configure("gap", font=("Consolas", 4))
+        tb.tag_configure("started", background="#dff5e8", foreground="#15803d", font=("Consolas", 11, "bold"))
+        tb.tag_configure("report", background="#dcf3f3", foreground="#0e7c7c", font=("Consolas", 11, "bold"))
+        tb.tag_configure("wall", background="#f8e9da", foreground="#92400e", font=("Consolas", 11, "bold"))
+        tb.tag_configure("head", background="#e8ecf0", font=("Consolas", 11, "bold"))
         for icon, color in self.TAG_COLORS.items():
             tb.tag_configure(f"ev{icon}", foreground=color, font=("Consolas", 11, "bold"))
         self._log_box = box
@@ -705,35 +708,45 @@ class SettingsWindow(ctk.CTkToplevel):
         self.after(1000, lambda: self._refresh_log(status_log))
 
     def _fill_history(self, box, lines):
-        """Show the history with colours: times grey, each kind of event in its own colour, boxes with a rail."""
+        """Show the history with colours and real columns (tab stops, so emoji of any width still line up):
+        times grey, each kind of event in its own colour, session / wall / report boxes as shaded panels."""
         tb = box._textbox
         at_end = box.yview()[1] > 0.98
         box.configure(state="normal")
         tb.delete("1.0", "end")
-        kind = None                                       # which box we are inside (title decides the colour)
+        kind = None                                       # which box we are inside (its title decides the colour)
+        split = lambda text: "\t".join(re.split(r"\s{2,}", text.strip()))      # noqa: E731
         for raw in lines:
             line = raw.rstrip("\n")
-            tags = ()
-            if line.startswith(("┌", "├", "└")):
-                tags, kind = ("rail",), (None if line.startswith("└") else kind)
-            elif line.startswith("│"):
-                if kind is None:
-                    kind = "started" if "SESSION STARTED" in line else "report" if "SESSION REPORT" in line \
-                        else "wall" if "WALL UPGRADE" in line else "head"
-                    tags = (kind,)
+            if line.startswith(("┌", "└")):
+                kind = None
+                tb.insert("end", "\n", ("gap",))
+                continue
+            if line.startswith(("├", "═")):
+                continue
+            if line.startswith("│"):
+                content = line[1:]
+                if kind is None:                           # the first row of a box is its title
+                    kind = ("started" if "SESSION STARTED" in content else "report" if "SESSION REPORT" in content
+                            else "wall" if "WALL UPGRADE" in content else "head")
+                    tb.insert("end", " " + content.strip() + "\n", (kind,))
                 else:
-                    tags = ()
-            elif line.startswith(("═", "  📅")):
-                tags = ("day",)
-            tb.insert("end", line + "\n", tags)
-            if not tags and line[:2].isdigit() and len(line) > 12 and line[8:12].strip() in ("AM", "PM", ""):
-                ln = int(tb.index("end-1c").split(".")[0]) - 1
+                    tb.insert("end", "\t" + split(content) + "\n" if content.strip() else "\n", ("panel",))
+                continue
+            if line.startswith("  📅"):
+                tb.insert("end", line.strip() + "\n", ("day",))
+                continue
+            if line[:2].isdigit() and len(line) > 12 and line[8:12].strip() in ("AM", "PM"):   # an event line
+                parts = re.split(r"\s{2,}", line[11:].strip())
+                ln = int(tb.index("end-1c").split(".")[0])
+                tb.insert("end", line[:11] + "\t" + "\t".join(parts) + "\n")
                 tb.tag_add("time", f"{ln}.0", f"{ln}.11")
-                body = line[11:].strip()
                 for icon in self.TAG_COLORS:
-                    if body.startswith(icon):
-                        tb.tag_add(f"ev{icon}", f"{ln}.14", f"{ln}.{min(len(line), 14 + 17)}")
+                    if parts[0].startswith(icon):
+                        tb.tag_add(f"ev{icon}", f"{ln}.12", f"{ln}.{12 + len(parts[0])}")
                         break
+                continue
+            tb.insert("end", line + "\n")
         box.configure(state="disabled")
         if at_end or not self._log_filled:
             box.see("end")
