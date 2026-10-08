@@ -2,7 +2,9 @@
 screen center (left when the bubble is on the right half, right when on the left half).
 Drag the bubble to move it. While expanded, a one-line status (what the bot is doing now) shows under (or above) it."""
 import os
+import re
 import tkinter as tk
+import tkinter.font as tkfont
 
 from PIL import Image, ImageDraw, ImageTk
 
@@ -26,6 +28,60 @@ GAP = 6
 PAD = 4                  # margin so circle edges are not clipped
 STATUS_H = 18
 STATUS_FONT = ("Segoe UI", 8, "bold")
+COMPACT_LOGO = 30        # background mode: small logo + one status pill
+PILL_H = 24
+PILL_MAX = 250
+PILL_BG = "#1b2029"
+DOTS = {"idle": "#8b93a1", "run": "#3ddc84", "pause": "#ffb020"}
+
+
+def _k(text):
+    """'1,411,655' -> '1.4M', '18,695' -> '18.7K', '?' stays."""
+    try:
+        n = int(text.replace(",", ""))
+    except ValueError:
+        return text
+    if n >= 1_000_000:
+        return f"{n / 1_000_000:.1f}".rstrip("0").rstrip(".") + "M"
+    if n >= 1_000:
+        return f"{n / 1_000:.1f}".rstrip("0").rstrip(".") + "K"
+    return str(n)
+
+
+def short_status(msg):
+    """A status line as a short, friendly phrase for the small pill."""
+    m = re.search(r"G ([\d,?]+) · E ([\d,?]+) · D ([\d,?]+)", msg)
+    if m and (msg.startswith("Base ") or msg.startswith("My loot")):
+        label = "My loot" if msg.startswith("My loot") else "Loot"
+        return f"{label}: G {_k(m.group(1))} · E {_k(m.group(2))} · D {_k(m.group(3))}"
+    rules = [
+        (r"^(.*?)(?: \(.*\))? - stopped$", lambda m: "Stopped: " + m.group(1)),
+        (r"^Target found", "Target found!"),
+        (r"^Performing attack", "Attacking…"),
+        (r"^Attack deployed", "Attack deployed"),
+        (r"^Destruction: (\d+)%", lambda m: f"Destroyed {m.group(1)}%"),
+        (r"^Waiting for enemy base", "Searching for a base…"),
+        (r"^Loot too low", "Next base…"),
+        (r"^Zooming out", "Getting ready…"),
+        (r"^Clicking (attack|Find a Match|Attack)", "Starting an attack…"),
+        (r"^(Checking|Scanning)", "Looking at the screen…"),
+        (r"^Upgrading walls with (\w+)", lambda m: f"Upgrading walls ({m.group(1)})…"),
+        (r"^Upgraded (\d+) wall", lambda m: f"Upgraded {m.group(1)} wall(s)"),
+        (r"^(Battle ended|Reached \d+%)", "Ending the battle…"),
+        (r"^Back home", "Back home"),
+        (r"^Looking for", "Started"),
+        (r"^Macroribai ready", "Ready"),
+        (r"^Paused", "Paused"),
+        (r"^Resumed", "Resumed"),
+        (r"^Stopped", "Stopped"),
+        (r"^Reward:", "Picking a reward…"),
+        (r"^Background mode", "Background mode"),
+    ]
+    for pattern, out in rules:
+        m = re.search(pattern, msg)
+        if m:
+            return out(m) if callable(out) else out
+    return msg if len(msg) <= 40 else msg[:38] + "…"
 
 
 _gear_cache = {}
@@ -94,6 +150,11 @@ class ChatHead(tk.Tk):
         super().__init__()
         self.buttons = buttons
         self.expanded = False
+        self.compact = False           # background mode: small logo + status pill when not expanded
+        self._pill_text = "Ready"
+        self._dot = DOTS["idle"]
+        self._pill_rect = None
+        self._font = tkfont.Font(family="Segoe UI", size=9, weight="bold")
         self._press = None
 
         self.overrideredirect(True)
@@ -109,18 +170,34 @@ class ChatHead(tk.Tk):
         self.canvas.bind("<Motion>", self._on_motion)
         self.canvas.bind("<Leave>", lambda e: self._hover(None))
 
-        self.h = BUBBLE + 2 * PAD
         self._cx = self.winfo_screenwidth() - 20 - BUBBLE / 2   # bubble center x on screen (fixed)
         self._open_left = True
         self._top = int(self.winfo_screenheight() * 0.4)
         self._hovered = None
         self._button_state = {}   # index -> (icon, active) set via set_button()
-        self._logo = self._load_logo()
+        self._logos = {}
         self._build_log_panel()
         self._render()
         self.after(100, self._poll_log)
 
-    def _load_logo(self):
+    @property
+    def h(self):
+        return self._bsize() + 2 * PAD
+
+    def _compact_view(self):
+        return self.compact and not self.expanded
+
+    def _bsize(self):
+        return COMPACT_LOGO if self._compact_view() else BUBBLE
+
+    @property
+    def _logo(self):
+        size = self._bsize()
+        if size not in self._logos:
+            self._logos[size] = self._load_logo(size)
+        return self._logos[size]
+
+    def _load_logo(self, BUBBLE=BUBBLE):
         """Logo centered on the face, white ring baked in, smooth edge; outside pixels = KEY (see-through)."""
         try:
             src = Image.open(LOGO_SRC).convert("RGBA")
@@ -187,11 +264,25 @@ class ChatHead(tk.Tk):
         lines = log.drain()
         if lines:
             self._status = lines[-1]  # only what is happening now
+            text = short_status(self._status)
+            if text != self._pill_text:
+                self._pill_text = text
+                if self._compact_view():
+                    self._render()
             self._place_log_panel()
         self.after(100, self._poll_log)
 
     # ---------- layout ----------
+    def _text_left(self):
+        """Background mode: the pill grows toward the middle of the screen."""
+        return self._cx > self.winfo_screenwidth() / 2
+
+    def _pill_len(self):
+        return min(PILL_MAX, self._font.measure(self._pill_text) + 34)
+
     def _width(self):
+        if self._compact_view():
+            return 2 * PAD + COMPACT_LOGO + 6 + self._pill_len()
         n = len(self.buttons) if self.expanded else 0
         return BUBBLE + 2 * PAD + n * (BTN + GAP)
 
@@ -213,9 +304,27 @@ class ChatHead(tk.Tk):
         return [(first + i * step, cy) for i in range(len(self.buttons))]
 
     def _bubble_center(self):
+        if self._compact_view():
+            if self._text_left():
+                return self._width() - PAD - COMPACT_LOGO / 2, self.h / 2
+            return PAD + COMPACT_LOGO / 2, self.h / 2
         if self.expanded and not self._open_left:
             return PAD + BUBBLE / 2, self.h / 2
         return self._width() - PAD - BUBBLE / 2, self.h / 2
+
+    def set_compact(self, on):
+        """Background mode on/off (UI thread only): small logo + status pill instead of the big bubble."""
+        if on != self.compact:
+            self.compact = on
+            self._render()
+
+    def set_state(self, state):
+        """'idle' / 'run' / 'pause': colour of the dot in the pill."""
+        color = DOTS.get(state, DOTS["idle"])
+        if color != self._dot:
+            self._dot = color
+            if self._compact_view():
+                self._draw()
 
     def set_button(self, index, icon=None, active=False):
         """Change a button's icon / highlight (UI thread only). Redraws only if something changed."""
@@ -238,18 +347,42 @@ class ChatHead(tk.Tk):
                 c.create_oval(x - r, y - r, x + r, y + r, fill=fill, outline=outline, width=2)
                 _draw_icon(c, icon, x, y, fill)
         x, y = self._bubble_center()
-        r = BUBBLE / 2
+        r = self._bsize() / 2
+        if self._compact_view():
+            self._draw_pill(c, x, y, r)
         if self._logo:
             c.create_image(int(x - r), int(y - r), image=self._logo, anchor="nw")
         else:
             c.create_oval(x - r, y - r, x + r, y + r, fill="#12b8b8", outline="white", width=2)
             c.create_text(x, y, text="M", fill="white", font=("Segoe UI", 15, "bold"))
 
+    def _draw_pill(self, c, bx, by, r):
+        """Rounded dark pill behind the logo with a state dot and the short status text."""
+        left = self._text_left()
+        w = self._width()
+        x0, x1 = (PAD, bx) if left else (bx, w - PAD)
+        y0, y1 = by - PILL_H / 2, by + PILL_H / 2
+        self._pill_rect = (x0, y0, x1, y1)
+        c.create_oval(x0, y0, x0 + PILL_H, y1, fill=PILL_BG, outline=PILL_BG)
+        c.create_oval(x1 - PILL_H, y0, x1, y1, fill=PILL_BG, outline=PILL_BG)
+        c.create_rectangle(x0 + PILL_H / 2, y0, x1 - PILL_H / 2, y1, fill=PILL_BG, outline=PILL_BG)
+        tx0 = x0 + 8 if left else bx + r + 4
+        tx1 = bx - r - 4 if left else x1 - 8
+        c.create_oval(tx0, by - 3, tx0 + 6, by + 3, fill=self._dot, outline=self._dot)
+        text, room = self._pill_text, tx1 - tx0 - 12
+        while len(text) > 3 and self._font.measure(text) > room:
+            text = text[:-2].rstrip() + "…" if not text.endswith("…") else text[:-2] + "…"
+        c.create_text(tx0 + 12, by, text=text, anchor="w", fill="white", font=self._font)
+
     # ---------- hit testing ----------
     def _hit(self, ex, ey):
         bx, by = self._bubble_center()
-        if (ex - bx) ** 2 + (ey - by) ** 2 <= (BUBBLE / 2) ** 2:
+        if (ex - bx) ** 2 + (ey - by) ** 2 <= (self._bsize() / 2) ** 2:
             return "bubble"
+        if self._compact_view() and self._pill_rect:
+            x0, y0, x1, y1 = self._pill_rect
+            if x0 <= ex <= x1 and y0 <= ey <= y1:
+                return "bubble"
         if self.expanded:
             for i, (x, y) in enumerate(self._btn_centers()):
                 if (ex - x) ** 2 + (ey - y) ** 2 <= (BTN / 2) ** 2:

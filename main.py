@@ -411,6 +411,11 @@ if __name__ == "__main__":
         except queue.Empty:
             pass
         # Play shows Stop while the bot runs; Pause is highlighted while paused
+        app.set_state("pause" if bot_running.is_set() and bot_pause.is_set()
+                      else "run" if bot_running.is_set() else "idle")
+        app._tick = getattr(app, "_tick", 0) + 1
+        if app._tick % 10 == 1:                 # about once a second: background mode switch -> small pill
+            app.set_compact(bool(config.get("adb_mode")))
         app.set_button(0, "■" if bot_running.is_set() else "▶")
         app.set_button(1, "⏸", active=bot_running.is_set() and bot_pause.is_set())
         app.after(100, poll_results)
