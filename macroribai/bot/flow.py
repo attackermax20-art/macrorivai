@@ -449,10 +449,16 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
     no_end = {"gold": n, ...}: when the base found has at least this much of any one, don't auto end."""
     rounds = 0
     fails = 0
+    deployed = False     # this battle already got its attack (the button also says End Battle once the troops are gone)
 
     def do_stage(stage):
         """Run one step from the detected screen. True = went fine, False = something didn't work."""
-        nonlocal rounds
+        nonlocal rounds, deployed
+        if stage in ("home", "find_match", "confirm", "search", "return_home"):
+            deployed = False                         # a new battle starts from here
+        if stage == "battle_new" and deployed:
+            log.log("Attack already deployed in this battle - not deploying again")
+            stage = "battle"
         if stage == "reload":
             point = _point("Connection_lost_reload", "connection_lost_reload")
             if not point or not verify.click(point, lambda: checkpoint(stop, pause), label="Reload",
@@ -471,7 +477,10 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
         if stage == "battle":
             return bool(run_battle(stop, pause, end_pct, read_percent, event))
         if stage == "battle_new":
-            return bool(run_attack(stop, pause, attack, event) and run_battle(stop, pause, end_pct, read_percent, event))
+            if not run_attack(stop, pause, attack, event):
+                return False
+            deployed = True
+            return bool(run_battle(stop, pause, end_pct, read_percent, event))
         if stage != "search":
             step = {"home": 0, "find_match": 1, "confirm": 2}[stage]
             if not run_start_sequence(stop, pause, from_step=step, read_home_loot=read_home_loot,
@@ -491,10 +500,12 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
             pct = None
         if not run_attack(stop, pause, attack, event):
             return False
+        deployed = True
         history.attack(found if isinstance(found, dict) else None, _recording_text(attack))
         if not run_battle(stop, pause, pct, read_percent, event):
             return False
         rounds += 1
+        deployed = False
         log.log(f"Attack #{rounds} done")
         stats.attack_done()
         return True
