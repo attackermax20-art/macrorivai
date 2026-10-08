@@ -386,7 +386,7 @@ def read_upgrade_price(with_red=False, resource="gold"):
     return (value, price_is_red(img)) if with_red else value
 
 
-def currency_ok(resource):
+def currency_ok(resource, center=None):
     """The Gold and Elixir upgrade buttons look the same; only the price icon above them differs
     (yellow coin / pink drop). Check that colour just above the button we are about to press.
     Returns (ok, message)."""
@@ -395,6 +395,8 @@ def currency_ok(resource):
     if not region or not info:
         return True, "no button snip to check"          # nothing to compare with: as before
     x, y, w, h = snips.to_screen(info["images"][0]["rel"], region)
+    if center:                                           # the button is somewhere else than where it was snipped
+        x, y = int(center[0] - w / 2), int(center[1] - h / 2)
     # the icon sits at the button's top-right corner, next to the price
     top, bottom = max(region[1], int(y - h * 0.20)), int(y + h * 0.12)
     left, right = int(x + w * 0.72), int(x + w * 0.98)
@@ -407,6 +409,16 @@ def currency_ok(resource):
     if want >= 20 and want > other * 2:
         return True, f"{resource} icon found"
     return False, f"{resource} icon not found above the button (yellow {yellow}, pink {pink})"
+
+
+def _find_pay_button(resource):
+    """The Upgrade button that pays with `resource`, wherever the row of buttons has put it: every button that looks
+    like it is tried, the one whose price icon has the right colour (coin / drop) wins. Returns (x, y) or None."""
+    snip = PAY_SNIP[resource]
+    for _score, spot in detect.locate_snip_all(snip):
+        if currency_ok(resource, spot)[0]:
+            return spot
+    return None
 
 
 def _locate_count():
@@ -470,12 +482,17 @@ def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
             spot = _locate_count()
         _press_count(spot, stop)
     _check(stop)
-    ok, why = currency_ok(resource)
+    pay_spot = _find_pay_button(resource)
+    ok, why = (True, "") if pay_spot else currency_ok(resource)     # not found by picture: the old fixed spot
     if not ok:     # e.g. only one button showed up and it is the other currency
         log.log(f"Not pressing Upgrade: {why}")
         return 0
     log.log(f"Upgrading {n} wall(s) with {resource} ({price * n:,})")
-    _press(PAY_POINT[resource], 1.2, stop)
+    if pay_spot:
+        mouse.click_xy(*pay_spot)
+        time.sleep(1.2)
+    else:
+        _press(PAY_POINT[resource], 1.2, stop)
     _check(stop)
     # the confirm window shows the total: it must be exactly price x walls before pressing Okay
     total = read_confirm_price()

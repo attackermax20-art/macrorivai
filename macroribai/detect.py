@@ -75,6 +75,41 @@ def find_snip(name, threshold=MATCH_THRESHOLD):
     return best >= threshold, best
 
 
+def locate_snip_all(name, threshold=0.7):
+    """Every place along the snip's band where one of its images matches (best first, neighbours merged):
+    [(score, (x, y))] in screen pixels. For rows of similar buttons (e.g. the Gold and Elixir Upgrade buttons)."""
+    region = config.get("game_region")
+    info = snips.load_all().get(name)
+    if not region or not info:
+        return []
+    gx, gy, gw, gh = region
+    hits = []
+    for im in info["images"]:
+        tpl = _load(os.path.join(snips.SNIP_DIR, im["file"]))
+        scale = gw / im["base"][0]
+        if abs(scale - 1) > 0.01:
+            tpl = cv2.resize(tpl, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        th, tw = tpl.shape[:2]
+        x, y, w, h = snips.to_screen(im["rel"], region)
+        box = (gx, max(gy, y - int(h * 0.5)), gx + gw, min(gy + gh, y + h + int(h * 0.5)))
+        shot = cv2.cvtColor(np.array(device.grab(box)), cv2.COLOR_RGB2BGR)
+        if shot.shape[0] < th or shot.shape[1] < tw:
+            continue
+        res = cv2.matchTemplate(shot, tpl, cv2.TM_CCOEFF_NORMED)
+        for _ in range(6):                                   # the best few places, each only once
+            _, score, _, loc = cv2.minMaxLoc(res)
+            if score < threshold:
+                break
+            hits.append((float(score), (box[0] + loc[0] + tw // 2, box[1] + loc[1] + th // 2)))
+            x0, y0 = max(0, loc[0] - tw // 2), max(0, loc[1] - th // 2)
+            res[y0:loc[1] + th // 2 + 1, x0:loc[0] + tw // 2 + 1] = -1
+    merged = []
+    for score, (cx, cy) in sorted(hits, reverse=True):
+        if all(abs(cx - mx) > 40 or abs(cy - my) > 40 for _, (mx, my) in merged):
+            merged.append((score, (cx, cy)))
+    return merged
+
+
 def locate_snip(name, threshold=0.75):
     """Where is a button that may sit at a different spot (e.g. a row of buttons that shifts)? Looks for any image of
     the snip along the band the snip was cut from, across the whole game width. Returns (score, (x, y)) of the
