@@ -134,6 +134,7 @@ if __name__ == "__main__":
         def work():
             try:
                 device.begin()      # background mode (ADB) or screen + mouse: fixed for this whole run
+                device.start_stream()   # background mode: keep frames coming for the recording
                 flow.run_loop(bot_stop, bot_pause, mins, mode, attack, end_pct, read_enemy_loot, show_loot,
                               read_battle_percent, on_target=lambda: winsound.MessageBeep(winsound.MB_ICONASTERISK),
                               read_home_loot=read_home_loot, show_home_loot=show_home_loot, stop_at=stop_at,
@@ -144,6 +145,7 @@ if __name__ == "__main__":
                 log.log(f"Error: {e}")
             finally:
                 bot_running.clear()
+                device.stop_stream()
                 if device.on():
                     device.release_all()    # never leave a finger down
                 if not bot_stop.is_set():   # stopped by an error (not by you / auto stop): keep the last 5 min

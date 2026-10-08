@@ -252,6 +252,30 @@ def look():
         _pin.frame = None
 
 
+_stream = {"on": False}
+
+
+def start_stream():
+    """Keep taking frames for as long as the bot runs (also while it replays an attack and does not look
+    at the screen itself), so the recording shows everything that happened."""
+    if _stream["on"] or not _on:
+        return
+    _stream["on"] = True
+
+    def loop():
+        while _stream["on"]:
+            try:
+                _grabber.get(fresh=True)
+            except DeviceError:
+                time.sleep(1.0)
+
+    threading.Thread(target=loop, daemon=True).start()
+
+
+def stop_stream():
+    _stream["on"] = False
+
+
 def _region_rgb(frame, snap, region):
     """The frame scaled to the size of the game area on screen (what snips and digits were made from)."""
     key = (snap, tuple(region))
