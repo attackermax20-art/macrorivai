@@ -707,8 +707,7 @@ class SettingsWindow(ctk.CTkToplevel):
             os.startfile(status_log.LOG_FILE)
 
     def _clear_log(self, status_log):
-        if messagebox.askyesno("Clear", "Delete everything in this file?
-This cannot be undone.", parent=self):
+        if messagebox.askyesno("Clear", "Delete everything in this file?\nThis cannot be undone.", parent=self):
             try:
                 open(status_log.LOG_FILE, "w", encoding="utf-8").close()
             except OSError:
