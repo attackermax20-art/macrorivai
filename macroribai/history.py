@@ -1,0 +1,266 @@
+"""History log for the user: logs/history_log.txt - a readable story of every session (what was found, attacked,
+gained, upgraded, why it stopped) ending with a summary report. Separate from logs/macroribai.log, which is
+the technical log.
+"""
+import os
+import threading
+import time
+
+from . import log
+
+HISTORY_FILE = os.path.join(log.LOG_DIR, "history_log.txt")
+LOG_FILE = HISTORY_FILE      # same name the Settings log viewer uses
+MAX_BYTES = 5_000_000
+WIDTH = 64
+ICON = {"gold": "🪙", "elixir": "🧪", "dark": "🟣"}
+_lock = threading.RLock()
+_session = None            # the running session's numbers, or None
+_prev_mine = None          # my loot at the previous attack (for the storage gain)
+_walls = []                # [(resource, walls, price each)] waiting for the next summary box
+_problem = ""              # the last "... - stopped" / error line of the session
+_day = None
+
+
+# ---------------------------------------------------------------------------------------------
+# writing
+# ---------------------------------------------------------------------------------------------
+def _write(text):
+    global _day
+    try:
+        with _lock:
+            os.makedirs(log.LOG_DIR, exist_ok=True)
+            if os.path.exists(HISTORY_FILE) and os.path.getsize(HISTORY_FILE) > MAX_BYTES:
+                os.replace(HISTORY_FILE, HISTORY_FILE + ".old")
+            today = time.strftime("%Y-%m-%d")
+            lines = []
+            if today != _day:
+                _day = today
+                lines += ["", "═" * WIDTH, f"  📅  {time.strftime('%A, %d %B %Y')}", "═" * WIDTH]
+            lines.append(text)
+            with open(HISTORY_FILE, "a", encoding="utf-8") as f:
+                f.write("\n".join(lines) + "\n")
+    except OSError:
+        pass     # logging must never break the bot
+
+
+def _stamp():
+    return time.strftime("%I:%M:%S %p")
+
+
+def event(icon, label, text=""):
+    """One line: time · icon label · text."""
+    _write(f"{_stamp()}   {icon} {label:<15}{text}".rstrip())
+
+
+def _box(title, rows, foot=None):
+    """A box with a title and rows (the right side is open, so emoji widths never misalign it)."""
+    out = ["", "┌" + "─" * (WIDTH - 1), f"│  {title}", "├" + "─" * (WIDTH - 1)]
+    out += [f"│  {r}" if r else "│" for r in rows]
+    if foot:
+        out += ["├" + "─" * (WIDTH - 1)] + [f"│  {r}" for r in foot]
+    out += ["└" + "─" * (WIDTH - 1)]
+    _write("\n".join(out))
+
+
+def _n(v):
+    return f"{v:,}" if v is not None else "?"
+
+
+def _short(v):
+    a = abs(v)
+    if a >= 1_000_000:
+        s = f"{a / 1_000_000:.2f}".rstrip("0").rstrip(".") + "M"
+    elif a >= 1_000:
+        s = f"{a / 1_000:.1f}".rstrip("0").rstrip(".") + "K"
+    else:
+        s = str(a)
+    return ("+" if v > 0 else "-" if v < 0 else "") + s
+
+
+def _loot(d, sep="   "):
+    return sep.join(f"{ICON[k]} {_n(d.get(k))}" for k in ("gold", "elixir", "dark"))
+
+
+def _dur(seconds):
+    s = int(seconds)
+    return f"{s // 3600}h {s % 3600 // 60:02d}m {s % 60:02d}s"
+
+
+# ---------------------------------------------------------------------------------------------
+# session
+# ---------------------------------------------------------------------------------------------
+def session_start(info):
+    """info: {"looking": text, "attack": text, "extra": [text, ...]} shown in the start box."""
+    global _session, _prev_mine, _walls, _problem
+    with _lock:
+        if _session:
+            session_end("The previous session never closed")
+        _session = {"t0": time.time(), "attacks": 0, "searches": 0, "searches_now": 0, "loot": dict.fromkeys(ICON, 0),
+                    "peak": dict.fromkeys(ICON, (0, "")), "peak_total": (0, "", {}), "walls": 0,
+                    "gold_spent": 0, "elixir_spent": 0, "started": _stamp()}
+        _prev_mine, _walls, _problem = None, [], ""
+        rows = [f"🎯 Looking for  {info.get('looking', '-')}", f"⚔️ Attack       {info.get('attack', '-')}"]
+        rows += [f"{x}" for x in info.get("extra", [])]
+        _box(f"🟢 SESSION STARTED · {_stamp()}", rows)
+
+
+def village(mine):
+    """My own loot at home (read before each attack) + how much the storages gained since the last attack."""
+    global _prev_mine
+    if not _session:
+        return
+    event("🏡", "Village", _loot(mine))
+    if _prev_mine:
+        gains = {k: (mine[k] - _prev_mine[k]) for k in ICON if mine.get(k) is not None and _prev_mine.get(k) is not None}
+        if gains:
+            event("📈", "Storage gain", "   ".join(f"{ICON[k]} {_short(v)}" for k, v in gains.items()))
+    _prev_mine = {k: mine.get(k) for k in ICON}
+
+
+def base_seen():
+    if _session:
+        _session["searches"] += 1
+        _session["searches_now"] += 1
+
+
+def attack(found, recording=""):
+    """An attack was deployed on a base with this loot (found = {"gold", ...} or None)."""
+    if not _session:
+        return
+    s = _session
+    s["attacks"] += 1
+    searches = max(1, s["searches_now"])
+    s["searches_now"] = 0
+    when = time.strftime("%I:%M %p")
+    if isinstance(found, dict):
+        total = 0
+        for k in ICON:
+            v = found.get(k) or 0
+            s["loot"][k] += v
+            total += v
+            if v > s["peak"][k][0]:
+                s["peak"][k] = (v, when)
+        if total > s["peak_total"][0]:
+            s["peak_total"] = (total, when, {k: found.get(k) or 0 for k in ICON})
+    tail = f"   ({searches} search{'es' if searches != 1 else ''}" + (f" · {recording}" if recording else "") + ")"
+    event("⚔️", f"Attack #{s['attacks']}", (_loot(found) if isinstance(found, dict) else "loot unknown") + tail)
+
+
+def battle_end(kind, pct=None, target=None):
+    """kind: 'surrendered' (ended at the target %) or 'finished' (played to the end)."""
+    if not _session:
+        return
+    if kind == "surrendered":
+        text = f"Surrendered at {pct}%" + (f"  (target {target}%)" if target else "")
+    else:
+        text = "Played to the end" + (f" · {pct}%" if pct is not None else "")
+    event("💥", "Battle ended", text)
+
+
+def wall_upgraded(n, resource, each):
+    with _lock:
+        _walls.append((resource, n, each))
+
+
+def flush_walls():
+    """Print the wall upgrades since the last summary as one box."""
+    with _lock:
+        todo, _walls[:] = list(_walls), []
+    if not todo:
+        return
+    rows, total_walls, spent = [], 0, {"gold": 0, "elixir": 0}
+    for res in ("gold", "elixir"):
+        mine = [(n, each) for r, n, each in todo if r == res]
+        if not mine:
+            continue
+        rows.append(f"{ICON[res]} {res.upper()} UPGRADES")
+        for n, each in mine:
+            rows.append(f"   • {n}× wall @ {each:,} each  →  {ICON[res]} {n * each:,}")
+        sub = sum(n * each for n, each in mine)
+        spent[res] += sub
+        total_walls += sum(n for n, _ in mine)
+        cnt = sum(n for n, _ in mine)
+        rows.append(f"   Subtotal: {cnt} wall{'s' if cnt != 1 else ''} ({ICON[res]} {sub:,})")
+        rows.append("")
+    foot = [f"🏆 {total_walls} wall{'s' if total_walls != 1 else ''} upgraded",
+            f"💰 Spent  🪙 {spent['gold']:,}   🧪 {spent['elixir']:,}   (total {spent['gold'] + spent['elixir']:,})"]
+    if _session:
+        _session["walls"] += total_walls
+        _session["gold_spent"] += spent["gold"]
+        _session["elixir_spent"] += spent["elixir"]
+    _box(f"🧱 WALL UPGRADE · {_stamp()}", rows[:-1] if rows and rows[-1] == "" else rows, foot)
+
+
+def note_problem(text):
+    global _problem
+    _problem = text
+
+
+def session_end(reason):
+    """Close the session with the summary report. reason: why it stopped (shown in the report)."""
+    global _session
+    with _lock:
+        flush_walls()
+        s, _session = _session, None
+    if not s:
+        return
+    secs = time.time() - s["t0"]
+    hours = secs / 3600
+    att = s["attacks"]
+    rate = lambda per: f"{att / hours * per:.1f}" if hours > 0 else "0.0"        # noqa: E731
+    wrate = lambda per: f"{s['walls'] / hours * per:.1f}" if hours > 0 else "0.0"  # noqa: E731
+    gathered = s["loot"]
+    combined = sum(gathered.values())
+    avg = {k: (gathered[k] // att if att else 0) for k in ICON}
+    rows = [
+        f"⏱️ Time         {_dur(secs)}      (started {s['started']}, ended {_stamp()})",
+        f"⚔️ Attacks      {att} completed   ({s['searches']} bases searched)",
+        "",
+        f"📈 PACE         {rate(1 / 6)} / 10 min   ·   {rate(0.5)} / 30 min   ·   {rate(1)} / hour",
+        "",
+        "💰 LOOT GATHERED (from the bases attacked)",
+        f"   {_loot(gathered)}",
+        f"   💎 Combined  {combined:,}      Average per attack  {_loot(avg, '  ')}",
+        "",
+        "🔥 BEST SINGLE ATTACK",
+    ]
+    for k in ICON:
+        v, when = s["peak"][k]
+        rows.append(f"   {ICON[k]} {_n(v):>11}" + (f"   at {when}" if when else ""))
+    pt = s["peak_total"]
+    rows.append(f"   💎 Highest combined  {pt[0]:,}" + (f"   at {pt[1]}" if pt[1] else ""))
+    rows += ["", "🧱 WALLS",
+             f"   {s['walls']} upgraded   ·   spent 🪙 {s['gold_spent']:,}   🧪 {s['elixir_spent']:,}"
+             f"   (total {s['gold_spent'] + s['elixir_spent']:,})",
+             f"   Pace  {wrate(1 / 6)} / 10 min   ·   {wrate(0.5)} / 30 min   ·   {wrate(1)} / hour"]
+    _box(f"🏁 SESSION REPORT · {reason}", rows)
+
+
+# ---------------------------------------------------------------------------------------------
+# lines picked up from the status messages
+# ---------------------------------------------------------------------------------------------
+def on_status(msg):
+    """Called for every status line the bot shows; picks out what belongs in the history."""
+    if not _session or not isinstance(msg, str):
+        return
+    if msg.endswith("- stopped") or msg.startswith("Error"):
+        text = msg[:-len(" - stopped")] if msg.endswith("- stopped") else msg
+        note_problem(text)
+        event("🛑", "Stopped", text)
+    elif msg.startswith("Reloading the game"):
+        event("⚠️", "Connection lost", "reloading the game")
+    elif msg == "Paused":
+        event("⏸️", "Paused")
+    elif msg == "Resumed":
+        event("▶️", "Resumed")
+    elif msg.startswith("Closing popup:"):
+        event("🧹", "Popup closed", msg.split(":", 1)[1].strip())
+    elif msg.startswith("Turning off the PC"):
+        event("🔌", "PC turn-off", "in 60 seconds")
+    elif msg == "PC turn-off cancelled":
+        event("🔌", "PC turn-off", "cancelled")
+    elif msg.startswith("Background mode (ADB) not available"):
+        event("⚠️", "ADB", "not available - using the screen and the mouse")
+
+
+log.add_hook(on_status)

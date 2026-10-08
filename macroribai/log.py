@@ -28,11 +28,24 @@ def _write(msg):
         pass     # logging must never break the bot
 
 
+_hooks = []
+
+
+def add_hook(fn):
+    """fn(msg) is called for every status line (the history log picks its lines from them)."""
+    _hooks.append(fn)
+
+
 def log(msg):
     global _last
     _last = msg
     _q.put(msg)
     _write(msg)
+    for fn in _hooks:
+        try:
+            fn(msg)
+        except Exception:
+            pass     # never let a hook break the bot
 
 
 def last():

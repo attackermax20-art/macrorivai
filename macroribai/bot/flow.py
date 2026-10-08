@@ -6,7 +6,7 @@ that snip (Settings > Click Points > Snip). Stops early if `stop` is set.
 import threading
 import time
 
-from .. import attacks, config, detect, leftovers, log, mouse, points, replay, snips, stats, verify, walls
+from .. import attacks, config, detect, history, leftovers, log, mouse, points, replay, snips, stats, verify, walls
 
 # (what the user sees, snip that proves we're on that screen, what we click)
 START_STEPS = [
@@ -23,6 +23,16 @@ HOME_SNIP = "Home_screen"   # zoom out here before clicking Attack
 SEARCH_SNIP = "next"        # Next button visible = enemy base loaded, loot readable
 SEARCH_TIMEOUT = 30.0       # clouds between bases can take a while
 NAMES = {"gold": "Gold", "elixir": "Elixir", "dark": "Dark"}
+ICON_NAME = {"gold": "🪙", "elixir": "🧪", "dark": "🟣"}
+
+
+def _recording_text(folder):
+    """'4 valk eq · recording 2/3' for the history."""
+    atk = attacks.load(folder) if folder else None
+    if not atk:
+        return ""
+    return atk["name"] + (f" · recording {atk['recordings'].index(atk['active_recording']) + 1}/{atk['count']}"
+                          if atk["count"] > 1 and atk["active_recording"] else "")
 
 
 class Stopped(Exception):
@@ -122,12 +132,14 @@ def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_
                         log.log(f"My loot: could not read ({mine.get('error', 'timeout')})")
                     else:
                         log.log(f"My loot: {fmt_loot(mine)}")
+                        history.village(mine)
                         if show_home_loot:
                             show_home_loot(mine)
                         if stop_at and loot_ok(mine, *stop_at):
                             goal = ", ".join(f"{NAMES[k]} {v:,}" for k, v in stop_at[0].items() if v > 0)
                             log.log(f"My loot reached {goal} - auto stop")
                             stop.by_itself = True      # not you: may turn the PC off
+                            stop.reason = f"Target reached: my loot {goal}"
                             stop.set()
                             raise Stopped
                         did_walls = False
@@ -146,10 +158,12 @@ def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_
                             if walls.last_search["no_walls"]:     # every wall is done: nothing left to do
                                 log.log("No walls left to upgrade - stopping the bot")
                                 stop.by_itself = True
+                                stop.reason = "No walls left to upgrade"
                                 stop.set()
                                 raise Stopped
                             checkpoint(stop, pause)
                             sleep(1.0, stop, pause)
+                        history.flush_walls()
                         if did_walls:
                             found, score = wait_for(HOME_SNIP, stop, pause)   # back on the plain home screen?
                             if not found:
@@ -210,6 +224,7 @@ def run_search(stop, pause, mins, mode, read_loot, show_loot):
                 sleep(0.4, stop, pause)
                 values = read_loot()
             bases += 1
+            history.base_seen()
             show_loot(values)
             log.log(f"Base {bases}: {fmt_loot(values)}")
             if loot_ok(values, mins, mode):
@@ -328,6 +343,7 @@ def run_battle(stop, pause, target_pct, read_percent, event=None):
                 continue
             if detect.find_snip(RETURN_SNIP)[0]:            # battle already over
                 log.log("Battle ended")
+                history.battle_end("finished", last)
                 return _go_home(stop, pause)
             if target_pct:
                 pct = read_percent()
@@ -336,6 +352,7 @@ def run_battle(stop, pause, target_pct, read_percent, event=None):
                     last = pct
                 if pct is not None and pct >= target_pct:
                     log.log(f"Reached {pct}% - ending battle")
+                    history.battle_end("surrendered", pct, target_pct)
                     if not _click_when_seen(END_SNIPS, "Surrender / End Battle", stop, pause, "surrender"):
                         return False
                     if not _click_when_seen((CONFIRM_SNIP,), "Surrender confirm", stop, pause):
@@ -470,9 +487,11 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
         big = [k for k, v in (no_end or {}).items() if v and isinstance(found, dict) and (found.get(k) or 0) >= v]
         if pct and big:
             log.log(f"Big loot ({', '.join(f'{NAMES[k]} {found[k]:,}' for k in big)}) - no auto end this battle")
+            history.event("💎", "High loot", f"{', '.join(f'{ICON_NAME[k]} {found[k]:,}' for k in big)} → auto end skipped")
             pct = None
         if not run_attack(stop, pause, attack, event):
             return False
+        history.attack(found if isinstance(found, dict) else None, _recording_text(attack))
         if not run_battle(stop, pause, pct, read_percent, event):
             return False
         rounds += 1

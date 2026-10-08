@@ -110,7 +110,7 @@ class FlashBox(GameOnly, tk.Toplevel):
 
 
 class SettingsWindow(ctk.CTkToplevel):
-    PAGES = ("Game Screen", "Snips", "Click Points", "Attacks", "Halloween Event", "Stats")
+    PAGES = ("Game Screen", "Snips", "Click Points", "Attacks", "Halloween Event", "Stats", "History")
 
     def __init__(self, master):
         super().__init__(master)
@@ -185,7 +185,7 @@ class SettingsWindow(ctk.CTkToplevel):
         self._thumbs = []
         {"Game Screen": self._page_game_screen, "Snips": self._page_snips,
          "Click Points": self._page_points, "Attacks": self._page_attacks,
-         "Halloween Event": self._page_update, "Stats": self._page_stats}[name]()
+         "Halloween Event": self._page_update, "Stats": self._page_stats, "History": self._page_log}[name]()
 
     def _header(self, title, subtitle):
         ctk.CTkLabel(self.content, text=title, text_color=TEXT,
@@ -657,15 +657,15 @@ class SettingsWindow(ctk.CTkToplevel):
                 cells[(which, key)].configure(text=v)
         self.after(1000, self._refresh_stats)
 
-    # ---------- page: Log (kept for development, not shown) ----------
+    # ---------- page: History (the readable story of every session) ----------
     def _page_log(self):
-        from .. import log as status_log
+        from .. import history as status_log
         top = ctk.CTkFrame(self.content, fg_color="transparent")
         top.pack(fill="x")
         left = ctk.CTkFrame(top, fg_color="transparent")
         left.pack(side="left", fill="x", expand=True)
-        ctk.CTkLabel(left, text="Log", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 18, "bold")).pack(anchor="w")
-        ctk.CTkLabel(left, text="Everything the bot did, newest at the bottom (updates by itself).",
+        ctk.CTkLabel(left, text="History", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 18, "bold")).pack(anchor="w")
+        ctk.CTkLabel(left, text="Every session: bases found, attacks, loot gained, walls, and why it stopped.",
                      text_color=MUTED, font=ctk.CTkFont("Segoe UI", 12)).pack(anchor="w", pady=(2, 0))
         small = {"width": 62, "height": 28, "font": ctk.CTkFont("Segoe UI", 11)}
         self._danger_btn(top, "Clear", lambda: self._clear_log(status_log), **small).pack(side="right", padx=2)
@@ -678,7 +678,7 @@ class SettingsWindow(ctk.CTkToplevel):
         self._log_size = -1
         self._refresh_log(status_log)
 
-    def _refresh_log(self, status_log, lines=400):
+    def _refresh_log(self, status_log, lines=700):
         box = getattr(self, "_log_box", None)
         if box is None or not box.winfo_exists():
             return
@@ -707,7 +707,8 @@ class SettingsWindow(ctk.CTkToplevel):
             os.startfile(status_log.LOG_FILE)
 
     def _clear_log(self, status_log):
-        if messagebox.askyesno("Clear log", "Delete everything in the log?", parent=self):
+        if messagebox.askyesno("Clear", "Delete everything in this file?
+This cannot be undone.", parent=self):
             try:
                 open(status_log.LOG_FILE, "w", encoding="utf-8").close()
             except OSError:

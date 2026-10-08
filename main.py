@@ -15,7 +15,7 @@ except (AttributeError, OSError):
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
-from macroribai import config, detect, device, log, reward, snips, stats, vision, walls  # noqa: E402
+from macroribai import attacks, config, detect, device, history, log, reward, snips, stats, vision, walls  # noqa: E402
 from macroribai.bot import flow  # noqa: E402
 from macroribai.recorder import Recorder  # noqa: E402
 from macroribai import os_popups  # noqa: E402
@@ -108,6 +108,7 @@ if __name__ == "__main__":
         bot_stop.clear()
         user_stopped.clear()
         bot_stop.by_itself = False
+        bot_stop.reason = ""
         bot_pause.clear()
         bot_running.set()
         stats.start()
@@ -135,6 +136,20 @@ if __name__ == "__main__":
             try:
                 device.begin()      # background mode (ADB) or screen + mouse: fixed for this whole run
                 device.start_stream()   # background mode: keep frames coming for the recording
+                extra = [f"🖥️ Mode         {'Background (ADB)' if device.on() else 'Screen + mouse'}"]
+                if end_pct:
+                    extra.append(f"🏁 Auto end     at {end_pct}% destruction")
+                if stop_at:
+                    extra.append(f"🛑 Auto stop    my {flow.fmt_loot(stop_at[0])} ({stop_at[1]})")
+                if wall_gold:
+                    extra.append("🧱 Walls        at " + ", ".join(f"{k} {wall_gold[k]:,}" for k in ("gold", "elixir")
+                                                                if wall_gold.get(k)) + f" ({wall_gold.get('mode', 'any')})")
+                if shutdown:
+                    extra.append(f"⏱️ Time limit   {shutdown[0]:g} h" + ("  ·  then the PC turns off" if shutdown[1] else ""))
+                folder = next((a for a in attacks.list_all() if a["folder"] == attack), None)
+                history.session_start({"looking": f"{flow.fmt_loot(mins)} ({mode})", "extra": extra,
+                                       "attack": f"{attack} ({folder['count']} recording{'s' if folder['count'] != 1 else ''}"
+                                                 f"{', random' if folder['count'] > 1 else ''})" if folder else "none"})
                 flow.run_loop(bot_stop, bot_pause, mins, mode, attack, end_pct, read_enemy_loot, show_loot,
                               read_battle_percent, on_target=lambda: winsound.MessageBeep(winsound.MB_ICONASTERISK),
                               read_home_loot=read_home_loot, show_home_loot=show_home_loot, stop_at=stop_at,
@@ -153,10 +168,21 @@ if __name__ == "__main__":
                 stats.stop()       # saves the run, so it still shows after the PC restarts
                 # by itself = an error (stop never pressed) or auto stop (loot reached / no walls)
                 by_itself = not timer["fired"] and (not bot_stop.is_set() or getattr(bot_stop, "by_itself", False))
-                if (timer["fired"] and shutdown and shutdown[1]) or (by_itself and config.get("pc_off_on_stop")):
+                if timer["fired"]:
+                    reason = f"Time limit reached ({shutdown[0]:g} h)"
+                elif user_stopped.is_set():
+                    reason = "Stopped by you"
+                elif getattr(bot_stop, "by_itself", False):
+                    reason = getattr(bot_stop, "reason", "Auto stop")
+                else:
+                    reason = history._problem or "Stopped"
+                turn_off = (timer["fired"] and shutdown and shutdown[1]) or (by_itself and config.get("pc_off_on_stop"))
+                if turn_off:
                     log.log("Turning off the PC in 60 seconds")
                     subprocess.Popen(["shutdown", "/s", "/f", "/t", "60", "/c", "Macroribai: auto shutdown"],  # /f = force
                                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                history.session_end(reason)
+                if turn_off:
                     # on top of everything: one click cancels it
                     if ctypes.windll.user32.MessageBoxW(
                             None, "The PC will turn off in 60 seconds.\n\nPress Cancel to keep it on.",

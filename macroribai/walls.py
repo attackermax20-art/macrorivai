@@ -10,7 +10,7 @@ import time
 
 import cv2
 import numpy as np
-from . import config, device, digits, log, loot, mouse, points, snips, stats, verify, vision
+from . import config, device, digits, history, log, loot, mouse, points, snips, stats, verify, vision
 
 LIST_SNIP = "recommended_upgrades"     # snip = the list area
 OPEN_POINT = "recommended_upgrades"    # click point = the builder icon that opens the list
@@ -464,6 +464,7 @@ def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
         _press(OKAY_POINT, 1.0, stop)
         log.log(f"Upgraded {n} wall(s) with {resource}")
         stats.walls_upgraded(n, resource, price * n)
+        history.wall_upgraded(n, resource, price)
         return n
     if total != price * n:
         log.log(f"Confirm price check failed: expected {price * n:,}, shows "
@@ -478,4 +479,5 @@ def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
     _press(OKAY_POINT, 1.0, stop)
     log.log(f"Upgraded {n} wall(s) with {resource}")
     stats.walls_upgraded(n, resource, price * n)
+    history.wall_upgraded(n, resource, price)
     return n
