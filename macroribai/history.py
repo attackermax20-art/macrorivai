@@ -2,6 +2,7 @@
 gained, upgraded, why it stopped) ending with a summary report. Separate from logs/macroribai.log, which is
 the technical log.
 """
+import json
 import os
 import threading
 import time
@@ -9,6 +10,7 @@ import time
 from . import log
 
 HISTORY_FILE = os.path.join(log.LOG_DIR, "history_log.txt")
+MARKER = os.path.join(log.LOG_DIR, "history_open.json")     # exists while a session is running
 LOG_FILE = HISTORY_FILE      # same name the Settings log viewer uses
 MAX_BYTES = 5_000_000
 WIDTH = 64
@@ -89,6 +91,30 @@ def _dur(seconds):
 # ---------------------------------------------------------------------------------------------
 # session
 # ---------------------------------------------------------------------------------------------
+def _mark():
+    """Remember the running session on disk, so a crash / PC shutdown still leaves a note next time."""
+    try:
+        with open(MARKER, "w", encoding="utf-8") as f:
+            json.dump({"started": _session["started"], "attacks": _session["attacks"],
+                       "last": _stamp()}, f)
+    except (OSError, TypeError):
+        pass
+
+
+def recover():
+    """At app start: if the last session never wrote its report (app closed, PC turned off, crash), say so."""
+    try:
+        with open(MARKER, encoding="utf-8") as f:
+            m = json.load(f)
+        os.remove(MARKER)
+    except (OSError, ValueError):
+        return
+    event("⚠️", "Interrupted", f"the session started {m.get('started')} ended without a report "
+                               f"(app closed or PC turned off) · {m.get('attacks', 0)} attacks done, last seen {m.get('last')}")
+    _write("")
+
+
+
 def session_start(info):
     """info: {"looking": text, "attack": text, "extra": [text, ...]} shown in the start box."""
     global _session, _prev_mine, _walls, _problem
@@ -102,6 +128,7 @@ def session_start(info):
         rows = [f"🎯 Looking for  {info.get('looking', '-')}", f"⚔️ Attack       {info.get('attack', '-')}"]
         rows += [f"{x}" for x in info.get("extra", [])]
         _box(f"🟢 SESSION STARTED · {_stamp()}", rows)
+        _mark()
 
 
 def village(mine):
@@ -143,6 +170,7 @@ def attack(found, recording=""):
         if total > s["peak_total"][0]:
             s["peak_total"] = (total, when, {k: found.get(k) or 0 for k in ICON})
     tail = f"   ({searches} search{'es' if searches != 1 else ''}" + (f" · {recording}" if recording else "") + ")"
+    _mark()
     event("⚔️", f"Attack #{s['attacks']}", (_loot(found) if isinstance(found, dict) else "loot unknown") + tail)
 
 
@@ -202,6 +230,10 @@ def session_end(reason):
     with _lock:
         flush_walls()
         s, _session = _session, None
+    try:
+        os.remove(MARKER)
+    except OSError:
+        pass
     if not s:
         return
     secs = time.time() - s["t0"]

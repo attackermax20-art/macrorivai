@@ -428,6 +428,7 @@ if __name__ == "__main__":
     app.after(100, poll_results)
     # load the OCR model in the background so the first scan is not slow
     threading.Thread(target=vision.reader, daemon=True).start()
+    history.recover()   # a session that never closed (PC turned off, crash) gets a note in the history
     recorder = Recorder(status_fn=log.last)
     recorder.begin()   # always keeps the last minutes (even before Play); saved with Ctrl+Shift+R
     device.add_frame_listener(recorder.push)   # background mode: the recording is what the bot sees

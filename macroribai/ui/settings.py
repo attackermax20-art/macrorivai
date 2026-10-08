@@ -678,7 +678,7 @@ class SettingsWindow(ctk.CTkToplevel):
         self._log_size = -1
         self._refresh_log(status_log)
 
-    def _refresh_log(self, status_log, lines=700):
+    def _refresh_log(self, status_log, lines=4000):
         box = getattr(self, "_log_box", None)
         if box is None or not box.winfo_exists():
             return
