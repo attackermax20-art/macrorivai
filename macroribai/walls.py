@@ -10,7 +10,7 @@ import time
 
 import cv2
 import numpy as np
-from . import config, device, digits, history, log, loot, mouse, points, snips, stats, verify, vision
+from . import config, detect, device, digits, history, log, loot, mouse, points, snips, stats, verify, vision
 
 LIST_SNIP = "recommended_upgrades"     # snip = the list area
 OPEN_POINT = "recommended_upgrades"    # click point = the builder icon that opens the list
@@ -439,10 +439,15 @@ def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
         log.log(f"Not enough {resource} for one wall")
         return 0
     _check(stop)
-    if not click_wall(best):
-        return 0
-    time.sleep(1.0)
-    _check(stop)
+    for attempt in range(2):          # the upgrade buttons should show up; if not, the tap missed: try once more
+        if not click_wall(best):
+            return 0
+        time.sleep(1.0)
+        _check(stop)
+        count_snip = verify.snip_of(COUNT_POINT)
+        if not count_snip or detect.find_snip(count_snip)[0] or attempt:
+            break
+        log.log("The upgrade buttons did not show - tapping the wall again")
 
     # add walls: one press per wall we can pay for (never more than the row has)
     for _ in range(n):
