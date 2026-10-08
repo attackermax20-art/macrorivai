@@ -6,14 +6,16 @@ import json
 import os
 import threading
 import time
+import unicodedata
 
 from . import log
 
 HISTORY_FILE = os.path.join(log.LOG_DIR, "history_log.txt")
+SNAPSHOT = os.path.join(log.LOG_DIR, "history_last.json")     # numbers of the current / last session
 MARKER = os.path.join(log.LOG_DIR, "history_open.json")     # exists while a session is running
 LOG_FILE = HISTORY_FILE      # same name the Settings log viewer uses
 MAX_BYTES = 5_000_000
-WIDTH = 64
+WIDTH = 78
 ICON = {"gold": "🪙", "elixir": "🧪", "dark": "🟣"}
 _lock = threading.RLock()
 _session = None            # the running session's numbers, or None
@@ -54,13 +56,47 @@ def event(icon, label, text=""):
     _write(f"{_stamp()}   {icon} {label:<15}{text}".rstrip())
 
 
+def _cw(text):
+    """Columns the text takes: emoji and wide symbols count 2 (monospace editors draw them double width)."""
+    w = 0
+    for i, c in enumerate(text):
+        nxt = text[i + 1] if i + 1 < len(text) else ""
+        if c in "\ufe0f\u200d":
+            continue
+        w += 2 if (nxt == "\ufe0f" or unicodedata.east_asian_width(c) in ("W", "F") or ord(c) >= 0x1F000) else 1
+    return w
+
+
+def _wrap(text, room):
+    """Split a row at spaces so every piece fits `room` columns; the rest continues on the next line, indented."""
+    out, cur = [], ""
+    for word in text.split(" "):
+        trial = f"{cur} {word}" if cur else word
+        if cur and _cw(trial) > room:
+            out.append(cur)
+            cur = "    " + word
+        else:
+            cur = trial
+    out.append(cur)
+    return out
+
+
 def _box(title, rows, foot=None):
-    """A box with a title and rows (the right side is open, so emoji widths never misalign it)."""
-    out = ["", "┌" + "─" * (WIDTH - 1), f"│  {title}", "├" + "─" * (WIDTH - 1)]
-    out += [f"│  {r}" if r else "│" for r in rows]
+    """A closed box with a title and rows; a row that is too long continues on the next line."""
+    inner = WIDTH - 2
+
+    def row(text):
+        pieces = _wrap(text, inner - 3) if text else [""]
+        return ["│ " + p + " " * max(0, inner - 1 - _cw(p)) + "│" for p in pieces]
+
+    out = ["", "┌" + "─" * inner + "┐"] + row(title) + ["├" + "─" * inner + "┤"]
+    for r in rows:
+        out += row(r)
     if foot:
-        out += ["├" + "─" * (WIDTH - 1)] + [f"│  {r}" for r in foot]
-    out += ["└" + "─" * (WIDTH - 1)]
+        out += ["├" + "─" * inner + "┤"]
+        for r in foot:
+            out += row(r)
+    out += ["└" + "─" * inner + "┘"]
     _write("\n".join(out))
 
 
@@ -91,6 +127,45 @@ def _dur(seconds):
 # ---------------------------------------------------------------------------------------------
 # session
 # ---------------------------------------------------------------------------------------------
+def _save_snapshot(reason="", ended=None):
+    """Keep the session's numbers on disk: the History page shows them without reading the whole log."""
+    s = _session
+    if not s:
+        return
+    try:
+        with open(SNAPSHOT, "w", encoding="utf-8") as f:
+            json.dump({"running": ended is None, "t0": s["t0"], "seconds": (ended or time.time()) - s["t0"],
+                       "started": s["started"], "ended": ended and time.strftime("%I:%M:%S %p"),
+                       "reason": reason, "attacks": s["attacks"], "searches": s["searches"], "loot": s["loot"],
+                       "peak": {k: list(v) for k, v in s["peak"].items()}, "peak_total": list(s["peak_total"][:2]),
+                       "walls": s["walls"], "gold_spent": s["gold_spent"], "elixir_spent": s["elixir_spent"]}, f)
+    except (OSError, TypeError):
+        pass
+
+
+def last_session():
+    """The current or last session's numbers (dict), or None."""
+    try:
+        with open(SNAPSHOT, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if d.get("running"):
+        d["seconds"] = time.time() - d["t0"]
+    return d
+
+
+def recent_events(n=7):
+    """The last n event lines of the history file (lines that start with a time)."""
+    try:
+        with open(HISTORY_FILE, encoding="utf-8") as f:
+            lines = f.readlines()[-400:]
+    except OSError:
+        return []
+    ev = [ln.rstrip("\n") for ln in lines if ln[:2].isdigit() and ln[8:12].strip() in ("AM", "PM")]
+    return ev[-n:]
+
+
 def _mark():
     """Remember the running session on disk, so a crash / PC shutdown still leaves a note next time."""
     try:
@@ -129,6 +204,7 @@ def session_start(info):
         rows += [f"{x}" for x in info.get("extra", [])]
         _box(f"🟢 SESSION STARTED · {_stamp()}", rows)
         _mark()
+        _save_snapshot()
 
 
 def village(mine):
@@ -171,6 +247,7 @@ def attack(found, recording=""):
             s["peak_total"] = (total, when, {k: found.get(k) or 0 for k in ICON})
     tail = f"   ({searches} search{'es' if searches != 1 else ''}" + (f" · {recording}" if recording else "") + ")"
     _mark()
+    _save_snapshot()
     event("⚔️", f"Attack #{s['attacks']}", (_loot(found) if isinstance(found, dict) else "loot unknown") + tail)
 
 
@@ -229,7 +306,8 @@ def session_end(reason):
     global _session
     with _lock:
         flush_walls()
-        s, _session = _session, None
+        _save_snapshot(reason, ended=time.time())
+    s, _session = _session, None
     try:
         os.remove(MARKER)
     except OSError:

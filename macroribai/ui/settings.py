@@ -622,9 +622,13 @@ class SettingsWindow(ctk.CTkToplevel):
         self._stats_state = ctk.CTkLabel(left, text="", text_color=MUTED, font=ctk.CTkFont("Segoe UI", 12))
         self._stats_state.pack(anchor="w", pady=(2, 0))
         small = {"width": 62, "height": 28, "font": ctk.CTkFont("Segoe UI", 11)}
+        full = getattr(self, "_history_full", False)
         self._danger_btn(top, "Clear", lambda: self._clear_log(status_log), **small).pack(side="right", padx=2)
         ctk.CTkButton(top, text="Open file", command=lambda: self._open_log(status_log), **small, **GHOST).pack(
             side="right", padx=2)
+        ctk.CTkButton(top, text="Summary" if full else "Full log", command=self._toggle_history_view,
+                      width=78, height=28, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                      font=ctk.CTkFont("Segoe UI", 11, "bold")).pack(side="right", padx=2)
 
         # live numbers of the current / last run
         tiles = ctk.CTkFrame(self.content, fg_color="transparent")
@@ -642,6 +646,10 @@ class SettingsWindow(ctk.CTkToplevel):
             sub.pack(fill="x", padx=10, pady=(0, 6))
             self._tiles[i] = (value, sub)
 
+        if not full:                                   # everything fits: nothing to scroll
+            self._history_summary(status_log)
+            self._refresh_stats()
+            return
         box = ctk.CTkTextbox(self.content, fg_color="white", border_width=1, border_color=BORDER, text_color=TEXT,
                              font=ctk.CTkFont("Consolas", 11), wrap="word", activate_scrollbars=True)
         box.pack(fill="both", expand=True, pady=(10, 0))
@@ -687,7 +695,95 @@ class SettingsWindow(ctk.CTkToplevel):
             value, sub = self._tiles[i]
             value.configure(text=v)
             sub.configure(text=s)
+        self._refresh_summary()
         self.after(1000, self._refresh_stats)
+
+    def _toggle_history_view(self):
+        self._history_full = not getattr(self, "_history_full", False)
+        self.show_page("History")
+
+    def _history_summary(self, status_log):
+        """The latest session at a glance (no scrolling): loot gathered, best attack, session info, recent lines."""
+        from .. import history
+        cards = ctk.CTkFrame(self.content, fg_color="transparent")
+        cards.pack(fill="x", pady=(10, 0))
+        self._sum = {}
+        titles = ("💰  Loot gathered", "🔥  Best single attack", "ℹ  This session")
+        for i, title in enumerate(titles):
+            cards.grid_columnconfigure(i, weight=1, uniform="card")
+            c = ctk.CTkFrame(cards, fg_color=CARD_BG, corner_radius=10, border_width=1, border_color=BORDER)
+            c.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 4, 0 if i == 2 else 4))
+            c.grid_columnconfigure(1, weight=1)
+            ctk.CTkLabel(c, text=title, text_color=TEXT, anchor="w", font=ctk.CTkFont("Segoe UI", 12, "bold")).grid(
+                row=0, column=0, columnspan=2, sticky="w", padx=12, pady=(8, 4))
+            labels = (("🪙", "gold"), ("🧪", "elixir"), ("🟣", "dark")) if i < 2 else                 (("Started", "started"), ("Ended", "ended"), ("Bases", "bases"))
+            for r, (name, key) in enumerate(labels, start=1):
+                ctk.CTkLabel(c, text=name, text_color=MUTED, anchor="w", font=ctk.CTkFont("Segoe UI", 11)).grid(
+                    row=r, column=0, sticky="w", padx=(12, 4))
+                v = ctk.CTkLabel(c, text="-", text_color=TEXT, anchor="e", font=ctk.CTkFont("Segoe UI", 12, "bold"))
+                v.grid(row=r, column=1, sticky="e", padx=(0, 12))
+                self._sum[(i, key)] = v
+            foot = ctk.CTkLabel(c, text="", text_color=MUTED, anchor="w", justify="left", wraplength=170,
+                                font=ctk.CTkFont("Segoe UI", 10))
+            foot.grid(row=4, column=0, columnspan=2, sticky="w", padx=12, pady=(4, 8))
+            self._sum[(i, "foot")] = foot
+        ctk.CTkLabel(self.content, text="Recent activity", text_color=TEXT, anchor="w",
+                     font=ctk.CTkFont("Segoe UI", 12, "bold")).pack(fill="x", pady=(12, 4))
+        box = ctk.CTkTextbox(self.content, fg_color="white", border_width=1, border_color=BORDER, text_color=TEXT,
+                             font=ctk.CTkFont("Consolas", 11), wrap="none", height=150, activate_scrollbars=False)
+        box.pack(fill="x")
+        tb = box._textbox
+        tb.configure(tabs=("96", "236", "366", "496", "626", "756"))
+        tb.tag_configure("time", foreground="#9ca3af")
+        for icon, color in self.TAG_COLORS.items():
+            tb.tag_configure(f"ev{icon}", foreground=color, font=("Consolas", 11, "bold"))
+        self._recent_box = box
+        self._recent_last = None
+        self._refresh_summary()
+
+    def _refresh_summary(self):
+        from .. import history
+        sums = getattr(self, "_sum", None)
+        if not sums or not next(iter(sums.values())).winfo_exists():
+            return
+        d = history.last_session()
+        icons = ("gold", "elixir", "dark")
+        if d:
+            att = d["attacks"]
+            for k in icons:
+                sums[(0, k)].configure(text=f"{d['loot'][k]:,}")
+                peak = d["peak"][k]
+                sums[(1, k)].configure(text=f"{peak[0]:,}")
+            avg = {k: d["loot"][k] // att if att else 0 for k in icons}
+            sums[(0, "foot")].configure(text=f"{att} attack{'s' if att != 1 else ''}  ·  average  🪙 {avg['gold']:,}  "
+                                             f"🧪 {avg['elixir']:,}  🟣 {avg['dark']:,}")
+            pt = d["peak_total"]
+            sums[(1, "foot")].configure(text=f"Highest combined  {pt[0]:,}" + (f"  at {pt[1]}" if pt[1] else ""))
+            sums[(2, "started")].configure(text=d["started"] or "-")
+            sums[(2, "ended")].configure(text="running…" if d["running"] else (d["ended"] or "-"),
+                                         text_color=ACCENT if d["running"] else TEXT)
+            sums[(2, "bases")].configure(text=f"{d['searches']:,} searched")
+            sums[(2, "foot")].configure(text="" if d["running"] else str(d["reason"]))
+        events = history.recent_events(7)
+        if events != self._recent_last:
+            self._recent_last = events
+            box = self._recent_box
+            tb = box._textbox
+            box.configure(state="normal")
+            tb.delete("1.0", "end")
+            for line in events or ["(nothing yet - start the bot and it will be written here)"]:
+                parts = re.split(r"\s{2,}", line[11:].strip())[:4]      # the long note at the end does not fit
+                if events:
+                    ln = int(tb.index("end-1c").split(".")[0])
+                    tb.insert("end", line[:11] + "\t" + "\t".join(parts) + "\n")
+                    tb.tag_add("time", f"{ln}.0", f"{ln}.11")
+                    for icon in self.TAG_COLORS:
+                        if parts[0].startswith(icon):
+                            tb.tag_add(f"ev{icon}", f"{ln}.12", f"{ln}.{12 + len(parts[0])}")
+                            break
+                else:
+                    tb.insert("end", line)
+            box.configure(state="disabled")
 
     def _refresh_log(self, status_log, lines=4000):
         box = getattr(self, "_log_box", None)
@@ -725,7 +821,9 @@ class SettingsWindow(ctk.CTkToplevel):
             if line.startswith(("├", "═")):
                 continue
             if line.startswith("│"):
-                content = line[1:]
+                content = line[1:].rstrip()
+                if content.endswith("│"):
+                    content = content[:-1]
                 if kind is None:                           # the first row of a box is its title
                     kind = ("started" if "SESSION STARTED" in content else "report" if "SESSION REPORT" in content
                             else "wall" if "WALL UPGRADE" in content else "head")
