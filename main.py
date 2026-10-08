@@ -373,7 +373,7 @@ if __name__ == "__main__":
                 kind, area, data = results.get_nowait()
                 if kind == "flash":
                     for box, text in data:
-                        FlashBox(app, box, text, ms=4000)
+                        FlashBox(app, box, text, ms=4000, over_game=True)
                 elif kind == "homehud":
                     home_hud.show(*data)
                 elif kind == "hud":

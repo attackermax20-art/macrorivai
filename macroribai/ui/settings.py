@@ -13,6 +13,7 @@ import customtkinter as ctk
 from PIL import Image, ImageDraw, ImageGrab
 
 from .. import attacks, config, device, points, screen, snips
+from .overlay import GameOnly
 from .snip import FlashPath, PathOverlay, PointOverlay, SnipOverlay
 
 KEY = "#010203"
@@ -76,10 +77,11 @@ class AreaConfirmOverlay(tk.Toplevel):
         self.destroy()
 
 
-class FlashBox(tk.Toplevel):
-    """Briefly outlines a screen box in green (used by snip Preview)."""
+class FlashBox(GameOnly, tk.Toplevel):
+    """Briefly outlines a screen box in green (used by snip Preview and the wall labels).
+    over_game: only visible while LDPlayer is open and uncovered there (the bot's labels)."""
 
-    def __init__(self, master, box, label, ms=1800):
+    def __init__(self, master, box, label, ms=1800, over_game=False):
         super().__init__(master)
         self.overrideredirect(True)
         self.attributes("-topmost", True)
@@ -95,7 +97,15 @@ class FlashBox(tk.Toplevel):
         c.pack()
         c.create_rectangle(pad, pad, pad + w, pad + h, outline=GREEN, width=3)
         c.create_text(pad, pad - 4, anchor="sw", text=label, fill=GREEN, font=font)
-        self.after(ms, self.destroy)
+        if over_game:
+            self.withdraw()
+            self.present([(x + 3, y + 3), (x + w - 3, y + 3), (x + 3, y + h - 3), (x + w - 3, y + h - 3),
+                          (x + w / 2, y + h / 2)], ms / 1000)
+        else:
+            self.after(ms, self.destroy)
+
+    def _expired(self):
+        self.destroy()
 
 
 class SettingsWindow(ctk.CTkToplevel):

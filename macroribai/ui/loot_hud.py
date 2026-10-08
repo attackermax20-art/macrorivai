@@ -1,17 +1,19 @@
 """Loot HUD: the numbers OCR read, drawn just to the RIGHT of the loot area.
 
 See-through background and click-through, so it never blocks the game and is not
-inside the area being read.
+inside the area being read. It only shows while LDPlayer is open and uncovered where the numbers
+sit (see overlay.py), so it never floats over other programs.
 """
 import tkinter as tk
 
 from .chathead import KEY, _click_through
+from .overlay import GameOnly
 
 COLORS = {"gold": "#ffd84a", "elixir": "#ff7bf2", "dark": "#c9a7ff"}
 FONT = ("Segoe UI", 11, "bold")
 
 
-class LootHud(tk.Toplevel):
+class LootHud(GameOnly, tk.Toplevel):
     def __init__(self, master):
         super().__init__(master)
         self.overrideredirect(True)
@@ -20,7 +22,6 @@ class LootHud(tk.Toplevel):
         self.attributes("-transparentcolor", KEY)
         self.c = tk.Canvas(self, bg=KEY, highlightthickness=0, width=10, height=10)
         self.c.pack()
-        self._hide_job = None
         self.withdraw()
         self.update_idletasks()
         _click_through(self)
@@ -41,24 +42,24 @@ class LootHud(tk.Toplevel):
         c = self.c
         c.delete("all")
         width = 10
+        rows = []
         for i, key in enumerate(("gold", "elixir", "dark")):
             v = values.get(key)
             txt = f"{v:,}" if v is not None else "?"   # numbers only; colour tells which
             cy = layout[key][0] if key in layout else row_h * i + row_h / 2
+            rows.append(cy)
             for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1), (1, 1)):  # dark outline, readable anywhere
                 c.create_text(4 + dx, cy + dy, text=txt, anchor="w", font=font, fill="#111111")
             tid = c.create_text(4, cy, text=txt, anchor="w", font=font, fill=COLORS[key])
             width = max(width, c.bbox(tid)[2] + 6)
         c.config(width=width, height=int(h))
-        self.geometry(f"{width}x{int(h)}+{int(x + w + 6)}+{int(y)}")
-        self.deiconify()
-        self.lift()
-        if self._hide_job:
-            self.after_cancel(self._hide_job)
-        self._hide_job = self.after(int(seconds * 1000), self.withdraw) if seconds else None
+        hx, hy = int(x + w + 6), int(y)
+        self.geometry(f"{width}x{int(h)}+{hx}+{hy}")
+        points = [(hx + dx, hy + cy) for cy in rows for dx in (4, width - 8)]
+        self.present(points, seconds)             # only visible while LDPlayer shows there
 
 
-class HomeLootHud(tk.Toplevel):
+class HomeLootHud(GameOnly, tk.Toplevel):
     """Your own loot: each number drawn just BELOW its home_* snip box (right-aligned to it)."""
 
     def __init__(self, master):
@@ -69,7 +70,6 @@ class HomeLootHud(tk.Toplevel):
         self.attributes("-transparentcolor", KEY)
         self.c = tk.Canvas(self, bg=KEY, highlightthickness=0, width=10, height=10)
         self.c.pack()
-        self._hide_job = None
         self.withdraw()
         self.update_idletasks()
         _click_through(self)
@@ -91,17 +91,16 @@ class HomeLootHud(tk.Toplevel):
         left = max(0, left)
         c = self.c
         c.delete("all")
+        points = []
         for x, y, txt, color, px in items:
             font = ("Segoe UI", -px, "bold")
             cx, cy = x - left, y - top
             for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1), (1, 1)):   # dark outline, readable anywhere
                 c.create_text(cx + dx, cy + dy, text=txt, anchor="ne", font=font, fill="#111111")
-            c.create_text(cx, cy, text=txt, anchor="ne", font=font, fill=color)
+            tid = c.create_text(cx, cy, text=txt, anchor="ne", font=font, fill=color)
+            x1, y1, x2, y2 = c.bbox(tid)
+            points += [(left + x1 + 2, top + (y1 + y2) / 2), (left + x2 - 2, top + (y1 + y2) / 2)]
         w, h = int(right - left), int(bottom - top)
         c.config(width=w, height=h)
         self.geometry(f"{w}x{h}+{int(left)}+{int(top)}")
-        self.deiconify()
-        self.lift()
-        if self._hide_job:
-            self.after_cancel(self._hide_job)
-        self._hide_job = self.after(int(seconds * 1000), self.withdraw) if seconds else None
+        self.present(points, seconds)             # only visible while LDPlayer shows there
