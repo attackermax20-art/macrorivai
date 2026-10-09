@@ -28,6 +28,8 @@ GAP = 6
 PAD = 4                  # margin so circle edges are not clipped
 STATUS_H = 18
 STATUS_FONT = ("Segoe UI", 8, "bold")
+HEAD_TITLE = "Macroribai head"
+HEAD_GAP = 6             # space kept between two heads
 COMPACT_LOGO = 30        # background mode: small logo + one status pill
 PILL_H = 24
 PILL_MAX = 250
@@ -149,6 +151,7 @@ class ChatHead(tk.Tk):
         """buttons: list of (icon, tooltip, callback). Shown right-to-left, nearest first."""
         super().__init__()
         self.buttons = buttons
+        self.title(HEAD_TITLE)          # other bots find this head by the title (so the heads never overlap)
         self.expanded = False
         self.compact = False           # background mode: small logo + status pill when not expanded
         self.tag = ""                  # name of this LDPlayer's bot (several bots, several heads)
@@ -261,7 +264,17 @@ class ChatHead(tk.Tk):
         self.log_panel.deiconify()
         self.log_panel.lift()
 
+    def _keep_clear(self):
+        """Other bots' heads can move or grow: step aside if one is now on top of this head."""
+        before = (self._cx, self._top)
+        self._clamp()
+        if (self._cx, self._top) != before:
+            self.geometry(f"+{self._win_x()}+{self._top}")
+
     def _poll_log(self):
+        self._polls = getattr(self, "_polls", 0) + 1
+        if self._polls % 10 == 0 and not self._press:
+            self._keep_clear()
         lines = log.drain()
         if lines:
             self._status = lines[-1]  # only what is happening now
@@ -290,15 +303,56 @@ class ChatHead(tk.Tk):
         n = len(self.buttons) if self.expanded else 0
         return BUBBLE + 2 * PAD + n * (BTN + GAP)
 
+    def _other_heads(self):
+        """Screen rects (l, t, r, b) of the heads of the OTHER bots (other LDPlayers) that are showing."""
+        import ctypes
+        import ctypes.wintypes as W
+        u = ctypes.windll.user32
+        mine = u.GetParent(self.winfo_id()) or self.winfo_id()
+        found = []
+
+        @ctypes.WINFUNCTYPE(ctypes.c_bool, W.HWND, W.LPARAM)
+        def cb(h, _):
+            if h != mine and u.IsWindowVisible(h):
+                buf = ctypes.create_unicode_buffer(32)
+                u.GetWindowTextW(h, buf, 32)
+                if buf.value == HEAD_TITLE:
+                    r = W.RECT()
+                    u.GetWindowRect(h, ctypes.byref(r))
+                    found.append((r.left, r.top, r.right, r.bottom))
+            return True
+
+        u.EnumWindows(cb, 0)
+        return found
+
     def _clamp(self):
-        """Keep the whole head (logo, status pill or buttons) on the screen and above the taskbar."""
+        """Keep the whole head (logo, status pill or buttons) on the screen, above the taskbar and clear of the
+        heads of the other bots."""
         import ctypes
         import ctypes.wintypes as W
         area = W.RECT()
         ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(area), 0)       # SPI_GETWORKAREA
-        self._top = int(max(area.top, min(self._top, area.bottom - self.h)))
-        w = self._width()
+        w, h = self._width(), self.h
+        top = int(max(area.top, min(self._top, area.bottom - h)))
         x = max(area.left, min(self._win_x(), area.right - w))
+        others = self._other_heads()
+
+        def hits(xx, tt):
+            return [o for o in others if xx < o[2] + HEAD_GAP and xx + w > o[0] - HEAD_GAP
+                    and tt < o[3] + HEAD_GAP and tt + h > o[1] - HEAD_GAP]
+
+        if hits(x, top):                              # on top of another head: nearest free place
+            spots = []
+            for o in others:
+                for tt in (o[3] + HEAD_GAP, o[1] - h - HEAD_GAP):             # below / above it
+                    spots.append((abs(tt - top), x, tt))
+                for xx in (o[2] + HEAD_GAP, o[0] - w - HEAD_GAP):             # right / left of it
+                    spots.append((abs(xx - x), xx, top))
+            for _d, xx, tt in sorted(spots):
+                if area.left <= xx <= area.right - w and area.top <= tt <= area.bottom - h and not hits(xx, tt):
+                    x, top = xx, tt
+                    break
+        self._top = int(top)
         self._cx = x + self._bubble_center()[0]
 
     def _render(self):
