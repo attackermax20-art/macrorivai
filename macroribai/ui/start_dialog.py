@@ -131,14 +131,10 @@ class StartDialog(ctk.CTkToplevel):
             line = ctk.CTkFrame(holder, fg_color="transparent")
             line.pack(fill="x")
             extra = ctk.CTkFrame(holder, fg_color="#f6f8fa", corner_radius=10)
+            extra.pack(fill="x", pady=(6, 0))        # always there (greyed out while off): the window never changes size
 
             def toggled():
                 command()
-                if var.get():
-                    extra.pack(fill="x", pady=(6, 0))
-                else:
-                    extra.pack_forget()
-                self.update_idletasks()
 
             ctk.CTkSwitch(line, text=label, variable=var, progress_color=ACCENT, text_color=TEXT,
                           font=ctk.CTkFont("Segoe UI", 13), command=toggled).pack(side="left")
@@ -199,8 +195,6 @@ class StartDialog(ctk.CTkToplevel):
         money_row(inner, [(0, "gold", "no_end_gold"), (1, "elixir", "no_end_elixir"), (2, "dark", "no_end_dark")],
                   self.no_end_entries, 84)
         self._auto_end_changed()
-        if self.auto_end.get():
-            extra.pack(fill="x", pady=(6, 0))
 
         self.wall_on = tk.BooleanVar(value=bool(config.get("wall_upgrade_enabled")))
         line, extra, toggled = option("Upgrade walls", self.wall_on, lambda: self._wall_changed())
@@ -217,8 +211,6 @@ class StartDialog(ctk.CTkToplevel):
                                       font=ctk.CTkFont("Segoe UI", 10))
         ctk.CTkFrame(extra, height=4, fg_color="transparent").pack()       # (the hint text stays hidden: less to read)
         self._wall_changed()
-        if self.wall_on.get():
-            extra.pack(fill="x", pady=(6, 0))
 
         self.auto_stop = tk.BooleanVar(value=bool(config.get("auto_stop_enabled")))
         line, extra, toggled = option("Stop when my loot reaches", self.auto_stop, lambda: self._auto_stop_changed())
@@ -231,8 +223,6 @@ class StartDialog(ctk.CTkToplevel):
         money_row(inner, [(0, "gold", "auto_stop_gold"), (1, "elixir", "auto_stop_elixir"),
                           (2, "dark", "auto_stop_dark")], self.stop_entries, 84)
         self._auto_stop_changed()
-        if self.auto_stop.get():
-            extra.pack(fill="x", pady=(6, 0))
 
         self.sd_on = tk.BooleanVar(value=bool(config.get("auto_shutdown_enabled")))
         line, extra, toggled = option("Stop after", self.sd_on, lambda: self._sd_changed())
@@ -246,8 +236,6 @@ class StartDialog(ctk.CTkToplevel):
                                          font=ctk.CTkFont("Segoe UI", 12), checkbox_width=18, checkbox_height=18)
         self.sd_pc_box.pack(anchor="w", padx=12, pady=10)
         self._sd_changed()
-        if self.sd_on.get():
-            extra.pack(fill="x", pady=(6, 0))
 
         # actions
         btns = ctk.CTkFrame(card, fg_color="transparent")
