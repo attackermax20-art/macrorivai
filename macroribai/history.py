@@ -138,7 +138,8 @@ def _save_snapshot(reason="", ended=None):
                        "started": s["started"], "ended": ended and time.strftime("%I:%M:%S %p"),
                        "reason": reason, "attacks": s["attacks"], "searches": s["searches"], "loot": s["loot"],
                        "peak": {k: list(v) for k, v in s["peak"].items()}, "peak_total": list(s["peak_total"][:2]),
-                       "walls": s["walls"], "gold_spent": s["gold_spent"], "elixir_spent": s["elixir_spent"]}, f)
+                       "walls": s["walls"], "gold_spent": s["gold_spent"], "elixir_spent": s["elixir_spent"],
+                       "mine0": s["mine0"], "mine1": s["mine1"]}, f)
     except (OSError, TypeError):
         pass
 
@@ -198,7 +199,7 @@ def session_start(info):
             session_end("The previous session never closed")
         _session = {"t0": time.time(), "attacks": 0, "searches": 0, "searches_now": 0, "loot": dict.fromkeys(ICON, 0),
                     "peak": dict.fromkeys(ICON, (0, "")), "peak_total": (0, "", {}), "walls": 0,
-                    "gold_spent": 0, "elixir_spent": 0, "started": _stamp()}
+                    "gold_spent": 0, "elixir_spent": 0, "started": _stamp(), "mine0": None, "mine1": None}
         _prev_mine, _walls, _problem = None, [], ""
         rows = [f"🎯 Looking for  {info.get('looking', '-')}", f"⚔️ Attack       {info.get('attack', '-')}"]
         rows += [f"{x}" for x in info.get("extra", [])]
@@ -213,6 +214,12 @@ def village(mine):
     if not _session:
         return
     event("🏡", "Village", _loot(mine))
+    now = {k: mine.get(k) for k in ICON}
+    if _session["mine0"] is None and any(v is not None for v in now.values()):
+        _session["mine0"] = now                    # where my storages stood when the bot started
+    if any(v is not None for v in now.values()):
+        _session["mine1"] = {k: (now[k] if now[k] is not None else (_session["mine1"] or {}).get(k)) for k in ICON}
+    _save_snapshot()
     if _prev_mine:
         gains = {k: (mine[k] - _prev_mine[k]) for k in ICON if mine.get(k) is not None and _prev_mine.get(k) is not None}
         if gains:
@@ -322,27 +329,37 @@ def session_end(reason):
     gathered = s["loot"]
     combined = sum(gathered.values())
     avg = {k: (gathered[k] // att if att else 0) for k in ICON}
+    pt = s["peak_total"]
+    plural = lambda n, word: f"{n:,} {word}{'' if n == 1 else 's'}"            # noqa: E731
     rows = [
-        f"⏱️ Time         {_dur(secs)}      (started {s['started']}, ended {_stamp()})",
-        f"⚔️ Attacks      {att} completed   ({s['searches']} bases searched)",
+        # every row is "label  value" (two spaces between them): the History page lines the columns up
+        f"⏱️ Time  {_dur(secs)} · started {s['started']} · ended {_stamp()}",
+        f"⚔️ Attacks  {plural(att, 'attack')} completed · {plural(s['searches'], 'base')} searched",
+        f"📈 Pace  {rate(1 / 6)} / 10 min · {rate(0.5)} / 30 min · {rate(1)} / hour",
         "",
-        f"📈 PACE         {rate(1 / 6)} / 10 min   ·   {rate(0.5)} / 30 min   ·   {rate(1)} / hour",
+        "🏡 MY STORAGES (start → end)",
+    ]
+    m0, m1 = s["mine0"] or {}, s["mine1"] or {}
+    for k, name in (("gold", "Gold"), ("elixir", "Elixir"), ("dark", "Dark Elixir")):
+        a, b = m0.get(k), m1.get(k)
+        if a is None or b is None:
+            rows.append(f"{ICON[k]} {name}  not read")
+        else:
+            rows.append(f"{ICON[k]} {name}  {a:,} → {b:,} · {_short(b - a) if b != a else 'no change'}")
+    rows += [
         "",
         "💰 LOOT GATHERED (from the bases attacked)",
-        f"   {_loot(gathered)}",
-        f"   💎 Combined  {combined:,}      Average per attack  {_loot(avg, '  ')}",
-        "",
-        "🔥 BEST SINGLE ATTACK",
     ]
-    for k in ICON:
+    for k, name in (("gold", "Gold"), ("elixir", "Elixir"), ("dark", "Dark Elixir")):
+        rows.append(f"{ICON[k]} {name}  {gathered[k]:,} · average {avg[k]:,}")
+    rows += [f"💎 Combined  {combined:,} · average {sum(avg.values()):,}", "", "🔥 BEST SINGLE ATTACK"]
+    for k, name in (("gold", "Gold"), ("elixir", "Elixir"), ("dark", "Dark Elixir")):
         v, when = s["peak"][k]
-        rows.append(f"   {ICON[k]} {_n(v):>11}" + (f"   at {when}" if when else ""))
-    pt = s["peak_total"]
-    rows.append(f"   💎 Highest combined  {pt[0]:,}" + (f"   at {pt[1]}" if pt[1] else ""))
+        rows.append(f"{ICON[k]} {name}  {v:,}" + (f" · at {when}" if when else ""))
     rows += ["", "🧱 WALLS",
-             f"   {s['walls']} upgraded   ·   spent 🪙 {s['gold_spent']:,}   🧪 {s['elixir_spent']:,}"
-             f"   (total {s['gold_spent'] + s['elixir_spent']:,})",
-             f"   Pace  {wrate(1 / 6)} / 10 min   ·   {wrate(0.5)} / 30 min   ·   {wrate(1)} / hour"]
+             f"🧱 Upgraded  {plural(s['walls'], 'wall')} · spent 🪙 {s['gold_spent']:,} · 🧪 {s['elixir_spent']:,} "
+             f"· total {s['gold_spent'] + s['elixir_spent']:,}",
+             f"📈 Pace  {wrate(1 / 6)} / 10 min · {wrate(0.5)} / 30 min · {wrate(1)} / hour"]
     _box(f"🏁 SESSION REPORT · {reason}", rows)
 
 

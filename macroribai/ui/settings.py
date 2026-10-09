@@ -79,6 +79,15 @@ class AreaConfirmOverlay(tk.Toplevel):
         self.destroy()
 
 
+def _short_num(n):
+    """1,411,655 -> 1.41M, 18,695 -> 18.7K."""
+    if n >= 1_000_000:
+        return f"{n / 1_000_000:.2f}".rstrip("0").rstrip(".") + "M"
+    if n >= 1_000:
+        return f"{n / 1_000:.1f}".rstrip("0").rstrip(".") + "K"
+    return str(n)
+
+
 class FlashBox(GameOnly, tk.Toplevel):
     """Briefly outlines a screen box in green (used by snip Preview and the wall labels).
     over_game: only visible while LDPlayer is open and uncovered there (the bot's labels)."""
@@ -739,6 +748,7 @@ class SettingsWindow(ctk.CTkToplevel):
         tb.tag_configure("day", foreground="#0e9696", font=("Consolas", 12, "bold"))
         tb.tag_configure("panel", background="#f1f4f7")
         tb.tag_configure("gap", font=("Consolas", 4))
+        tb.tag_configure("sect", foreground="#0e7c7c", font=("Consolas", 11, "bold"), spacing1=6)
         tb.tag_configure("started", background="#dff5e8", foreground="#15803d", font=("Consolas", 11, "bold"))
         tb.tag_configure("report", background="#dcf3f3", foreground="#0e7c7c", font=("Consolas", 11, "bold"))
         tb.tag_configure("wall", background="#f8e9da", foreground="#92400e", font=("Consolas", 11, "bold"))
@@ -788,7 +798,7 @@ class SettingsWindow(ctk.CTkToplevel):
         cards = ctk.CTkFrame(self.content, fg_color="transparent")
         cards.pack(fill="x", pady=(10, 0))
         self._sum = {}
-        titles = ("💰  Loot gathered", "🔥  Best single attack", "ℹ  This session")
+        titles = ("💰  Loot gathered", "🔥  Best single attack", "🏡  My storage  (start → now)")
         for i, title in enumerate(titles):
             cards.grid_columnconfigure(i, weight=1, uniform="card")
             c = ctk.CTkFrame(cards, fg_color=CARD_BG, corner_radius=10, border_width=1, border_color=BORDER)
@@ -796,7 +806,7 @@ class SettingsWindow(ctk.CTkToplevel):
             c.grid_columnconfigure(1, weight=1)
             ctk.CTkLabel(c, text=title, text_color=TEXT, anchor="w", font=ctk.CTkFont("Segoe UI", 12, "bold")).grid(
                 row=0, column=0, columnspan=2, sticky="w", padx=12, pady=(8, 4))
-            labels = (("🪙", "gold"), ("🧪", "elixir"), ("🟣", "dark")) if i < 2 else                 (("Started", "started"), ("Ended", "ended"), ("Bases", "bases"))
+            labels = (("🪙", "gold"), ("🧪", "elixir"), ("🟣", "dark"))
             for r, (name, key) in enumerate(labels, start=1):
                 ctk.CTkLabel(c, text=name, text_color=MUTED, anchor="w", font=ctk.CTkFont("Segoe UI", 11)).grid(
                     row=r, column=0, sticky="w", padx=(12, 4))
@@ -837,13 +847,13 @@ class SettingsWindow(ctk.CTkToplevel):
             avg = {k: d["loot"][k] // att if att else 0 for k in icons}
             sums[(0, "foot")].configure(text=f"{att} attack{'s' if att != 1 else ''}  ·  average  🪙 {avg['gold']:,}  "
                                              f"🧪 {avg['elixir']:,}  🟣 {avg['dark']:,}")
-            pt = d["peak_total"]
-            sums[(1, "foot")].configure(text=f"Highest combined  {pt[0]:,}" + (f"  at {pt[1]}" if pt[1] else ""))
-            sums[(2, "started")].configure(text=d["started"] or "-")
-            sums[(2, "ended")].configure(text="running…" if d["running"] else (d["ended"] or "-"),
-                                         text_color=ACCENT if d["running"] else TEXT)
-            sums[(2, "bases")].configure(text=f"{d['searches']:,} searched")
-            sums[(2, "foot")].configure(text="" if d["running"] else str(d["reason"]))
+            m0, m1 = d.get("mine0") or {}, d.get("mine1") or {}
+            for k in icons:
+                a, b = m0.get(k), m1.get(k)
+                sums[(2, k)].configure(text="-" if a is None or b is None else
+                                       f"{_short_num(a)} → {_short_num(b)}  ({'+' if b >= a else '-'}{_short_num(abs(b - a))})")
+            sums[(2, "foot")].configure(text=f"{d['searches']:,} bases searched" +
+                                        ("" if d["running"] else f"  ·  {d['reason']}"))
         events = history.recent_events(7)
         if events != self._recent_last:
             self._recent_last = events
@@ -909,7 +919,9 @@ class SettingsWindow(ctk.CTkToplevel):
                             else "wall" if "WALL UPGRADE" in content else "head")
                     tb.insert("end", " " + content.strip() + "\n", (kind,))
                 else:
-                    tb.insert("end", "\t" + split(content) + "\n" if content.strip() else "\n", ("panel",))
+                    row = split(content) if content.strip() else ""
+                    heading = bool(re.match(r"^\S+ [A-Z][A-Z ]{3,}", content.strip())) and "\t" not in row
+                    tb.insert("end", ("\t" + row if row else "") + "\n", ("panel", "sect") if heading else ("panel",))
                 continue
             if line.startswith("  📅"):
                 tb.insert("end", line.strip() + "\n", ("day",))
