@@ -13,6 +13,8 @@ def reader():
     with _reader_lock:
         if _reader is None:
             import easyocr
+            import torch
+            torch.set_num_threads(3)      # all cores for OCR starves the windows (Settings froze: "not responding")
             _reader = easyocr.Reader(["en"], gpu=False, verbose=False)
         return _reader
 
