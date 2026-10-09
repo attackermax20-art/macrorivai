@@ -445,6 +445,16 @@ def detect_stage(stop, pause=None, timeout=DETECT_TIMEOUT, event=None):
                 if detect.find_snip(name)[0]:
                     if stage == "surrender_confirm" and detect.find_snip(HOME_SNIP)[0]:
                         continue    # that Okay belongs to a home popup (e.g. Upgrade Walls), not a surrender
+                    if stage == "battle_new":
+                        # "End Battle" also shows while the next enemy base is still loading (Next not there yet):
+                        # give Next a moment before treating this as a battle that needs its attack
+                        wait_end = time.time() + 8.0
+                        while time.time() < wait_end:
+                            checkpoint(stop, pause)
+                            if detect.find_snip(SEARCH_SNIP)[0]:
+                                log.log("Still searching for a base (not a battle)")
+                                return "search"
+                            time.sleep(0.5)
                     return stage
         time.sleep(POLL)
     return None
