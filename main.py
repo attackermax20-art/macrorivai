@@ -40,6 +40,12 @@ SCREEN_OF_SNIP = {
 }
 
 
+def beep(kind):
+    """The app's sounds; off when Settings > Game Screen > Sounds is switched off."""
+    if config.get("sounds"):
+        winsound.MessageBeep(kind)
+
+
 def already_running():
     """True if another Macroribai (for the same LDPlayer) is open (named mutex lives as long as that process)."""
     global _mutex
@@ -151,7 +157,7 @@ if __name__ == "__main__":
                                        "attack": f"{attack} ({folder['count']} recording{'s' if folder['count'] != 1 else ''}"
                                                  f"{', random' if folder['count'] > 1 else ''})" if folder else "none"})
                 flow.run_loop(bot_stop, bot_pause, mins, mode, attack, end_pct, read_enemy_loot, show_loot,
-                              read_battle_percent, on_target=lambda: winsound.MessageBeep(winsound.MB_ICONASTERISK),
+                              read_battle_percent, on_target=lambda: beep(winsound.MB_ICONASTERISK),
                               read_home_loot=read_home_loot, show_home_loot=show_home_loot, stop_at=stop_at,
                               wall_gold=wall_gold, show_walls=show_walls,
                               event=reward.make_hook(bot_stop, attack),   # None when the event is OFF
@@ -275,7 +281,7 @@ if __name__ == "__main__":
                 path = recorder.save()
                 log.log(f"Recording saved: recordings/{os.path.basename(path)}" if path
                         else "Nothing recorded yet")
-                winsound.MessageBeep(winsound.MB_OK)
+                beep(winsound.MB_OK)
             except Exception as e:  # show the problem instead of failing silently
                 log.log(f"Recording error: {e}")
             finally:
@@ -298,7 +304,7 @@ if __name__ == "__main__":
                 bot_pause.clear()
                 task_stop.set()          # debug / scan buttons
                 log.log("EMERGENCY STOP (Shift+Esc)")
-                winsound.MessageBeep(winsound.MB_ICONHAND)
+                beep(winsound.MB_ICONHAND)
             if rec_now and not rec_was:
                 save_recording()
             stop_was, rec_was = stop_now, rec_now

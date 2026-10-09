@@ -34,6 +34,7 @@ DEFAULTS = {
     "screen_h": 720,
     "game_region": None,  # [x, y, w, h] screen pixels of the LDPlayer game area
     "record_size": "640x360",   # size of the live video kept for the recording (smaller = smoother)
+    "sounds": True,           # beeps: target found, recording saved, emergency stop
     "show_overlays": True,   # loot numbers / wall labels drawn on the screen (off for extra LDPlayers)
     "adb_mode": False,    # background mode: look at the game and touch it over ADB (LDPlayer may be covered)
     "min_gold": 1_000_000,

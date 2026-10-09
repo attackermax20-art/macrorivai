@@ -224,8 +224,21 @@ class SettingsWindow(ctk.CTkToplevel):
         ctk.CTkLabel(self.content, text="Tip: Detect again after moving or resizing the LDPlayer window.",
                      text_color=MUTED, font=ctk.CTkFont("Segoe UI", 11)).pack(anchor="w", pady=(0, 14))
         self._adb_card()
+        self._sounds_card()
         if not config.INSTANCE:                    # the extra bots are started from the main app only
             self._multi_card()
+
+    def _sounds_card(self):
+        card = self._card()
+        card.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(card, text="Sounds", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 14, "bold")).grid(
+            row=0, column=0, sticky="w", padx=16, pady=(14, 0))
+        ctk.CTkLabel(card, text="Beeps when a target is found, a recording is saved or you stop the bot with Shift+Esc.",
+                     text_color=MUTED, wraplength=430, justify="left",
+                     font=ctk.CTkFont("Segoe UI", 11)).grid(row=1, column=0, sticky="w", padx=16, pady=(0, 14))
+        on = tk.BooleanVar(value=bool(config.get("sounds")))
+        ctk.CTkSwitch(card, text="", variable=on, progress_color=ACCENT, width=46,
+                      command=lambda: config.update(sounds=bool(on.get()))).grid(row=0, column=1, rowspan=2, padx=14)
 
     def _multi_card(self):
         """More LDPlayers at once: one bot (a copy of the app) per LDPlayer, all through ADB."""
