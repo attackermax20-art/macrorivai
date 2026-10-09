@@ -290,7 +290,18 @@ class ChatHead(tk.Tk):
         n = len(self.buttons) if self.expanded else 0
         return BUBBLE + 2 * PAD + n * (BTN + GAP)
 
+    def _clamp(self):
+        """Keep the head on the screen and above the taskbar (dragged under it, it could not be seen or grabbed)."""
+        import ctypes
+        import ctypes.wintypes as W
+        area = W.RECT()
+        ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(area), 0)       # SPI_GETWORKAREA
+        self._top = int(max(area.top, min(self._top, area.bottom - self.h)))
+        half = (self._bsize() + 2 * PAD) / 2
+        self._cx = max(area.left + half, min(self._cx, area.right - half))
+
     def _render(self):
+        self._clamp()
         w = self._width()
         self.canvas.config(width=w, height=self.h)
         self.geometry(f"{w}x{self.h}+{self._win_x()}+{self._top}")
@@ -422,6 +433,7 @@ class ChatHead(tk.Tk):
             self._press = (sx, sy, r0, t0, hit, True)
         if self._press[5]:
             self._cx, self._top = r0 + dx, t0 + dy
+            self._clamp()
             self.geometry(f"+{self._win_x()}+{self._top}")
             self._place_log_panel()
 
