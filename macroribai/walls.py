@@ -162,26 +162,19 @@ def read_price(img, name_box, with_box=False):
     return (price, currency, pbox) if with_box else (price, currency)
 
 
-def scroll_down(box, px=None, rows=None):
-    """Drag the list up by `px` (default: half its height), slowly and with a pause so it doesn't fling.
-
-    rows: the list rows just read (boxes inside the list image). The drag starts on the lowest row
-    and stops below the highest one, so the mouse never leaves the list (a tap outside closes it)."""
+def scroll_down(box, px=None, rows=None, strong=False):
+    """Drag the list up, slowly and with a pause so it doesn't fling. The drag always spans the same part of the list
+    (from near the bottom to about the upper third; strong=True goes further), whatever the OCR found, and stays
+    inside the list (a tap outside closes it). rows only tell where the names column is."""
     x, y, w, h = box
-    px = h * 0.5 if px is None else px
-    if rows:
-        top = min(b[1] for _, b in rows)
-        bottom = max(b[1] + b[3] / 2 for _, b in rows)
-        cx = x + min(b[0] for _, b in rows) + 20          # on the names column
-        start = y + top + (bottom - top) * 0.75  # 3/4 down the list (not at the very bottom)
-        end = max(y + top + 5, start - px)
+    cx = x + min(b[0] for _, b in rows) + 20 if rows else x + w * 0.25
+    start = y + h * 0.80
+    end = y + h * (0.12 if strong else 0.30)
+    if px is not None:                                       # a specific distance (the small "reveal" scroll)
+        end = max(y + h * 0.05, start - px)
         if start - end < 10:
             return False
-    else:
-        cx = x + w * 0.25
-        start = y + h * 0.60
-        end = start - min(px, h * 0.5)
-    mouse.drag(cx, start, cx, end, duration=0.6, hold_end=0.3)
+    mouse.drag(cx, start, cx, end, duration=0.7 if strong else 0.6, hold_end=0.3)
     return True
 
 
@@ -315,8 +308,8 @@ def find_walls(stop=None):
             same = 0
         last = small
         _check(stop)
-        scroll_down(box, rows=name_rows(rows, img.shape[1]))
-        time.sleep(0.6)
+        scroll_down(box, rows=name_rows(rows, img.shape[1]), strong=same > 0)
+        time.sleep(0.8)
     log.log("No walls after scrolling")
     last_search["no_walls"] = True
     return []
