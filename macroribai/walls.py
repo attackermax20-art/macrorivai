@@ -290,6 +290,7 @@ def find_walls(stop=None):
         verify.click(point, lambda: _check(stop), snip=False)
         time.sleep(1.2)
     last = None
+    same = 0                       # scrolls in a row that did not move the list
     for n in range(MAX_SCROLLS + 1):
         _check(stop)
         log.log("Searching for walls..." if n == 0 else f"Searching for walls (scroll {n})...")
@@ -303,10 +304,15 @@ def find_walls(stop=None):
         if walls:
             return reveal_more(box, walls, name_rows(rows, img.shape[1]))
         small = cv2.resize(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (120, 160)).astype(np.float32)
-        if last is not None and float(np.abs(small - last).mean()) < 3.0:   # picture didn't change: end
-            log.log("End of list - no walls")
-            last_search["no_walls"] = True
-            return []
+        if last is not None and float(np.abs(small - last).mean()) < 3.0:   # picture didn't change
+            same += 1
+            if same >= 2:                       # twice in a row (one drag may simply not register): the end
+                log.log("End of list - no walls")
+                last_search["no_walls"] = True
+                return []
+            log.log("The list did not move - trying again")
+        else:
+            same = 0
         last = small
         _check(stop)
         scroll_down(box, rows=name_rows(rows, img.shape[1]))

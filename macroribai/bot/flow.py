@@ -23,6 +23,7 @@ HOME_SNIP = "Home_screen"   # zoom out here before clicking Attack
 SEARCH_SNIP = "next"        # Next button visible = enemy base loaded, loot readable
 SEARCH_TIMEOUT = 30.0       # clouds between bases can take a while
 NAMES = {"gold": "Gold", "elixir": "Elixir", "dark": "Dark"}
+no_walls_seen = [0]      # wall searches in a row that found no walls (one miss must not stop the bot)
 ICON_NAME = {"gold": "🪙", "elixir": "🧪", "dark": "🟣"}
 
 
@@ -143,6 +144,7 @@ def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_
                             stop.set()
                             raise Stopped
                         did_walls = False
+                        empty_passes = []               # per resource: did the list have no walls at all?
                         for res, target in walls_to_upgrade(mine, wall_gold):
                             if mine.get(res) is None:          # not read this time: skip, never guess
                                 log.log(f"My {res} unknown - no wall upgrade with {res} this time")
@@ -155,15 +157,22 @@ def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_
                                 log.log(f"Wall upgrade ({res}): {e}")
                             except walls.WallStopped:
                                 raise Stopped
-                            if walls.last_search["no_walls"]:     # every wall is done: nothing left to do
+                            empty_passes.append(bool(walls.last_search["no_walls"]))
+                            checkpoint(stop, pause)
+                            sleep(1.0, stop, pause)
+                        history.flush_walls()
+                        if empty_passes:
+                            if all(empty_passes):
+                                no_walls_seen[0] += 1
+                                log.log(f"No walls found ({no_walls_seen[0]}/2 attacks in a row)")
+                            else:
+                                no_walls_seen[0] = 0
+                            if no_walls_seen[0] >= 2:      # two attacks in a row: every wall is done, nothing left to do
                                 log.log("No walls left to upgrade - stopping the bot")
                                 stop.by_itself = True
                                 stop.reason = "No walls left to upgrade"
                                 stop.set()
                                 raise Stopped
-                            checkpoint(stop, pause)
-                            sleep(1.0, stop, pause)
-                        history.flush_walls()
                         if did_walls:
                             found, score = wait_for(HOME_SNIP, stop, pause)   # back on the plain home screen?
                             if not found:
