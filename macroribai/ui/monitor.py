@@ -1,0 +1,274 @@
+"""System monitor: a small card you can pin anywhere on the screen. CPU, RAM, GPU, VRAM, temperatures, and what the
+bots and the LDPlayers use. Drag it to move, double-click to fold it, right-click to close.
+
+The numbers are read on a background thread (nvidia-smi and the temperature counter are slow); the card only draws.
+"""
+import ctypes
+import ctypes.wintypes as W
+import shutil
+import subprocess
+import threading
+import time
+import tkinter as tk
+
+import psutil
+
+from .. import config
+from .chathead import KEY
+
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+TITLE = "Macroribai monitor"
+WIDTH = 262
+ROW = 38
+BG, EDGE, TEXT, MUTED, TRACK = "#10141b", "#252c38", "#e8edf4", "#8791a3", "#262d3a"
+GOOD, WARN, BAD, ACCENT = "#3ddc84", "#ffb020", "#ff5d5d", "#12b8b8"
+LD_NAMES = ("ld9boxheadless.exe", "ld9boxsvc.exe", "dnplayer.exe", "ldvboxheadless.exe")   # headless = the Android VM
+
+
+def level_color(pct):
+    return GOOD if pct < 60 else WARN if pct < 85 else BAD
+
+
+def temp_color(c):
+    return GOOD if c < 60 else WARN if c < 80 else BAD
+
+
+class Sampler(threading.Thread):
+    """Reads the machine's numbers every second or two into `self.data` (a plain dict; read it from anywhere)."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.data = {}
+        self._halt = threading.Event()
+        self._gpu_at = self._temp_at = self._proc_at = 0.0
+        self._procs = {}
+        psutil.cpu_percent(None)
+
+    def stop(self):
+        self._halt.set()
+
+    def run(self):
+        while not self._halt.is_set():
+            try:
+                self._tick()
+            except Exception:
+                pass
+            self._halt.wait(1.0)
+
+    def _tick(self):
+        now = time.time()
+        d = self.data
+        d["cpu"] = psutil.cpu_percent(None)
+        mem = psutil.virtual_memory()
+        d["ram"], d["ram_used"], d["ram_total"] = mem.percent, mem.used, mem.total
+        if now - self._gpu_at > 2.5:
+            self._gpu_at = now
+            d.update(self._gpu())
+        if now - self._temp_at > 6:
+            self._temp_at = now
+            d["sys_temp"] = self._zone_temp()
+        if now - self._proc_at > 2.5:
+            self._proc_at = now
+            d.update(self._processes())
+
+    @staticmethod
+    def _gpu():
+        exe = shutil.which("nvidia-smi")
+        if not exe:
+            return {"gpu": None}
+        try:
+            out = subprocess.run([exe, "--query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total",
+                                  "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=5,
+                                 creationflags=_NO_WINDOW).stdout.strip().splitlines()[0]
+            name, util, temp, used, total = [x.strip() for x in out.split(",")]
+            return {"gpu": float(util), "gpu_temp": float(temp), "vram_used": float(used) * 2**20,
+                    "vram_total": float(total) * 2**20, "gpu_name": name.replace("NVIDIA GeForce ", "")}
+        except (OSError, ValueError, IndexError, subprocess.TimeoutExpired):
+            return {"gpu": None}
+
+    @staticmethod
+    def _zone_temp():
+        """Temperature of the board's thermal zone (the only one Windows shows without extra software), in C."""
+        try:
+            out = subprocess.run(
+                ["powershell", "-NoProfile", "-Command",
+                 "(Get-Counter '\\Thermal Zone Information(*)\\Temperature').CounterSamples | "
+                 "ForEach-Object { $_.CookedValue }"],
+                capture_output=True, text=True, timeout=8, creationflags=_NO_WINDOW).stdout.split()
+            temps = [float(x) - 273.15 for x in out if x.replace(".", "").isdigit()]
+            return max(temps) if temps else None
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            return None
+
+    def _processes(self):
+        bots = {"n": 0, "ram": 0, "cpu": 0.0}
+        ld = {"n": 0, "ram": 0, "cpu": 0.0}
+        seen = set()
+        for p in psutil.process_iter(["pid", "name", "cmdline"]):
+            try:
+                name = (p.info["name"] or "").lower()
+                cmd = " ".join(p.info["cmdline"] or [])
+                if name.startswith("python") and "main.py" in cmd and "Full Macro" in cmd:
+                    group = bots
+                elif name in LD_NAMES:
+                    group = ld
+                else:
+                    continue
+                pid = p.info["pid"]
+                proc = self._procs.setdefault(pid, p)
+                seen.add(pid)
+                group["ram"] += proc.memory_info().rss
+                group["cpu"] += proc.cpu_percent(None) / max(1, psutil.cpu_count())
+                if group is bots or name in ("ld9boxheadless.exe", "ldvboxheadless.exe"):
+                    group["n"] += 1
+            except (psutil.Error, OSError):
+                continue
+        for pid in set(self._procs) - seen:
+            self._procs.pop(pid, None)
+        return {"bots": bots, "ld": ld}
+
+
+def _gb(n):
+    return f"{n / 2**30:.1f}"
+
+
+class SystemMonitor(tk.Toplevel):
+    def __init__(self, master):
+        super().__init__(master)
+        self.title(TITLE)
+        self.overrideredirect(True)
+        self.attributes("-topmost", True)
+        self.config(bg=KEY)
+        self.attributes("-transparentcolor", KEY)
+        self.sampler = Sampler()
+        self.sampler.start()
+        self.folded = False
+        self.canvas = tk.Canvas(self, bg=KEY, highlightthickness=0, width=WIDTH, height=10)
+        self.canvas.pack()
+        self.canvas.bind("<ButtonPress-1>", self._press)
+        self.canvas.bind("<B1-Motion>", self._drag)
+        self.canvas.bind("<ButtonRelease-1>", self._release)
+        self.canvas.bind("<Double-Button-1>", self._fold)
+        self.canvas.bind("<Button-3>", lambda e: config.update(monitor_on=False))
+        pos = config.get("monitor_pos")
+        self._x, self._y = (pos if pos else (self.winfo_screenwidth() - WIDTH - 24, 24))
+        self._moved = False
+        self.withdraw()
+        self._shown = False
+        self.after(300, self._tick)
+
+    # ---------- show / hide ----------
+    def set_visible(self, on):
+        if on and not self._shown:
+            self._shown = True
+            self._draw()
+            self.deiconify()
+            self.lift()
+        elif not on and self._shown:
+            self._shown = False
+            self.withdraw()
+
+    def close(self):
+        self.sampler.stop()
+        self.destroy()
+
+    # ---------- move ----------
+    def _press(self, e):
+        self._grab = (e.x_root - self._x, e.y_root - self._y)
+        self._moved = False
+
+    def _drag(self, e):
+        self._moved = True
+        self._x, self._y = e.x_root - self._grab[0], e.y_root - self._grab[1]
+        self._place()
+
+    def _release(self, e):
+        if self._moved:
+            config.update(monitor_pos=[self._x, self._y])
+
+    def _fold(self, e):
+        self.folded = not self.folded
+        self._draw()
+
+    def _place(self):
+        area = W.RECT()
+        ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(area), 0)     # work area
+        w, h = int(self.canvas["width"]), int(self.canvas["height"])
+        self._x = int(max(area.left, min(self._x, area.right - w)))
+        self._y = int(max(area.top, min(self._y, area.bottom - h)))
+        self.geometry(f"{w}x{h}+{self._x}+{self._y}")
+
+    # ---------- drawing ----------
+    def _tick(self):
+        if self._shown:
+            self._draw()
+        self.after(1000, self._tick)
+
+    @staticmethod
+    def _round(c, x0, y0, x1, y1, r, **kw):
+        pts = [x0 + r, y0, x1 - r, y0, x1, y0, x1, y0 + r, x1, y1 - r, x1, y1, x1 - r, y1, x0 + r, y1,
+               x0, y1, x0, y1 - r, x0, y0 + r, x0, y0]
+        return c.create_polygon(pts, smooth=True, **kw)
+
+    def _bar(self, c, x, y, w, pct, color):
+        self._round(c, x, y, x + w, y + 6, 3, fill=TRACK, outline="")
+        fill = max(0, min(100, pct)) / 100 * w
+        if fill >= 6:
+            self._round(c, x, y, x + fill, y + 6, 3, fill=color, outline="")
+
+    def _row(self, c, y, label, pct, right, color, sub=""):
+        c.create_text(16, y + 9, text=label, anchor="w", fill=MUTED, font=("Segoe UI", 9, "bold"))
+        c.create_text(WIDTH - 16, y + 9, text=right, anchor="e", fill=TEXT, font=("Segoe UI", 11, "bold"))
+        self._bar(c, 16, y + 22, WIDTH - 32, pct, color)
+        if sub:
+            c.create_text(62, y + 9, text=sub, anchor="w", fill=MUTED, font=("Segoe UI", 8))
+
+    def _draw(self):
+        d = self.sampler.data
+        c = self.canvas
+        c.delete("all")
+        if not d:
+            c.config(height=40)
+            self._round(c, 1, 1, WIDTH - 1, 39, 14, fill=BG, outline=EDGE)
+            c.create_text(WIDTH / 2, 20, text="reading…", fill=MUTED, font=("Segoe UI", 10))
+            self._place()
+            return
+        cpu, ram = d.get("cpu", 0), d.get("ram", 0)
+        if self.folded:
+            c.config(height=40)
+            self._round(c, 1, 1, WIDTH - 1, 39, 14, fill=BG, outline=EDGE)
+            c.create_oval(14, 16, 22, 24, fill=level_color(max(cpu, ram)), outline="")
+            c.create_text(30, 20, anchor="w", fill=TEXT, font=("Segoe UI", 10, "bold"),
+                          text=f"CPU {cpu:.0f}%   RAM {ram:.0f}%" + (f"   GPU {d['gpu']:.0f}%" if d.get("gpu") is not None else ""))
+            self._place()
+            return
+        rows = []
+        tz = d.get("sys_temp")
+        rows.append(("CPU", cpu, f"{cpu:.0f}%", level_color(cpu),
+                     f"board {tz:.0f}°C" if tz is not None else ""))
+        rows.append(("RAM", ram, f"{_gb(d.get('ram_used', 0))} / {_gb(d.get('ram_total', 0))} GB",
+                     level_color(ram), f"{ram:.0f}%"))
+        if d.get("gpu") is not None:
+            rows.append(("GPU", d["gpu"], f"{d['gpu']:.0f}%", level_color(d["gpu"]),
+                         f"{d.get('gpu_temp', 0):.0f}°C  {d.get('gpu_name', '')}"))
+            vp = d["vram_used"] / d["vram_total"] * 100 if d.get("vram_total") else 0
+            rows.append(("VRAM", vp, f"{_gb(d['vram_used'])} / {_gb(d['vram_total'])} GB", level_color(vp), f"{vp:.0f}%"))
+        height = 34 + ROW * len(rows) + 52
+        c.config(height=height)
+        self._round(c, 1, 1, WIDTH - 1, height - 1, 16, fill=BG, outline=EDGE)
+        c.create_oval(16, 15, 24, 23, fill=ACCENT, outline="")
+        c.create_text(32, 19, text="SYSTEM", anchor="w", fill=TEXT, font=("Segoe UI", 10, "bold"))
+        c.create_text(WIDTH - 16, 19, text=time.strftime("%I:%M %p"), anchor="e", fill=MUTED, font=("Segoe UI", 9))
+        y = 36
+        for label, pct, right, color, sub in rows:
+            self._row(c, y, label, pct, right, color, sub)
+            y += ROW
+        # what the bots and the LDPlayers use
+        bots, ld = d.get("bots", {}), d.get("ld", {})
+        c.create_line(16, y + 2, WIDTH - 16, y + 2, fill=EDGE)
+        for k, (label, g) in enumerate((("Bots", bots), ("LDPlayer", ld))):
+            yy = y + 10 + k * 20
+            c.create_text(16, yy + 8, text=label, anchor="w", fill=MUTED, font=("Segoe UI", 9, "bold"))
+            c.create_text(WIDTH - 16, yy + 8, anchor="e", fill=TEXT, font=("Segoe UI", 10, "bold"),
+                          text=f"{g.get('n', 0)} running   {_gb(g.get('ram', 0))} GB   {g.get('cpu', 0):.0f}% CPU")
+        self._place()

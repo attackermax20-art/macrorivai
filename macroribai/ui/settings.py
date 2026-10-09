@@ -139,6 +139,8 @@ class SettingsWindow(ctk.CTkToplevel):
         self.grid_rowconfigure(0, weight=1)
         self._build_sidebar()
         self.content = ctk.CTkFrame(self, fg_color=CONTENT_BG, corner_radius=0)
+        self._root_content = self.content
+        self._kept = {}
         self.content.grid(row=0, column=1, sticky="nsew", padx=18, pady=(38, 14))
         self.show_page("Game Screen")
         ctk.CTkButton(self, text="✕", width=30, height=30, corner_radius=15, fg_color="transparent",
@@ -175,7 +177,7 @@ class SettingsWindow(ctk.CTkToplevel):
             b = ctk.CTkButton(bar, text=name, anchor="w", height=38, corner_radius=8,
                               fg_color="transparent", hover_color=NAV_HOVER, text_color=TEXT,
                               font=ctk.CTkFont("Segoe UI", 13),
-                              command=lambda n=name: self.show_page(n))
+                              command=lambda n=name: self.show_page(n, cached=True))
             b.pack(fill="x", padx=12, pady=2)
             self.nav[name] = b
         foot = ctk.CTkLabel(bar, text="Auto-saved  ·  drag here to move", text_color=MUTED,
@@ -185,17 +187,58 @@ class SettingsWindow(ctk.CTkToplevel):
             w.bind("<ButtonPress-1>", self._drag_start)
             w.bind("<B1-Motion>", self._drag_move)
 
-    def show_page(self, name):
+    KEEP_PAGES = ("Snips", "Click Points")        # heavy pages: built once, then only hidden / shown
+
+    def show_page(self, name, cached=False):
+        """cached=True (the sidebar): reuse a kept page when there is one. Called from an action (add / delete...)
+        the page is built again so it shows the change."""
         for n, b in self.nav.items():
             b.configure(fg_color=ACCENT if n == name else "transparent",
                         hover_color=ACCENT_HOVER if n == name else NAV_HOVER,
                         text_color="white" if n == name else TEXT)
-        for w in self.content.winfo_children():
-            w.destroy()
-        self._thumbs = []
+        root = self._root_content
+        kept = self._kept
+        for w in root.winfo_children():
+            if w in kept.values():
+                w.pack_forget()
+            else:
+                w.destroy()
+        if name in kept and not cached:
+            kept.pop(name).destroy()
+        if name in kept:
+            kept[name].pack(fill="both", expand=True)
+            self.content = kept[name]
+            return
+        if name in self.KEEP_PAGES:
+            frame = ctk.CTkFrame(root, fg_color="transparent", corner_radius=0)
+            frame.pack(fill="both", expand=True)
+            kept[name] = frame
+            self.content = frame
+        else:
+            self.content = root
         {"Game Screen": self._page_game_screen, "ADB": self._page_adb, "Snips": self._page_snips,
          "Click Points": self._page_points, "Attacks": self._page_attacks,
          "Halloween Event": self._page_update, "History": self._page_history}[name]()
+
+    def _rows_in_chunks(self, items, make_row, key, size=3):
+        """Build list rows a few at a time, so the window keeps answering while a long list is built."""
+        gen = getattr(self, "_gen", {})
+        self._gen = gen
+        gen[key] = gen.get(key, 0) + 1
+        mine = gen[key]
+
+        def step(i=0):
+            if gen.get(key) != mine:
+                return
+            try:
+                for it in items[i:i + size]:
+                    make_row(it)
+            except tk.TclError:                   # the page was closed meanwhile
+                return
+            if i + size < len(items):
+                self.after(6, lambda: step(i + size))
+
+        step()
 
     def _header(self, title, subtitle):
         ctk.CTkLabel(self.content, text=title, text_color=TEXT,
@@ -232,6 +275,10 @@ class SettingsWindow(ctk.CTkToplevel):
             self._danger_btn(btns, "Clear", self.clear_region, width=80).pack(side="left", padx=4)
         ctk.CTkLabel(self.content, text="Tip: Detect again after moving or resizing the LDPlayer window.",
                      text_color=MUTED, font=ctk.CTkFont("Segoe UI", 11)).pack(anchor="w", pady=(0, 14))
+        if not config.INSTANCE:
+            self._switch_card("System monitor", "A small card pinned on the screen: CPU, RAM, GPU, temperature and what "
+                              "the bots and LDPlayers use. Drag it anywhere, double-click to fold, right-click to close.",
+                              "monitor_on")
         self._switch_card("Fast forward", "Taps the 1x speed button once in every battle, so it plays at 2x.",
                           "fast_forward")
         self._sounds_card()
@@ -400,7 +447,7 @@ class SettingsWindow(ctk.CTkToplevel):
     def _fill_snip_list(self):
         for w in self.snip_list.winfo_children():
             w.destroy()
-        self._thumbs = []
+        self._thumbs_snip = []
         q = self.search.get().strip().lower()
         # newest first (saved in the order they were made)
         items = [(n, i) for n, i in reversed(list(snips.load_all().items())) if q in n.lower()]
@@ -408,8 +455,7 @@ class SettingsWindow(ctk.CTkToplevel):
             ctk.CTkLabel(self.snip_list, text="No snips yet. Click '+ New Snip' to add one." if not q
                          else "No matches.", text_color=MUTED).pack(pady=30)
             return
-        for name, info in items:
-            self._snip_row(name, info)
+        self._rows_in_chunks(items, lambda it: self._snip_row(*it), "snips")
 
     def _snip_row(self, name, info):
         row = self._card(self.snip_list)
@@ -442,7 +488,7 @@ class SettingsWindow(ctk.CTkToplevel):
                 img = Image.open(os.path.join(snips.SNIP_DIR, im["file"]))
                 img.thumbnail((64, 64))
                 thumb = ctk.CTkImage(img, size=img.size)
-                self._thumbs.append(thumb)
+                self._thumbs_snip.append(thumb)
                 ctk.CTkLabel(cell, image=thumb, text="", width=70, height=70).pack(padx=6, pady=(6, 0))
             except OSError:
                 ctk.CTkLabel(cell, text="(missing)", text_color=MUTED, width=70, height=70).pack(padx=6, pady=(6, 0))
@@ -1147,7 +1193,7 @@ class SettingsWindow(ctk.CTkToplevel):
     def _fill_point_list(self):
         for w in self.point_list.winfo_children():
             w.destroy()
-        self._thumbs = []
+        self._thumbs_point = []
         q = self.point_search.get().strip().lower()
         # newest first (saved in the order they were made)
         items = [(n, i) for n, i in reversed(list((config.get("points") or {}).items())) if q in n.lower()]
@@ -1155,8 +1201,7 @@ class SettingsWindow(ctk.CTkToplevel):
             ctk.CTkLabel(self.point_list, text="No points yet. Click '+ New Point' to add one." if not q
                          else "No matches.", text_color=MUTED).pack(pady=30)
             return
-        for name, info in items:
-            self._point_row(name, info)
+        self._rows_in_chunks(items, lambda it: self._point_row(*it), "points")
 
     def _point_row(self, name, info):
         row = self._card(self.point_list)
@@ -1170,7 +1215,7 @@ class SettingsWindow(ctk.CTkToplevel):
                 d.line((cx - 7, cy, cx + 7, cy), fill=GREEN, width=2)
                 d.line((cx, cy - 7, cx, cy + 7), fill=GREEN, width=2)
                 thumb = ctk.CTkImage(img, size=(56, 56))
-                self._thumbs.append(thumb)
+                self._thumbs_point.append(thumb)
             except OSError:
                 thumb = None
         if thumb:

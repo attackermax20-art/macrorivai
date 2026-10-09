@@ -22,6 +22,7 @@ from macroribai import os_popups  # noqa: E402
 from macroribai.loot import read_loot, read_number_area, read_percent  # noqa: E402
 from macroribai.ui.chathead import ChatHead  # noqa: E402
 from macroribai.ui.loot_hud import HomeLootHud, LootHud  # noqa: E402
+from macroribai.ui.monitor import SystemMonitor  # noqa: E402
 from macroribai.ui.settings import FlashBox, SettingsWindow  # noqa: E402
 from macroribai.ui.start_dialog import StartDialog  # noqa: E402
 
@@ -420,6 +421,8 @@ if __name__ == "__main__":
         except queue.Empty:
             pass
         # Play shows Stop while the bot runs; Pause is highlighted while paused
+        if monitor is not None:
+            monitor.set_visible(bool(config.get("monitor_on")))
         app.set_state("pause" if bot_running.is_set() and bot_pause.is_set()
                       else "run" if bot_running.is_set() else "idle")
         app._tick = getattr(app, "_tick", 0) + 1
@@ -439,6 +442,7 @@ if __name__ == "__main__":
     ])
     loot_hud = LootHud(app)
     home_hud = HomeLootHud(app)
+    monitor = None if config.INSTANCE else SystemMonitor(app)      # one monitor for the whole PC
     app.after(100, poll_results)
     # load the OCR model in the background so the first scan is not slow
     threading.Thread(target=vision.reader, daemon=True).start()
