@@ -111,7 +111,7 @@ class FlashBox(GameOnly, tk.Toplevel):
 
 
 class SettingsWindow(ctk.CTkToplevel):
-    PAGES = ("Game Screen", "Snips", "Click Points", "Attacks", "Halloween Event", "History")
+    PAGES = ("Game Screen", "ADB", "Snips", "Click Points", "Attacks", "Halloween Event", "History")
 
     def __init__(self, master):
         super().__init__(master)
@@ -184,7 +184,7 @@ class SettingsWindow(ctk.CTkToplevel):
         for w in self.content.winfo_children():
             w.destroy()
         self._thumbs = []
-        {"Game Screen": self._page_game_screen, "Snips": self._page_snips,
+        {"Game Screen": self._page_game_screen, "ADB": self._page_adb, "Snips": self._page_snips,
          "Click Points": self._page_points, "Attacks": self._page_attacks,
          "Halloween Event": self._page_update, "History": self._page_history}[name]()
 
@@ -223,10 +223,16 @@ class SettingsWindow(ctk.CTkToplevel):
             self._danger_btn(btns, "Clear", self.clear_region, width=80).pack(side="left", padx=4)
         ctk.CTkLabel(self.content, text="Tip: Detect again after moving or resizing the LDPlayer window.",
                      text_color=MUTED, font=ctk.CTkFont("Segoe UI", 11)).pack(anchor="w", pady=(0, 14))
-        self._adb_card()
         self._sounds_card()
+
+    def _page_adb(self):
+        self._header("ADB", "Background mode and more LDPlayers at the same time.")
+        sf = ctk.CTkScrollableFrame(self.content, fg_color="transparent",
+                                    scrollbar_button_color="#d1d5db", scrollbar_button_hover_color="#b8bec6")
+        sf.pack(fill="both", expand=True)
+        self._adb_card(sf)
         if not config.INSTANCE:                    # the extra bots are started from the main app only
-            self._multi_card()
+            self._multi_card(sf)
 
     def _sounds_card(self):
         card = self._card()
@@ -240,14 +246,14 @@ class SettingsWindow(ctk.CTkToplevel):
         ctk.CTkSwitch(card, text="", variable=on, progress_color=ACCENT, width=46,
                       command=lambda: config.update(sounds=bool(on.get()))).grid(row=0, column=1, rowspan=2, padx=14)
 
-    def _multi_card(self):
+    def _multi_card(self, parent=None):
         """More LDPlayers at once: one bot (a copy of the app) per LDPlayer, all through ADB."""
-        card = self._card()
+        card = self._card(parent)
         card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(card, text="More LDPlayers at the same time", text_color=TEXT,
                      font=ctk.CTkFont("Segoe UI", 14, "bold")).grid(row=0, column=0, sticky="w", padx=16, pady=(14, 0))
         ctk.CTkButton(card, text="Refresh", width=74, height=26, font=ctk.CTkFont("Segoe UI", 11), **GHOST,
-                      command=lambda: self.show_page("Game Screen")).grid(row=0, column=1, padx=14, pady=(14, 0))
+                      command=lambda: self.show_page("ADB")).grid(row=0, column=1, padx=14, pady=(14, 0))
         ctk.CTkLabel(card, text="Every LDPlayer gets its own bot with its own settings, loot targets, log and history. "
                                 "Open the LDPlayer first, then press Open bot. Snips and click points are shared with "
                                 "this app. Each bot uses ADB, so none needs the screen or the mouse.",
@@ -284,11 +290,11 @@ class SettingsWindow(ctk.CTkToplevel):
         problem = launcher.start(info, info["index"])
         if problem:
             messagebox.showwarning("Open bot", problem, parent=self)
-        self.after(2500, lambda: self.winfo_exists() and self.show_page("Game Screen"))
+        self.after(2500, lambda: self.winfo_exists() and self.show_page("ADB"))
 
-    def _adb_card(self):
+    def _adb_card(self, parent=None):
         """Background mode: the bot sees and touches the game over ADB, so LDPlayer can be covered."""
-        card = self._card()
+        card = self._card(parent)
         card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(card, text="Background mode (ADB)", text_color=TEXT,
                      font=ctk.CTkFont("Segoe UI", 14, "bold")).grid(row=0, column=0, sticky="w", padx=16, pady=(14, 0))
