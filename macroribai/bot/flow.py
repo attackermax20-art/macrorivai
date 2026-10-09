@@ -336,6 +336,22 @@ def _go_home(stop, pause):
     return False
 
 
+FAST_SNIP = "fast_forward"       # the 1x speed button of a battle
+
+
+def _speed_up():
+    """Tap the 1x button (it becomes 2x). True once tapped. It is found by its picture, wherever it sits."""
+    if not detect.find_snip(FAST_SNIP)[0]:
+        return False
+    spot = detect.locate_snip(FAST_SNIP, 0.7)
+    if not spot:
+        return False
+    mouse.click_xy(*spot[1])
+    log.log("Fast forward (1x) tapped to speed up the battle")
+    time.sleep(0.5)
+    return True
+
+
 def run_battle(stop, pause, target_pct, read_percent, event=None):
     """After deploying: end at `target_pct`% (None = let it finish), then Return Home.
 
@@ -344,9 +360,12 @@ def run_battle(stop, pause, target_pct, read_percent, event=None):
     try:
         end = time.time() + BATTLE_TIMEOUT
         last = None
+        speeding = bool(config.get("fast_forward"))
         while time.time() < end:
             if checkpoint(stop, pause):
                 end = time.time() + BATTLE_TIMEOUT
+            if speeding:
+                speeding = not _speed_up()               # until it has been tapped once
             if event is not None and event.visible():      # optional event (Settings > Update)
                 event.handle()
                 continue

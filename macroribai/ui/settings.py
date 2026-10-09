@@ -223,7 +223,20 @@ class SettingsWindow(ctk.CTkToplevel):
             self._danger_btn(btns, "Clear", self.clear_region, width=80).pack(side="left", padx=4)
         ctk.CTkLabel(self.content, text="Tip: Detect again after moving or resizing the LDPlayer window.",
                      text_color=MUTED, font=ctk.CTkFont("Segoe UI", 11)).pack(anchor="w", pady=(0, 14))
+        self._switch_card("Fast forward", "Taps the 1x speed button once in every battle, so it plays at 2x.",
+                          "fast_forward")
         self._sounds_card()
+
+    def _switch_card(self, title, text, key):
+        card = self._card()
+        card.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(card, text=title, text_color=TEXT, font=ctk.CTkFont("Segoe UI", 14, "bold")).grid(
+            row=0, column=0, sticky="w", padx=16, pady=(14, 0))
+        ctk.CTkLabel(card, text=text, text_color=MUTED, wraplength=430, justify="left",
+                     font=ctk.CTkFont("Segoe UI", 11)).grid(row=1, column=0, sticky="w", padx=16, pady=(0, 14))
+        on = tk.BooleanVar(value=bool(config.get(key)))
+        ctk.CTkSwitch(card, text="", variable=on, progress_color=ACCENT, width=46,
+                      command=lambda: config.update(**{key: bool(on.get())})).grid(row=0, column=1, rowspan=2, padx=14)
 
     def _page_adb(self):
         self._header("ADB", "Background mode and more LDPlayers at the same time.")
