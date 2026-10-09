@@ -79,215 +79,201 @@ class StartDialog(ctk.CTkToplevel):
             pass
         titles = ctk.CTkFrame(head, fg_color="transparent")
         titles.pack(side="left", padx=10)
-        ctk.CTkLabel(titles, text="Start Attack", text_color=TEXT, height=20,
+        ctk.CTkLabel(titles, text="Start the bot", text_color=TEXT, height=20,
                      font=ctk.CTkFont("Segoe UI", 16, "bold")).pack(anchor="w")
-        ctk.CTkLabel(titles, text="Minimum loot to look for  ·  0 = ignore", text_color=MUTED, height=16,
+        ctk.CTkLabel(titles, text="Choose what to look for, then press Start", text_color=MUTED, height=16,
                      font=ctk.CTkFont("Segoe UI", 11)).pack(anchor="w")
         for w in (head, titles, *titles.winfo_children()):
             w.bind("<ButtonPress-1>", self._drag_start)
             w.bind("<B1-Motion>", self._drag_move)
 
-        # loot rows
         self._icons = _loot_icons()
         self.entries = {}
-        rows = ctk.CTkFrame(card, fg_color="transparent")
-        rows.pack(fill="x", padx=14, pady=(6, 2))
+        body = ctk.CTkFrame(card, fg_color="transparent")
+        body.pack(fill="x", padx=14, pady=(8, 0))
+        body.grid_columnconfigure((0, 1), weight=1, uniform="col")
+        left = ctk.CTkFrame(body, fg_color="transparent")
+        left.grid(row=0, column=0, sticky="new", padx=(0, 6))
+        right = ctk.CTkFrame(body, fg_color="transparent")
+        right.grid(row=0, column=1, sticky="new", padx=(6, 0))
+
+        def section(parent, number, title, text):
+            """A numbered box: title + one plain sentence saying what it does. Returns the frame to fill."""
+            box = ctk.CTkFrame(parent, fg_color="#f6f8fa", corner_radius=12)
+            box.pack(fill="x", pady=(0, 10))
+            head_row = ctk.CTkFrame(box, fg_color="transparent")
+            head_row.pack(fill="x", padx=12, pady=(10, 0))
+            ctk.CTkLabel(head_row, text=str(number), width=22, height=22, corner_radius=11, fg_color=ACCENT,
+                         text_color="white", font=ctk.CTkFont("Segoe UI", 11, "bold")).pack(side="left")
+            ctk.CTkLabel(head_row, text=title, text_color=TEXT, font=ctk.CTkFont("Segoe UI", 14, "bold")).pack(
+                side="left", padx=8)
+            ctk.CTkLabel(box, text=text, text_color=MUTED, wraplength=360, justify="left", anchor="w",
+                         font=ctk.CTkFont("Segoe UI", 11)).pack(fill="x", padx=14, pady=(2, 6))
+            inner = ctk.CTkFrame(box, fg_color="transparent")
+            inner.pack(fill="x", padx=10, pady=(0, 10))
+            return inner
+
+        def switch(parent, text, var, command):
+            return ctk.CTkSwitch(parent, text=text, variable=var, progress_color=ACCENT, text_color=TEXT,
+                                 font=ctk.CTkFont("Segoe UI", 12, "bold"), command=command)
+
+        def segmented(parent, value, command):
+            return ctk.CTkSegmentedButton(
+                parent, values=list(MODES.values()), width=90, height=26, selected_color=ACCENT,
+                selected_hover_color=ACCENT_HOVER, unselected_color="#e6eaee", unselected_hover_color="#dde2e7",
+                fg_color="#e6eaee", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 11, "bold"),
+                command=command, variable=tk.StringVar(value=MODES[value]))
+
+        def boxed_entry(parent, value, width=60, size=14):
+            e = ctk.CTkEntry(parent, width=width, height=30, justify="right", corner_radius=8, fg_color="white",
+                             border_width=1, border_color="#d6dbe1", text_color=TEXT,
+                             font=ctk.CTkFont("Segoe UI", size, "bold"))
+            e.insert(0, value)
+            return e
+
+        def trio(parent, items, store):
+            """A row of money boxes, each with its icon and a short form (1M) under it."""
+            row = ctk.CTkFrame(parent, fg_color="transparent")
+            row.pack(fill="x")
+            for idx, (key, cfg) in items:
+                cell = ctk.CTkFrame(row, fg_color="transparent")
+                cell.pack(side="left", expand=True, fill="x", padx=2)
+                if self._icons[idx]:
+                    ctk.CTkLabel(cell, image=self._icons[idx], text="", width=22).pack(side="left")
+                col = ctk.CTkFrame(cell, fg_color="transparent")
+                col.pack(side="left", padx=(3, 0), fill="x", expand=True)
+                e = ctk.CTkEntry(col, width=92, height=28, justify="right", corner_radius=8, fg_color="white",
+                                 border_width=1, border_color="#d6dbe1", text_color=TEXT,
+                                 font=ctk.CTkFont("Segoe UI", 12, "bold"))
+                e.insert(0, f"{int(config.get(cfg) or 0):,}")
+                e.pack(fill="x")
+                e.bind("<FocusOut>", lambda ev, w=e: self._reformat(w))
+                self._add_hint(e, size=10, below=col)
+                store[key] = (cfg, e)
+
+        # ---- 1 · find a base --------------------------------------------------------------
+        find = section(left, 1, "Find a base", "The bot keeps searching until a base has at least this much loot. "
+                                                "0 = don't care about that one.")
         for i, (key, label, color) in enumerate(ROWS):
-            r = ctk.CTkFrame(rows, fg_color="#f6f8fa", corner_radius=10)
-            r.pack(fill="x", pady=3)
+            r = ctk.CTkFrame(find, fg_color="white", corner_radius=10)
+            r.pack(fill="x", pady=2)
             if self._icons[i]:
-                ctk.CTkLabel(r, image=self._icons[i], text="").pack(side="left", padx=(10, 6), pady=6)
+                ctk.CTkLabel(r, image=self._icons[i], text="").pack(side="left", padx=(10, 6), pady=5)
             else:
                 ctk.CTkLabel(r, text="●", text_color=color, font=ctk.CTkFont("Segoe UI", 18)).pack(
-                    side="left", padx=(12, 6), pady=6)
+                    side="left", padx=(12, 6), pady=5)
             ctk.CTkLabel(r, text=label, text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13)).pack(side="left")
             e = ctk.CTkEntry(r, width=140, height=32, justify="right", corner_radius=8, fg_color="white",
                              border_width=1, border_color="#d6dbe1", text_color=TEXT,
                              font=ctk.CTkFont("Segoe UI", 14, "bold"))
             e.insert(0, f"{int(config.get(key) or 0):,}")
-            e.pack(side="right", padx=8, pady=6)
+            e.pack(side="right", padx=8, pady=5)
             e.bind("<FocusOut>", lambda ev, w=e: self._reformat(w))
             e.bind("<FocusIn>", lambda ev, w=e: w.configure(border_color=ACCENT))
             e.bind("<FocusOut>", lambda ev, w=e: w.configure(border_color="#d6dbe1"), add="+")
             self._add_hint(e)
             self.entries[key] = e
-
-        # match mode
-        mode_row = ctk.CTkFrame(card, fg_color="transparent")
-        mode_row.pack(fill="x", padx=18, pady=(10, 0))
-        ctk.CTkLabel(mode_row, text="Match", text_color=TEXT,
-                     font=ctk.CTkFont("Segoe UI", 13, "bold")).pack(side="left")
+        mode_row = ctk.CTkFrame(find, fg_color="transparent")
+        mode_row.pack(fill="x", pady=(8, 0), padx=4)
+        ctk.CTkLabel(mode_row, text="Attack when", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 12, "bold")).pack(
+            side="left")
         self.mode = tk.StringVar(value=config.get("loot_mode") or "any")
-        ctk.CTkSegmentedButton(mode_row, values=list(MODES.values()), width=140, height=30,
+        ctk.CTkSegmentedButton(mode_row, values=list(MODES.values()), width=120, height=28,
                                selected_color=ACCENT, selected_hover_color=ACCENT_HOVER,
-                               unselected_color="#eef1f4", unselected_hover_color="#e2e6ea",
-                               fg_color="#eef1f4", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 12, "bold"),
+                               unselected_color="#e6eaee", unselected_hover_color="#dde2e7",
+                               fg_color="#e6eaee", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 11, "bold"),
                                command=self._mode_changed,
                                variable=tk.StringVar(value=MODES[self.mode.get()])).pack(side="right")
-        self.hint = ctk.CTkLabel(card, text=MODE_HINT[self.mode.get()], text_color=MUTED,
-                                 font=ctk.CTkFont("Segoe UI", 11))
-        self.hint.pack(anchor="e", padx=18)
+        self.hint = ctk.CTkLabel(find, text=MODE_HINT[self.mode.get()], text_color=MUTED, anchor="e",
+                                 font=ctk.CTkFont("Segoe UI", 10))
+        self.hint.pack(fill="x", padx=6)
 
-        # attack to play when a target is found (managed in Settings > Attacks)
-        atk_row = ctk.CTkFrame(card, fg_color="transparent")
-        atk_row.pack(fill="x", padx=18, pady=(10, 0))
-        ctk.CTkLabel(atk_row, text="Attack", text_color=TEXT,
-                     font=ctk.CTkFont("Segoe UI", 13, "bold")).pack(side="left")
+        # ---- 2 · attack -------------------------------------------------------------------
+        atk = section(left, 2, "Attack", "What to play on the base it found, and when to stop the battle.")
+        atk_row = ctk.CTkFrame(atk, fg_color="transparent")
+        atk_row.pack(fill="x", padx=4)
+        ctk.CTkLabel(atk_row, text="Attack to play", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 12, "bold")).pack(
+            side="left")
         self._attacks = {f"{a['name']}  ({a['count']})": a["folder"] for a in attacks.list_all()}   # (recordings)
         names = list(self._attacks) or ["(no attacks)"]
         current = next((n for n, f in self._attacks.items() if f == config.get("active_attack")), names[0])
         self.attack_var = tk.StringVar(value=current)
-        ctk.CTkOptionMenu(atk_row, values=names, variable=self.attack_var, width=170, height=30,
-                          corner_radius=8, fg_color="#eef1f4", button_color="#e2e6ea",
-                          button_hover_color="#d6dbe1", text_color=TEXT, dropdown_fg_color="white",
+        ctk.CTkOptionMenu(atk_row, values=names, variable=self.attack_var, width=190, height=30,
+                          corner_radius=8, fg_color="#e6eaee", button_color="#dde2e7",
+                          button_hover_color="#d0d6dc", text_color=TEXT, dropdown_fg_color="white",
                           dropdown_text_color=TEXT, dropdown_hover_color="#eef2f5",
                           font=ctk.CTkFont("Segoe UI", 12), dropdown_font=ctk.CTkFont("Segoe UI", 12),
                           state="normal" if self._attacks else "disabled").pack(side="right")
-
-        # auto end: surrender at this destruction %, then Return Home
-        end_row = ctk.CTkFrame(card, fg_color="transparent")
-        end_row.pack(fill="x", padx=18, pady=(10, 0))
+        end_row = ctk.CTkFrame(atk, fg_color="transparent")
+        end_row.pack(fill="x", padx=4, pady=(10, 0))
         self.auto_end = tk.BooleanVar(value=bool(config.get("auto_end_enabled")))
-        ctk.CTkSwitch(end_row, text="Auto end at", variable=self.auto_end, progress_color=ACCENT,
-                      text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13, "bold"),
-                      command=self._auto_end_changed).pack(side="left")
-        ctk.CTkLabel(end_row, text="%", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13, "bold")).pack(
+        switch(end_row, "End the battle at", self.auto_end, self._auto_end_changed).pack(side="left")
+        ctk.CTkLabel(end_row, text="% destroyed", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 12, "bold")).pack(
             side="right", padx=(4, 0))
-        self.end_pct = ctk.CTkEntry(end_row, width=60, height=30, justify="right", corner_radius=8,
-                                    fg_color="white", border_width=1, border_color="#d6dbe1", text_color=TEXT,
-                                    font=ctk.CTkFont("Segoe UI", 14, "bold"))
-        self.end_pct.insert(0, str(config.get("auto_end_percent") or 50))
+        self.end_pct = boxed_entry(end_row, str(config.get("auto_end_percent") or 50))
         self.end_pct.pack(side="right")
-        # ...but not when the base is worth more than this (let the battle run to the end)
-        ne_row = ctk.CTkFrame(card, fg_color="transparent")
-        ne_row.pack(fill="x", padx=14, pady=(4, 0))
-        self.ne_label = ctk.CTkLabel(ne_row, text="Don't auto end if base loot ≥", text_color=TEXT,
-                                     font=ctk.CTkFont("Segoe UI", 12))
-        self.ne_label.pack(anchor="w", padx=4)
-        ne_vals = ctk.CTkFrame(ne_row, fg_color="transparent")
-        ne_vals.pack(fill="x")
+        self.ne_label = ctk.CTkLabel(atk, text="…but let it finish if the base has at least:", text_color=TEXT,
+                                     anchor="w", font=ctk.CTkFont("Segoe UI", 11))
+        self.ne_label.pack(fill="x", padx=6, pady=(8, 2))
         self.no_end_entries = {}
-        for i, (key, cfg) in enumerate((("gold", "no_end_gold"), ("elixir", "no_end_elixir"), ("dark", "no_end_dark"))):
-            cell = ctk.CTkFrame(ne_vals, fg_color="transparent")
-            cell.pack(side="left", expand=True, fill="x", padx=2)
-            if self._icons[i]:
-                ctk.CTkLabel(cell, image=self._icons[i], text="", width=22).pack(side="left")
-            col = ctk.CTkFrame(cell, fg_color="transparent")
-            col.pack(side="left", padx=(3, 0), fill="x", expand=True)
-            e = ctk.CTkEntry(col, height=28, justify="right", corner_radius=8, fg_color="white",
-                             border_width=1, border_color="#d6dbe1", text_color=TEXT,
-                             font=ctk.CTkFont("Segoe UI", 12, "bold"))
-            e.insert(0, f"{int(config.get(cfg) or 0):,}")
-            e.pack(fill="x")
-            e.bind("<FocusOut>", lambda ev, w=e: self._reformat(w))
-            self._add_hint(e, size=10, below=col)
-            self.no_end_entries[key] = (cfg, e)
+        trio(atk, [(0, ("gold", "no_end_gold")), (1, ("elixir", "no_end_elixir")), (2, ("dark", "no_end_dark"))],
+             self.no_end_entries)
         self._auto_end_changed()
 
-        # auto stop: stop the bot once MY loot reaches these amounts (checked at home, before attacking)
-        stop_box = ctk.CTkFrame(card, fg_color="#f6f8fa", corner_radius=10)
-        stop_box.pack(fill="x", padx=14, pady=(10, 0))
-        top = ctk.CTkFrame(stop_box, fg_color="transparent")
-        top.pack(fill="x", padx=8, pady=(8, 2))
-        self.auto_stop = tk.BooleanVar(value=bool(config.get("auto_stop_enabled")))
-        ctk.CTkSwitch(top, text="Auto stop when my loot is", variable=self.auto_stop, progress_color=ACCENT,
-                      text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13, "bold"),
-                      command=self._auto_stop_changed).pack(side="left")
-        self.stop_mode = config.get("auto_stop_mode") or "any"
-        self.stop_seg = ctk.CTkSegmentedButton(
-            top, values=list(MODES.values()), width=90, height=26, selected_color=ACCENT,
-            selected_hover_color=ACCENT_HOVER, unselected_color="#e6eaee", unselected_hover_color="#dde2e7",
-            fg_color="#e6eaee", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 11, "bold"),
-            command=self._stop_mode_changed, variable=tk.StringVar(value=MODES[self.stop_mode]))
-        self.stop_seg.pack(side="right")
-        vals = ctk.CTkFrame(stop_box, fg_color="transparent")
-        vals.pack(fill="x", padx=6, pady=(2, 8))
-        self.stop_entries = {}
-        for i, (key, cfg) in enumerate((("gold", "auto_stop_gold"), ("elixir", "auto_stop_elixir"),
-                                        ("dark", "auto_stop_dark"))):
-            cell = ctk.CTkFrame(vals, fg_color="transparent")
-            cell.pack(side="left", expand=True, fill="x", padx=2)
-            if self._icons[i]:
-                ctk.CTkLabel(cell, image=self._icons[i], text="", width=22).pack(side="left")
-            col = ctk.CTkFrame(cell, fg_color="transparent")
-            col.pack(side="left", padx=(3, 0), fill="x", expand=True)
-            e = ctk.CTkEntry(col, width=88, height=28, justify="right", corner_radius=8, fg_color="white",
-                             border_width=1, border_color="#d6dbe1", text_color=TEXT,
-                             font=ctk.CTkFont("Segoe UI", 12, "bold"))
-            e.insert(0, f"{int(config.get(cfg) or 0):,}")
-            e.pack(fill="x")
-            e.bind("<FocusOut>", lambda ev, w=e: self._reformat(w))
-            self._add_hint(e, size=10, below=col)   # narrow box: show the short form under it
-            self.stop_entries[key] = (cfg, e)
-        self._auto_stop_changed()
+        # ---- 3 · upgrade walls ------------------------------------------------------------
+        wall_in = section(right, 3, "Upgrade walls", "At home, before attacking: when my loot is high enough, "
+                                                     "spend it on the cheapest walls.")
+        wtop = ctk.CTkFrame(wall_in, fg_color="transparent")
+        wtop.pack(fill="x", padx=4, pady=(0, 6))
+        self.wall_on = tk.BooleanVar(value=bool(config.get("wall_upgrade_enabled")))
+        switch(wtop, "Upgrade walls when my loot is at least", self.wall_on, self._wall_changed).pack(side="left")
+        self.wall_mode = config.get("wall_mode") or "any"
+        self.wall_seg = segmented(wtop, self.wall_mode, self._wall_mode_changed)
+        self.wall_seg.pack(side="right")
+        self.wall_entries = {}
+        trio(wall_in, [(0, ("gold", "wall_min_gold")), (1, ("elixir", "wall_min_elixir"))], self.wall_entries)
+        self.wall_hint = ctk.CTkLabel(wall_in, text="", text_color=MUTED, height=14, anchor="w", wraplength=360,
+                                      font=ctk.CTkFont("Segoe UI", 10))
+        self.wall_hint.pack(fill="x", padx=6, pady=(2, 0))
+        self._wall_changed()
 
-        # auto shutdown: stop after N hours (optionally turn the PC off)
-        sd_row = ctk.CTkFrame(card, fg_color="transparent")
-        sd_row.pack(fill="x", padx=18, pady=(10, 0))
+        # ---- 4 · stop the bot -------------------------------------------------------------
+        stop_in = section(right, 4, "Stop the bot", "The bot keeps going until one of these happens "
+                                                    "(or you press Stop).")
+        top = ctk.CTkFrame(stop_in, fg_color="transparent")
+        top.pack(fill="x", padx=4, pady=(0, 6))
+        self.auto_stop = tk.BooleanVar(value=bool(config.get("auto_stop_enabled")))
+        switch(top, "When my loot reaches", self.auto_stop, self._auto_stop_changed).pack(side="left")
+        self.stop_mode = config.get("auto_stop_mode") or "any"
+        self.stop_seg = segmented(top, self.stop_mode, self._stop_mode_changed)
+        self.stop_seg.pack(side="right")
+        self.stop_entries = {}
+        trio(stop_in, [(0, ("gold", "auto_stop_gold")), (1, ("elixir", "auto_stop_elixir")),
+                       (2, ("dark", "auto_stop_dark"))], self.stop_entries)
+        self._auto_stop_changed()
+        sd_row = ctk.CTkFrame(stop_in, fg_color="transparent")
+        sd_row.pack(fill="x", padx=4, pady=(12, 0))
         self.sd_on = tk.BooleanVar(value=bool(config.get("auto_shutdown_enabled")))
-        ctk.CTkSwitch(sd_row, text="Stop the bot after", variable=self.sd_on, progress_color=ACCENT,
-                      text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13, "bold"),
-                      command=self._sd_changed).pack(side="left")
-        ctk.CTkLabel(sd_row, text="hours", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13, "bold")).pack(
+        switch(sd_row, "After", self.sd_on, self._sd_changed).pack(side="left")
+        ctk.CTkLabel(sd_row, text="hours", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 12, "bold")).pack(
             side="right", padx=(4, 0))
-        self.sd_hours = ctk.CTkEntry(sd_row, width=60, height=30, justify="right", corner_radius=8,
-                                     fg_color="white", border_width=1, border_color="#d6dbe1", text_color=TEXT,
-                                     font=ctk.CTkFont("Segoe UI", 14, "bold"))
-        self.sd_hours.insert(0, f"{float(config.get('auto_shutdown_hours') or 5):g}")
+        self.sd_hours = boxed_entry(sd_row, f"{float(config.get('auto_shutdown_hours') or 5):g}")
         self.sd_hours.pack(side="right")
         self.sd_pc = tk.BooleanVar(value=bool(config.get("pc_off_on_stop") or config.get("auto_shutdown_pc")))
-        self.sd_pc_box = ctk.CTkCheckBox(card, text="Turn off the PC when the bot stops (time up, loot reached, error)",
-                                         variable=self.sd_pc, fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=TEXT,
-                                         font=ctk.CTkFont("Segoe UI", 12), checkbox_width=18, checkbox_height=18)
-        self.sd_pc_box.pack(anchor="w", padx=22, pady=(4, 0))
+        self.sd_pc_box = ctk.CTkCheckBox(stop_in, text="Turn off the PC when it stops (time up, loot reached, error)",
+                                         variable=self.sd_pc, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                                         text_color=TEXT, font=ctk.CTkFont("Segoe UI", 11), checkbox_width=18,
+                                         checkbox_height=18)
+        self.sd_pc_box.pack(anchor="w", padx=8, pady=(8, 0))
         self._sd_changed()
-
-        # wall upgrade: when my loot reaches these, upgrade the cheapest walls (at home, before attacking)
-        wall_box = ctk.CTkFrame(card, fg_color="#f6f8fa", corner_radius=10)
-        wall_box.pack(fill="x", padx=14, pady=(10, 0))
-        wtop = ctk.CTkFrame(wall_box, fg_color="transparent")
-        wtop.pack(fill="x", padx=8, pady=(8, 2))
-        self.wall_on = tk.BooleanVar(value=bool(config.get("wall_upgrade_enabled")))
-        ctk.CTkSwitch(wtop, text="Upgrade walls when my loot is", variable=self.wall_on, progress_color=ACCENT,
-                      text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13, "bold"),
-                      command=self._wall_changed).pack(side="left")
-        self.wall_mode = config.get("wall_mode") or "any"
-        self.wall_seg = ctk.CTkSegmentedButton(
-            wtop, values=list(MODES.values()), width=90, height=26, selected_color=ACCENT,
-            selected_hover_color=ACCENT_HOVER, unselected_color="#e6eaee", unselected_hover_color="#dde2e7",
-            fg_color="#e6eaee", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 11, "bold"),
-            command=self._wall_mode_changed, variable=tk.StringVar(value=MODES[self.wall_mode]))
-        self.wall_seg.pack(side="right")
-        wvals = ctk.CTkFrame(wall_box, fg_color="transparent")
-        wvals.pack(fill="x", padx=6, pady=(2, 8))
-        self.wall_entries = {}
-        for i, (res, cfg) in enumerate((("gold", "wall_min_gold"), ("elixir", "wall_min_elixir"))):
-            cell = ctk.CTkFrame(wvals, fg_color="transparent")
-            cell.pack(side="left", expand=True, fill="x", padx=2)
-            if self._icons[i]:
-                ctk.CTkLabel(cell, image=self._icons[i], text="", width=22).pack(side="left")
-            col = ctk.CTkFrame(cell, fg_color="transparent")
-            col.pack(side="left", padx=(3, 0), fill="x", expand=True)
-            e = ctk.CTkEntry(col, height=28, justify="right", corner_radius=8, fg_color="white",
-                             border_width=1, border_color="#d6dbe1", text_color=TEXT,
-                             font=ctk.CTkFont("Segoe UI", 12, "bold"))
-            e.insert(0, f"{int(config.get(cfg) or 0):,}")
-            e.pack(fill="x")
-            e.bind("<FocusOut>", lambda ev, w=e: self._reformat(w))
-            self._add_hint(e, size=10, below=col)
-            self.wall_entries[res] = (cfg, e)
-        self.wall_hint = ctk.CTkLabel(wall_box, text="", text_color=MUTED, height=14,
-                                      font=ctk.CTkFont("Segoe UI", 10))
-        self.wall_hint.pack(anchor="e", padx=10, pady=(0, 6))
-        self._wall_changed()
 
         # actions
         btns = ctk.CTkFrame(card, fg_color="transparent")
-        btns.pack(fill="x", padx=14, pady=(12, 16))
-        ctk.CTkButton(btns, text="Cancel", width=100, height=38, corner_radius=10, fg_color="transparent",
+        btns.pack(fill="x", padx=14, pady=(2, 16))
+        ctk.CTkButton(btns, text="Cancel", width=110, height=40, corner_radius=10, fg_color="transparent",
                       border_width=1, border_color="#d6dbe1", text_color=TEXT, hover_color="#eef2f5",
                       font=ctk.CTkFont("Segoe UI", 13), command=self.destroy).pack(side="left", padx=4)
-        ctk.CTkButton(btns, text="▶  Start", height=38, corner_radius=10, fg_color=ACCENT,
+        ctk.CTkButton(btns, text="▶  Start", height=40, corner_radius=10, fg_color=ACCENT,
                       hover_color=ACCENT_HOVER, font=ctk.CTkFont("Segoe UI", 14, "bold"),
                       command=self._start).pack(side="left", fill="x", expand=True, padx=4)
 
