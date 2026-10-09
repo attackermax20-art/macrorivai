@@ -291,14 +291,15 @@ class ChatHead(tk.Tk):
         return BUBBLE + 2 * PAD + n * (BTN + GAP)
 
     def _clamp(self):
-        """Keep the head on the screen and above the taskbar (dragged under it, it could not be seen or grabbed)."""
+        """Keep the whole head (logo, status pill or buttons) on the screen and above the taskbar."""
         import ctypes
         import ctypes.wintypes as W
         area = W.RECT()
         ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(area), 0)       # SPI_GETWORKAREA
         self._top = int(max(area.top, min(self._top, area.bottom - self.h)))
-        half = (self._bsize() + 2 * PAD) / 2
-        self._cx = max(area.left + half, min(self._cx, area.right - half))
+        w = self._width()
+        x = max(area.left, min(self._win_x(), area.right - w))
+        self._cx = x + self._bubble_center()[0]
 
     def _render(self):
         self._clamp()
