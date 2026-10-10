@@ -311,6 +311,7 @@ def run_attack(stop, pause, folder, event=None):
 END_SNIPS = ("surrender", "end_battle")   # End Battle before anything is deployed, Surrender after
 CONFIRM_SNIP = "okay_surrender"
 RETURN_SNIP = "return_home"
+RETURN_SNIPS = (RETURN_SNIP, "Unable_return_home")    # after a battle - or the search screen's 'Unable to attack Village!' 
 BATTLE_TIMEOUT = 240.0                    # a battle lasts at most 3 minutes (+ margin)
 STALL_SECONDS = 25.0                      # nothing that looks like a battle for this long: go and look at the screen
 
@@ -365,10 +366,10 @@ def _go_home(stop, pause):
         checkpoint(stop, pause)
         if treasure.claim_visible():
             return bool(treasure.collect(lambda: checkpoint(stop, pause)))
-        if detect.find_snip(RETURN_SNIP)[0]:
+        if any(detect.find_snip(n)[0] for n in RETURN_SNIPS):
             break
         sleep(0.4, stop, pause)
-    if _click_when_seen((RETURN_SNIP,), "Return Home", stop, pause, timeout=20.0):
+    if _click_when_seen(RETURN_SNIPS, "Return Home", stop, pause, timeout=20.0):
         log.log("Back home")
         return True
     return False
@@ -473,7 +474,7 @@ def run_battle(stop, pause, target_pct, read_percent, event=None):
 STAGES = [
     ("reload", ("Connection_lost_reload",)),     # connection lost / reload game
     ("surrender_confirm", ("okay_surrender",)),  # surrender popup is open
-    ("return_home", ("return_home",)),
+    ("return_home", RETURN_SNIPS),
     ("treasure_claim", ("Treasure_claim",)),         # Treasure Hunt event: result screen with Claim Reward
     ("treasure_continue", ("Treasure_continue",)),   # ... and the item screen with Continue
     ("search", ("next",)),               # before End Battle: that button also shows while searching
