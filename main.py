@@ -188,8 +188,9 @@ if __name__ == "__main__":
                 device.stop_stream()
                 if device.on():
                     device.release_all()    # never leave a finger down
-                if not user_stopped.is_set():   # stopped by itself (error, loot reached, time up): keep the last 5 min
-                    save_recording()
+                errored = not bot_stop.is_set()          # stopped by an error (nobody pressed Stop, no auto stop)
+                if errored or (config.get("save_video_any_stop") and not user_stopped.is_set()):
+                    save_recording()                     # keep the last 5 minutes (also on auto stop when switched on)
                 stats.stop()       # saves the run, so it still shows after the PC restarts
                 # by itself = an error (stop never pressed) or auto stop (loot reached / no walls)
                 by_itself = not timer["fired"] and (not bot_stop.is_set() or getattr(bot_stop, "by_itself", False))

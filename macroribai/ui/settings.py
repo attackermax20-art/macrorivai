@@ -280,6 +280,9 @@ class SettingsWindow(ctk.CTkToplevel):
                               "the bots and LDPlayers use. Drag to move, double-click to fold, scroll to change the "
                               "see-through, right-click to close.",
                               "monitor_on")
+        self._switch_card("Save video on every stop", "Normally the last 5 minutes are saved only when the bot stops "
+                          "because of an error (or when you press Ctrl+Shift+R). Turn this on to save it also "
+                          "when the bot stops by itself, e.g. loot reached or storage full.", "save_video_any_stop")
         self._switch_card("Fast forward", "Taps the 1x speed button once in every battle, so it plays at 2x.",
                           "fast_forward")
         self._sounds_card()

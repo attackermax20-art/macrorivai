@@ -49,6 +49,7 @@ DEFAULTS = {
     "monitor_on": False,      # system monitor card pinned on the screen
     "monitor_alpha": 0.78,    # how solid the monitor card is (scroll over it to change)
     "monitor_pos": None,      # [x, y] of the monitor card
+    "save_video_any_stop": False,   # also save the recording when the bot stops by itself (loot reached...), not only on errors
     "fast_forward": True,    # tap the 1x speed button once in every battle (plays at 2x)
     "sounds": True,           # beeps: target found, recording saved, emergency stop
     "show_overlays": True,   # loot numbers / wall labels drawn on the screen (off for extra LDPlayers)
