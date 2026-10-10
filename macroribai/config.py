@@ -64,6 +64,9 @@ DEFAULTS = {
     "no_end_dark": 0,
     "auto_stop_enabled": False,  # stop the bot when MY loot reaches these (0 = ignore)
     "auto_stop_mode": "any",
+    "auto_stop_full": False,    # stop when storages are full (no gain, round numbers)
+    "auto_stop_full_gold": True, "auto_stop_full_elixir": True, "auto_stop_full_dark": True,   # which ones to watch
+    "auto_stop_full_mode": "all",     # "all" watched ones full, or "any" one of them
     "auto_stop_gold": 0,
     "auto_stop_elixir": 0,
     "auto_stop_dark": 0,

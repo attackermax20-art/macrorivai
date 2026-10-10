@@ -224,6 +224,28 @@ class StartDialog(ctk.CTkToplevel):
                           (2, "dark", "auto_stop_dark")], self.stop_entries, 84)
         self._auto_stop_changed()
 
+        self.full_on = tk.BooleanVar(value=bool(config.get("auto_stop_full")))
+        line, extra, _t = option("Stop when storage is full", self.full_on, lambda: self._full_changed())
+        self.full_mode = config.get("auto_stop_full_mode") or "all"
+        self.full_seg = segmented(line, self.full_mode, lambda label: self._full_mode_changed(label))
+        self.full_seg.pack(side="right")
+        picks = ctk.CTkFrame(extra, fg_color="transparent")
+        picks.pack(fill="x", padx=8, pady=8)
+        self.full_vars, self.full_boxes = {}, []
+        for i, (key, label) in enumerate((("gold", "Gold"), ("elixir", "Elixir"), ("dark", "Dark"))):
+            cell = ctk.CTkFrame(picks, fg_color="transparent")
+            cell.pack(side="left", expand=True, fill="x")
+            if self._icons[i]:
+                ctk.CTkLabel(cell, image=self._icons[i], text="", width=22).pack(side="left")
+            var = tk.BooleanVar(value=bool(config.get(f"auto_stop_full_{key}")))
+            box = ctk.CTkCheckBox(cell, text=label, variable=var, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                                  text_color=TEXT, font=ctk.CTkFont("Segoe UI", 12), checkbox_width=18,
+                                  checkbox_height=18, width=70)
+            box.pack(side="left", padx=(4, 0))
+            self.full_vars[key] = var
+            self.full_boxes.append(box)
+        self._full_changed()
+
         self.sd_on = tk.BooleanVar(value=bool(config.get("auto_shutdown_enabled")))
         line, extra, toggled = option("Stop after", self.sd_on, lambda: self._sd_changed())
         ctk.CTkLabel(line, text="hours", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13, "bold")).pack(
@@ -328,6 +350,15 @@ class StartDialog(ctk.CTkToplevel):
         self.sd_hours.configure(state="normal" if on else "disabled", text_color=TEXT if on else MUTED)
         self.sd_pc_box.configure(state="normal" if on else "disabled")
 
+    def _full_changed(self):
+        on = bool(self.full_on.get())
+        for box in self.full_boxes:
+            box.configure(state="normal" if on else "disabled")
+        self.full_seg.configure(state="normal" if on else "disabled")
+
+    def _full_mode_changed(self, label):
+        self.full_mode = next(k for k, v in MODES.items() if v == label)
+
     def _stop_mode_changed(self, label):
         self.stop_mode = next(k for k, v in MODES.items() if v == label)
 
@@ -350,6 +381,8 @@ class StartDialog(ctk.CTkToplevel):
             hours = max(0.1, float(self.sd_hours.get().replace(",", ".")))
         except ValueError:
             hours = 5.0
+        config.update(auto_stop_full=bool(self.full_on.get()), auto_stop_full_mode=self.full_mode,
+                      **{f"auto_stop_full_{k}": bool(v.get()) for k, v in self.full_vars.items()})
         config.update(auto_shutdown_enabled=bool(self.sd_on.get()), auto_shutdown_hours=hours,
                       auto_shutdown_pc=bool(self.sd_pc.get()), pc_off_on_stop=bool(self.sd_pc.get()) and bool(self.sd_on.get()))
         shutdown = (hours, bool(self.sd_pc.get())) if self.sd_on.get() else None

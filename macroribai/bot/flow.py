@@ -23,6 +23,26 @@ HOME_SNIP = "Home_screen"   # zoom out here before clicking Attack
 SEARCH_SNIP = "next"        # Next button visible = enemy base loaded, loot readable
 SEARCH_TIMEOUT = 30.0       # clouds between bases can take a while
 NAMES = {"gold": "Gold", "elixir": "Elixir", "dark": "Dark"}
+_mine_seen = []          # my last two loot readings at home (to see that the storages stopped growing)
+
+
+def _full_storages(mine):
+    """The storages you chose that are full (empty list = keep going). A storage is full when two readings in a row
+    are the same (nothing gained) and the number is round (ends in zeros, like 22,000,000 or 320,000). With
+    mode "all" every chosen storage must be full, with "any" one is enough."""
+    vals = {k: mine.get(k) for k in ("gold", "elixir", "dark")}
+    _mine_seen.append(vals)
+    del _mine_seen[:-2]
+    chosen = [k for k in vals if config.get(f"auto_stop_full_{k}")]
+    if len(_mine_seen) < 2 or not chosen:
+        return []
+    old, new = _mine_seen
+    full = [k for k in chosen if new[k] and old[k] == new[k] and new[k] % 10_000 == 0]
+    if (config.get("auto_stop_full_mode") or "all") == "all":
+        return full if len(full) == len(chosen) else []
+    return full
+
+
 no_walls_seen = [0]      # wall searches in a row that found no walls (one miss must not stop the bot)
 ICON_NAME = {"gold": "🪙", "elixir": "🧪", "dark": "🟣"}
 
@@ -134,6 +154,14 @@ def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_
                     else:
                         log.log(f"My loot: {fmt_loot(mine)}")
                         history.village(mine)
+                        full = _full_storages(mine) if config.get("auto_stop_full") else []
+                        if full:
+                            names = ", ".join(NAMES[k] for k in full)
+                            log.log(f"Storage full ({names}) - auto stop")
+                            stop.by_itself = True
+                            stop.reason = f"Storage full: {names}"
+                            stop.set()
+                            raise Stopped
                         if show_home_loot:
                             show_home_loot(mine)
                         if stop_at and loot_ok(mine, *stop_at):
@@ -517,6 +545,7 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
     no_end = {"gold": n, ...}: when the base found has at least this much of any one, don't auto end."""
     rounds = 0
     fails = 0
+    del _mine_seen[:]
     deployed = False     # this battle already got its attack (the button also says End Battle once the troops are gone)
 
     def do_stage(stage):
