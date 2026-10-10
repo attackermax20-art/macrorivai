@@ -15,17 +15,18 @@
   "monitor_folded": true,
   "monitor_pin": false,
   "monitor_pos": [
-    202,
-    1038
+    129,
+    1037
   ],
   "save_video_any_stop": false,
   "close_ld_on_stop": false,
+  "start_preset": "Onyx",
   "fast_forward": true,
   "sounds": false,
   "show_overlays": true,
   "adb_mode": true,
-  "min_gold": 800000,
-  "min_elixir": 800000,
+  "min_gold": 700000,
+  "min_elixir": 700000,
   "min_dark": 0,
   "zoom_out_steps": 10,
   "auto_end_enabled": true,
@@ -40,22 +41,22 @@
   "auto_stop_full_dark": false,
   "auto_stop_gold": 0,
   "auto_stop_elixir": 0,
-  "auto_stop_dark": 95000,
-  "loot_mode": "any",
+  "auto_stop_dark": 0,
+  "loot_mode": "all",
   "stats_total": {
-    "seconds": 121729.91371822357,
-    "attacks": 2289,
-    "walls": 763
+    "seconds": 122979.83662962914,
+    "attacks": 2395,
+    "walls": 805
   },
   "stats_last_run": {
-    "seconds": 193.77641129493713,
-    "attacks": 0,
-    "walls": 9,
-    "gold_spent": 20000000,
-    "elixir_spent": 16000000,
-    "ended": "2026-10-10 19:08"
+    "seconds": 1058.333156824112,
+    "attacks": 15,
+    "walls": 0,
+    "gold_spent": 0,
+    "elixir_spent": 0,
+    "ended": "2026-10-10 23:30"
   },
-  "auto_shutdown_enabled": false,
+  "auto_shutdown_enabled": true,
   "auto_shutdown_hours": 5.0,
   "auto_shutdown_pc": false,
   "pc_off_on_stop": false,

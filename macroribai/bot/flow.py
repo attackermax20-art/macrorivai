@@ -537,6 +537,29 @@ def dismiss_popups():
     return closed
 
 
+RELOAD_SNIP = "Connection_lost_reload"
+RELOAD_WAIT = 120.0       # after Reload Game: wait this long for the home village
+DISCONNECT_WAIT = 240.0   # steps keep failing: the game may be frozen - wait this long for its 'disconnected' popup
+
+
+def _wait_disconnected(stop, pause):
+    """The game doesn't react (taps do nothing) and no popup yet: when it finally says 'You have been disconnected
+    due to inactivity', Reload Game gets it going again. True when that popup showed up."""
+    if RELOAD_SNIP not in snips.load_all():
+        return False
+    log.log(f"The game does not react - waiting up to {DISCONNECT_WAIT / 60:.0f} minutes for the 'disconnected' popup")
+    end = time.time() + DISCONNECT_WAIT
+    try:
+        while time.time() < end:
+            checkpoint(stop, pause)
+            if detect.find_snip(RELOAD_SNIP)[0]:
+                return True
+            sleep(3.0, stop, pause)
+    except Stopped:
+        return False
+    return False
+
+
 def detect_stage(stop, pause=None, timeout=DETECT_TIMEOUT, event=None):
     """Which screen the game is on. Waits through clouds/loading. Returns stage name or None."""
     end = time.time() + timeout
@@ -600,6 +623,9 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
                 return False
             log.log("Reloading the game...")
             sleep(10.0, stop, pause)
+            end = time.time() + RELOAD_WAIT
+            while time.time() < end and not detect.find_snip(HOME_SNIP)[0]:     # the game takes a while to load
+                sleep(2.0, stop, pause)
             return True
         if stage == "reward":
             event.handle()
@@ -672,6 +698,13 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
             continue
         fails += 1
         if fails >= MAX_FAILS:
+            if _wait_disconnected(stop, pause):           # a frozen game shows 'disconnected' a little later
+                try:
+                    do_stage("reload")
+                except Stopped:
+                    break
+                fails = 0
+                continue
             log.log(f"{fails} steps in a row didn't work - stopped")
             return
         log.log(f"Something didn't work ({fails}/{MAX_FAILS}) - scanning the screen again")
