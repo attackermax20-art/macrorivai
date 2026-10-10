@@ -34,6 +34,15 @@ def temp_color(c):
     return GOOD if c < 60 else WARN if c < 80 else BAD
 
 
+def _set_pos():
+    """SetWindowPos with proper 64-bit handle types (the special values -1 / -2 are pointers, not 32-bit ints)."""
+    f = ctypes.WinDLL("user32").SetWindowPos
+    f.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                  ctypes.c_uint]
+    f.restype = ctypes.c_bool
+    return f
+
+
 class Sampler(threading.Thread):
     """Reads the machine's numbers every second or two into `self.data` (a plain dict; read it from anywhere)."""
 
@@ -282,15 +291,21 @@ class SystemMonitor(tk.Toplevel):
                 break
             above, n = u.GetWindow(above, 3), n + 1
         if covered:
+            pos = _set_pos()
             flags = 0x0001 | 0x0002 | 0x0010                          # no size, no move, no activate
-            u.SetWindowPos(hwnd, -2, 0, 0, 0, 0, flags)               # HWND_NOTOPMOST
-            u.SetWindowPos(hwnd, -1, 0, 0, 0, 0, flags)               # HWND_TOPMOST
+            pos(hwnd, ctypes.c_void_p(-2), 0, 0, 0, 0, flags)         # HWND_NOTOPMOST
+            pos(hwnd, ctypes.c_void_p(-1), 0, 0, 0, 0, flags)         # HWND_TOPMOST
 
     def _tick(self):
-        if self._shown:
-            self._draw()
-            self._raise()
-        self.after(1000, self._tick)
+        try:
+            if self._shown:
+                self._draw()
+                self._raise()
+        except Exception as e:                     # never let one bad tick stop the monitor
+            from .. import log
+            log.log(f"Monitor error: {e!r}")
+        finally:
+            self.after(1000, self._tick)
 
     @staticmethod
     def _round(c, x0, y0, x1, y1, r, **kw):
