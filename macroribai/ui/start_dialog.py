@@ -516,6 +516,9 @@ class StartDialog(ctk.CTkToplevel):
         return result["name"]
 
     def _start(self):
+        current = config.get("start_preset")
+        if current and current in presets.load():        # Start also saves the changes into the chosen preset
+            presets.save(current, self._snapshot())
         mins = {key: _parse(e.get()) for key, e in self.entries.items()}
         mode = self.mode.get()
         attack = self._attacks.get(self.attack_var.get())
