@@ -360,6 +360,14 @@ def _click_when_seen(snip_names, label, stop, pause, fallback_point=None, timeou
 
 
 def _go_home(stop, pause):
+    end = time.time() + 20.0
+    while time.time() < end:                                 # Return Home - or, in the Treasure Hunt event, a chest
+        checkpoint(stop, pause)
+        if treasure.claim_visible():
+            return bool(treasure.collect(lambda: checkpoint(stop, pause)))
+        if detect.find_snip(RETURN_SNIP)[0]:
+            break
+        sleep(0.4, stop, pause)
     if _click_when_seen((RETURN_SNIP,), "Return Home", stop, pause, timeout=20.0):
         log.log("Back home")
         return True
