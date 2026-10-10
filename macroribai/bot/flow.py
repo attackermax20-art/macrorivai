@@ -28,7 +28,7 @@ _mine_seen = []          # my last two loot readings at home (to see that the st
 
 def _full_storages(mine):
     """The storages you chose that are full (empty list = keep going). A storage is full when two readings in a row
-    are the same (nothing gained) and the number is round (ends in zeros, like 22,000,000 or 320,000). With
+    are the same (nothing gained) and the number ends in 000 (like 12,500,000, 22,000,000 or 95,000). With
     mode "all" every chosen storage must be full, with "any" one is enough."""
     vals = {k: mine.get(k) for k in ("gold", "elixir", "dark")}
     _mine_seen.append(vals)
@@ -37,7 +37,7 @@ def _full_storages(mine):
     if len(_mine_seen) < 2 or not chosen:
         return []
     old, new = _mine_seen
-    full = [k for k in chosen if new[k] and old[k] == new[k] and new[k] % 10_000 == 0]
+    full = [k for k in chosen if new[k] and old[k] == new[k] and new[k] % 1_000 == 0]
     if (config.get("auto_stop_full_mode") or "all") == "all":
         return full if len(full) == len(chosen) else []
     return full
