@@ -426,6 +426,8 @@ if __name__ == "__main__":
         app.set_state("pause" if bot_running.is_set() and bot_pause.is_set()
                       else "run" if bot_running.is_set() else "idle")
         app._tick = getattr(app, "_tick", 0) + 1
+        if config.INSTANCE and app._tick % 50 == 0:    # about every 5 s: follow the main app's settings
+            config.sync_from_main()
         if app._tick % 10 == 1:                 # about once a second: background mode switch -> small pill
             app.set_compact(bool(config.get("adb_mode")))
         app.set_button(0, "■" if bot_running.is_set() else "▶")

@@ -24,8 +24,12 @@ def _arg(name):
 INSTANCE = re.sub(r'[\\/:*?"<>|]', "", _arg("--instance") or "").strip()
 SLOT = int(_arg("--slot") or 0)
 SETTINGS_PATH = os.path.join(ROOT, "profiles", INSTANCE + ".json") if INSTANCE else MAIN_SETTINGS
-SHARED_KEYS = ("snips", "points", "game_region", "popups", "zoom_out_steps", "attacks_dir", "adb_path",
-               "wall_grid", "leftovers_path", "reward_loot_types")   # follow the main app (snips, click points...)
+# What is really only ONE bot's (its LDPlayer, its stats, no PC power-off / screen overlays / monitor). Every other
+# setting - snips, click points, loot targets, attack, fast forward, events, sounds... - follows the main app (Onyx),
+# so whatever Onyx has, the other bots have too.
+PER_BOT_KEYS = frozenset((
+    "device", "adb_mode", "show_overlays", "stats_total", "stats_last_run",
+    "pc_off_on_stop", "auto_shutdown_pc", "monitor_on", "monitor_pos", "monitor_alpha"))
 
 DEFAULTS = {
     "adb_path": r"C:\LDPlayer\LDPlayer9\adb.exe",
@@ -102,9 +106,9 @@ def _instance_setup(data):
             main = json.load(f)
     except (OSError, ValueError):
         main = {}
-    for key in SHARED_KEYS:
-        if key in main:
-            data[key] = copy.deepcopy(main[key])
+    for key, value in main.items():
+        if key not in PER_BOT_KEYS:
+            data[key] = copy.deepcopy(value)
     dev = _arg("--device")
     if dev:
         data["device"] = dev
@@ -113,6 +117,31 @@ def _instance_setup(data):
         data.update(stats_total={"seconds": 0.0, "attacks": 0, "walls": 0}, stats_last_run=None)
         if main.get("active_attack"):
             data["active_attack"] = main["active_attack"]
+
+
+_main_mtime = [0.0]
+
+
+def sync_from_main():
+    """Extra bots: pick up changes made in the main app's settings while this bot is running. Returns True if
+    something was read."""
+    if not INSTANCE:
+        return False
+    try:
+        mtime = os.path.getmtime(MAIN_SETTINGS)
+        if mtime == _main_mtime[0]:
+            return False
+        with open(MAIN_SETTINGS, "r", encoding="utf-8") as f:
+            main = json.load(f)
+    except (OSError, ValueError):
+        return False
+    _main_mtime[0] = mtime
+    load()
+    with _lock:
+        for key, value in main.items():
+            if key not in PER_BOT_KEYS:
+                _data[key] = copy.deepcopy(value)
+    return True
 
 
 def load():
