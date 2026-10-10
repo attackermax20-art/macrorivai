@@ -9,9 +9,22 @@
     1772,
     997
   ],
+  "record_size": "640x360",
+  "monitor_on": true,
+  "monitor_alpha": 0.78,
+  "monitor_folded": true,
+  "monitor_pin": false,
+  "monitor_pos": [
+    163,
+    1037
+  ],
+  "save_video_any_stop": false,
+  "fast_forward": true,
+  "sounds": false,
+  "show_overlays": true,
   "adb_mode": true,
-  "min_gold": 0,
-  "min_elixir": 1000000,
+  "min_gold": 800000,
+  "min_elixir": 800000,
   "min_dark": 0,
   "zoom_out_steps": 10,
   "auto_end_enabled": true,
@@ -19,27 +32,30 @@
   "no_end_gold": 0,
   "no_end_elixir": 0,
   "no_end_dark": 0,
-  "auto_stop_enabled": true,
+  "auto_stop_enabled": false,
   "auto_stop_mode": "all",
-  "auto_stop_gold": 22000000,
-  "auto_stop_elixir": 28000000,
-  "auto_stop_dark": 320000,
+  "auto_stop_full_gold": false,
+  "auto_stop_full_elixir": false,
+  "auto_stop_full_dark": false,
+  "auto_stop_gold": 0,
+  "auto_stop_elixir": 0,
+  "auto_stop_dark": 95000,
   "loot_mode": "any",
   "stats_total": {
-    "seconds": 72045.08155322075,
-    "attacks": 1510,
-    "walls": 343
+    "seconds": 116503.59776687622,
+    "attacks": 2163,
+    "walls": 698
   },
   "stats_last_run": {
-    "seconds": 703.0468547344208,
-    "attacks": 10,
+    "seconds": 21.443570137023926,
+    "attacks": 0,
     "walls": 0,
     "gold_spent": 0,
     "elixir_spent": 0,
-    "ended": "2026-10-08 20:18"
+    "ended": "2026-10-10 16:15"
   },
-  "auto_shutdown_enabled": true,
-  "auto_shutdown_hours": 1.0,
+  "auto_shutdown_enabled": false,
+  "auto_shutdown_hours": 5.0,
   "auto_shutdown_pc": false,
   "pc_off_on_stop": false,
   "popups": [
@@ -57,7 +73,7 @@
   "leftovers_path": null,
   "leftovers_drag_sec": 1.5,
   "leftovers_repeats": 5,
-  "wall_upgrade_enabled": false,
+  "wall_upgrade_enabled": true,
   "wall_confirm_check": false,
   "wall_min_gold": 21000000,
   "wall_min_elixir": 21000000,
@@ -251,6 +267,19 @@
         },
         {
           "file": "Home_screen_3.png",
+          "rel": [
+            0.01637,
+            0.79639,
+            0.09989,
+            0.17252
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        },
+        {
+          "file": "Home_screen_4.png",
           "rel": [
             0.01637,
             0.79639,
@@ -805,7 +834,9 @@
     }
   },
   "wall_grid": null,
-  "active_attack": "4 valk eq",
+  "active_attack": "3 valk eq no siege",
   "attacks_dir": "C:\\Users\\Administrator\\Desktop\\TelegramBot\\macroribai\\attacks",
+  "auto_stop_full": true,
+  "auto_stop_full_mode": "all",
   "settings_pinned": true
 }
