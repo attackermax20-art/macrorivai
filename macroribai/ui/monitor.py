@@ -266,9 +266,18 @@ class SystemMonitor(tk.Toplevel):
         return theme
 
     # ---------- drawing ----------
+    def _raise(self):
+        """Keep it above the taskbar (a topmost window the taskbar can still climb over whenever it is clicked)."""
+        if getattr(self, "_topmost", False):
+            u = ctypes.windll.user32
+            hwnd = u.GetParent(self.winfo_id()) or self.winfo_id()
+            # HWND_TOPMOST = -1; SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
+            u.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
+
     def _tick(self):
         if self._shown:
             self._draw()
+            self._raise()
         self.after(1000, self._tick)
 
     @staticmethod
