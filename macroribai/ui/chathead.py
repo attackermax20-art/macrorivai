@@ -267,7 +267,7 @@ class ChatHead(tk.Tk):
     def _keep_clear(self):
         """Other bots' heads can move or grow: step aside if one is now on top of this head."""
         before = (self._cx, self._top)
-        self._clamp()
+        self._clamp(periodic=True)
         if (self._cx, self._top) != before:
             self.geometry(f"+{self._win_x()}+{self._top}")
 
@@ -319,15 +319,16 @@ class ChatHead(tk.Tk):
                 if buf.value == HEAD_TITLE:
                     r = W.RECT()
                     u.GetWindowRect(h, ctypes.byref(r))
-                    found.append((r.left, r.top, r.right, r.bottom))
+                    found.append((r.left, r.top, r.right, r.bottom, h))
             return True
 
         u.EnumWindows(cb, 0)
         return found
 
-    def _clamp(self):
+    def _clamp(self, periodic=False):
         """Keep the whole head (logo, status pill or buttons) on the screen, above the taskbar and clear of the
-        heads of the other bots."""
+        heads of the other bots. periodic: the routine check - then only the head with the higher window number
+        steps aside (so two heads never keep pushing each other up the screen)."""
         import ctypes
         import ctypes.wintypes as W
         area = W.RECT()
@@ -336,6 +337,9 @@ class ChatHead(tk.Tk):
         top = int(max(area.top, min(self._top, area.bottom - h)))
         x = max(area.left, min(self._win_x(), area.right - w))
         others = self._other_heads()
+        if periodic:
+            mine = ctypes.windll.user32.GetParent(self.winfo_id()) or self.winfo_id()
+            others = [o for o in others if o[4] < mine]
 
         def hits(xx, tt):
             return [o for o in others if xx < o[2] + HEAD_GAP and xx + w > o[0] - HEAD_GAP

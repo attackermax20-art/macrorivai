@@ -277,7 +277,8 @@ class SettingsWindow(ctk.CTkToplevel):
                      text_color=MUTED, font=ctk.CTkFont("Segoe UI", 11)).pack(anchor="w", pady=(0, 14))
         if not config.INSTANCE:
             self._switch_card("System monitor", "A small card pinned on the screen: CPU, RAM, GPU, temperature and what "
-                              "the bots and LDPlayers use. Drag it anywhere, double-click to fold, right-click to close.",
+                              "the bots and LDPlayers use. Drag to move, double-click to fold, scroll to change the "
+                              "see-through, right-click to close.",
                               "monitor_on")
         self._switch_card("Fast forward", "Taps the 1x speed button once in every battle, so it plays at 2x.",
                           "fast_forward")

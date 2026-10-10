@@ -35,6 +35,7 @@ DEFAULTS = {
     "game_region": None,  # [x, y, w, h] screen pixels of the LDPlayer game area
     "record_size": "640x360",   # size of the live video kept for the recording (smaller = smoother)
     "monitor_on": False,      # system monitor card pinned on the screen
+    "monitor_alpha": 0.78,    # how solid the monitor card is (scroll over it to change)
     "monitor_pos": None,      # [x, y] of the monitor card
     "fast_forward": True,    # tap the 1x speed button once in every battle (plays at 2x)
     "sounds": True,           # beeps: target found, recording saved, emergency stop

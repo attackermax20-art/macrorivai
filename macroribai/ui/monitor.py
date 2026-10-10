@@ -20,7 +20,7 @@ _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 TITLE = "Macroribai monitor"
 WIDTH = 262
 ROW = 38
-BG, EDGE, TEXT, MUTED, TRACK = "#10141b", "#252c38", "#e8edf4", "#8791a3", "#262d3a"
+BG, EDGE, TEXT, MUTED, TRACK = "#0b0f15", "#2b3442", "#ffffff", "#a7b1c2", "#2a3341"
 GOOD, WARN, BAD, ACCENT = "#3ddc84", "#ffb020", "#ff5d5d", "#12b8b8"
 LD_NAMES = ("ld9boxheadless.exe", "ld9boxsvc.exe", "dnplayer.exe", "ldvboxheadless.exe")   # headless = the Android VM
 
@@ -140,6 +140,8 @@ class SystemMonitor(tk.Toplevel):
         self.attributes("-topmost", True)
         self.config(bg=KEY)
         self.attributes("-transparentcolor", KEY)
+        self._alpha = float(config.get("monitor_alpha") or 0.78)
+        self.attributes("-alpha", self._alpha)          # see-through card: the game shows through it
         self.sampler = Sampler()
         self.sampler.start()
         self.folded = False
@@ -150,6 +152,7 @@ class SystemMonitor(tk.Toplevel):
         self.canvas.bind("<ButtonRelease-1>", self._release)
         self.canvas.bind("<Double-Button-1>", self._fold)
         self.canvas.bind("<Button-3>", lambda e: config.update(monitor_on=False))
+        self.canvas.bind("<MouseWheel>", self._wheel)
         pos = config.get("monitor_pos")
         self._x, self._y = (pos if pos else (self.winfo_screenwidth() - WIDTH - 24, 24))
         self._moved = False
@@ -185,6 +188,12 @@ class SystemMonitor(tk.Toplevel):
     def _release(self, e):
         if self._moved:
             config.update(monitor_pos=[self._x, self._y])
+
+    def _wheel(self, e):
+        """Scroll over the card: more or less see-through (saved)."""
+        self._alpha = max(0.35, min(1.0, self._alpha + (0.05 if e.delta > 0 else -0.05)))
+        self.attributes("-alpha", self._alpha)
+        config.update(monitor_alpha=round(self._alpha, 2))
 
     def _fold(self, e):
         self.folded = not self.folded
