@@ -37,7 +37,7 @@ SETTINGS_PATH = os.path.join(ROOT, "profiles", INSTANCE + ".json") if INSTANCE e
 # so whatever Onyx has, the other bots have too.
 PER_BOT_KEYS = frozenset((
     "device", "adb_mode", "stats_total", "stats_last_run",
-    "pc_off_on_stop", "auto_shutdown_pc", "monitor_on", "monitor_pos", "monitor_alpha", "monitor_pin"))
+    "pc_off_on_stop", "auto_shutdown_pc", "monitor_on", "monitor_pos", "monitor_alpha", "monitor_pin", "monitor_folded"))
 
 DEFAULTS = {
     "adb_path": r"C:\LDPlayer\LDPlayer9\adb.exe",
@@ -48,6 +48,7 @@ DEFAULTS = {
     "record_size": "640x360",   # size of the live video kept for the recording (smaller = smoother)
     "monitor_on": False,      # system monitor card pinned on the screen
     "monitor_alpha": 0.78,    # how solid the monitor card is (scroll over it to change)
+    "monitor_folded": False,  # the monitor is shown as one slim line (fits in the taskbar)
     "monitor_pin": False,     # keep the monitor on top of every window (off: other windows can cover it)
     "monitor_pos": None,      # [x, y] of the monitor card
     "save_video_any_stop": False,   # also save the recording when the bot stops by itself (loot reached...), not only on errors

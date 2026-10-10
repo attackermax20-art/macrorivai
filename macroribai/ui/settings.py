@@ -276,7 +276,7 @@ class SettingsWindow(ctk.CTkToplevel):
         ctk.CTkLabel(self.content, text="Tip: Detect again after moving or resizing the LDPlayer window.",
                      text_color=MUTED, font=ctk.CTkFont("Segoe UI", 11)).pack(anchor="w", pady=(0, 14))
         if not config.INSTANCE:
-            self._switch_card("System monitor", "A small card pinned on the screen: CPU, RAM, GPU, temperature and what "
+            self._switch_card("System monitor", "A small card on the screen: CPU, RAM, GPU, temperature and what "
                               "the bots and LDPlayers use. Drag to move, double-click to fold, scroll to change the "
                               "see-through, right-click to pin it on top or close.",
                               "monitor_on")

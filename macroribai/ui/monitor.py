@@ -10,6 +10,7 @@ import subprocess
 import threading
 import time
 import tkinter as tk
+import tkinter.font as tkfont
 
 import psutil
 
@@ -142,9 +143,10 @@ class SystemMonitor(tk.Toplevel):
         self.attributes("-transparentcolor", KEY)
         self._alpha = float(config.get("monitor_alpha") or 0.78)
         self.attributes("-alpha", self._alpha)          # see-through card: the game shows through it
+        self._font_small = tkfont.Font(family="Segoe UI", size=9, weight="bold")
         self.sampler = Sampler()
         self.sampler.start()
-        self.folded = False
+        self.folded = bool(config.get("monitor_folded"))
         self.canvas = tk.Canvas(self, bg=KEY, highlightthickness=0, width=WIDTH, height=10)
         self.canvas.pack()
         self.canvas.bind("<ButtonPress-1>", self._press)
@@ -214,15 +216,24 @@ class SystemMonitor(tk.Toplevel):
 
     def _fold(self, e):
         self.folded = not self.folded
+        config.update(monitor_folded=self.folded)
         self._draw()
 
     def _place(self):
-        area = W.RECT()
-        ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(area), 0)     # work area
+        """Anywhere on the screen - the taskbar too (the folded card is slim enough to sit in it)."""
+        work = W.RECT()
+        ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(work), 0)      # the area above the taskbar
         w, h = int(self.canvas["width"]), int(self.canvas["height"])
-        self._x = int(max(area.left, min(self._x, area.right - w)))
-        self._y = int(max(area.top, min(self._y, area.bottom - h)))
+        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+        self._x = int(max(0, min(self._x, sw - w)))
+        self._y = int(max(0, min(self._y, sh - h)))
         self.geometry(f"{w}x{h}+{self._x}+{self._y}")
+        # on the taskbar the card must be on top of it to be seen at all; elsewhere it follows the pin setting
+        over_bar = (self._x < work.left or self._y < work.top or self._x + w > work.right or self._y + h > work.bottom)
+        top = over_bar or bool(config.get("monitor_pin"))
+        if top != getattr(self, "_topmost", None):
+            self._topmost = top
+            self.attributes("-topmost", top)
 
     # ---------- drawing ----------
     def _tick(self):
@@ -260,14 +271,18 @@ class SystemMonitor(tk.Toplevel):
             self._place()
             return
         cpu, ram = d.get("cpu", 0), d.get("ram", 0)
-        if self.folded:
-            c.config(height=40)
-            self._round(c, 1, 1, WIDTH - 1, 39, 14, fill=BG, outline=EDGE)
-            c.create_oval(14, 16, 22, 24, fill=level_color(max(cpu, ram)), outline="")
-            c.create_text(30, 20, anchor="w", fill=TEXT, font=("Segoe UI", 10, "bold"),
-                          text=f"CPU {cpu:.0f}%   RAM {ram:.0f}%" + (f"   GPU {d['gpu']:.0f}%" if d.get("gpu") is not None else ""))
+        if self.folded:                          # slim: fits in the taskbar (36 px high)
+            text = f"CPU {cpu:.0f}%   RAM {ram:.0f}%"
+            if d.get("gpu") is not None:
+                text += f"   GPU {d['gpu']:.0f}%" + (f" {d['gpu_temp']:.0f}°" if d.get("gpu_temp") is not None else "")
+            width = self._font_small.measure(text) + 40
+            c.config(width=width, height=36)
+            self._round(c, 1, 1, width - 1, 35, 13, fill=BG, outline=EDGE)
+            c.create_oval(13, 14, 21, 22, fill=level_color(max(cpu, ram)), outline="")
+            c.create_text(29, 18, anchor="w", fill=TEXT, font=("Segoe UI", 9, "bold"), text=text)
             self._place()
             return
+        c.config(width=WIDTH)
         rows = []
         tz = d.get("sys_temp")
         rows.append(("CPU", cpu, f"{cpu:.0f}%", level_color(cpu),
