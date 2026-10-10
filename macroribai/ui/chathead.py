@@ -267,7 +267,7 @@ class ChatHead(tk.Tk):
     def _keep_clear(self):
         """Other bots' heads can move or grow: step aside if one is now on top of this head."""
         before = (self._cx, self._top)
-        self._clamp(periodic=True)
+        self._clamp(mode="yield")
         if (self._cx, self._top) != before:
             self.geometry(f"+{self._win_x()}+{self._top}")
 
@@ -282,7 +282,7 @@ class ChatHead(tk.Tk):
             if text != self._pill_text:
                 self._pill_text = text
                 if self._compact_view():
-                    self._render()
+                    self._render("none")          # a new text must never move the head
             self._place_log_panel()
         self.after(100, self._poll_log)
 
@@ -325,42 +325,45 @@ class ChatHead(tk.Tk):
         u.EnumWindows(cb, 0)
         return found
 
-    def _clamp(self, periodic=False):
+    def _clamp(self, mode="all"):
         """Keep the whole head (logo, status pill or buttons) on the screen, above the taskbar and clear of the
-        heads of the other bots. periodic: the routine check - then only the head with the higher window number
-        steps aside (so two heads never keep pushing each other up the screen)."""
+        heads of the other bots. mode: "all" = you moved / opened it, so it steps aside from any head;
+        "yield" = the routine check, only the head with the higher window number steps aside (two heads never
+        push each other around); "none" = a new status text, only keep it on the screen (it never jumps)."""
         import ctypes
         import ctypes.wintypes as W
         area = W.RECT()
         ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(area), 0)       # SPI_GETWORKAREA
         w, h = self._width(), self.h
-        top = int(max(area.top, min(self._top, area.bottom - h)))
+        hh = h + (STATUS_H + 2 if self.expanded else 0)           # the status text under the buttons belongs to it
+        top = int(max(area.top, min(self._top, area.bottom - hh)))
         x = max(area.left, min(self._win_x(), area.right - w))
-        others = self._other_heads()
-        if periodic:
+        others = self._other_heads() if mode != "none" else []
+        if mode == "yield":
             mine = ctypes.windll.user32.GetParent(self.winfo_id()) or self.winfo_id()
             others = [o for o in others if o[4] < mine]
+        UNDER = STATUS_H + 2                                       # the other heads' status text hangs below them
 
         def hits(xx, tt):
             return [o for o in others if xx < o[2] + HEAD_GAP and xx + w > o[0] - HEAD_GAP
-                    and tt < o[3] + HEAD_GAP and tt + h > o[1] - HEAD_GAP]
+                    and tt < o[3] + UNDER + HEAD_GAP and tt + hh > o[1] - HEAD_GAP]
 
-        if hits(x, top):                              # on top of another head: nearest free place
+        if hits(x, top):                              # on top of another head: a free place, preferring BELOW it
             spots = []
             for o in others:
-                for tt in (o[3] + HEAD_GAP, o[1] - h - HEAD_GAP):             # below / above it
-                    spots.append((abs(tt - top), x, tt))
-                for xx in (o[2] + HEAD_GAP, o[0] - w - HEAD_GAP):             # right / left of it
-                    spots.append((abs(xx - x), xx, top))
-            for _d, xx, tt in sorted(spots):
-                if area.left <= xx <= area.right - w and area.top <= tt <= area.bottom - h and not hits(xx, tt):
+                spots.append((0, abs(o[3] + UNDER + HEAD_GAP - top), x, o[3] + UNDER + HEAD_GAP))          # below
+                for xx in (o[2] + HEAD_GAP, o[0] - w - HEAD_GAP):                                         # beside
+                    spots.append((1, abs(xx - x), xx, top))
+                spots.append((2, abs(o[1] - hh - HEAD_GAP - top), x, o[1] - hh - HEAD_GAP))               # above
+            for _tier, _d, xx, tt in sorted(spots):
+                if area.left <= xx <= area.right - w and area.top <= tt <= area.bottom - hh and not hits(xx, tt):
                     x, top = xx, tt
                     break
         self._top = int(top)
         self._cx = x + self._bubble_center()[0]
 
-    def _render(self):
-        self._clamp()
+    def _render(self, mode="all"):
+        self._clamp(mode)
         w = self._width()
         self.canvas.config(width=w, height=self.h)
         self.geometry(f"{w}x{self.h}+{self._win_x()}+{self._top}")
