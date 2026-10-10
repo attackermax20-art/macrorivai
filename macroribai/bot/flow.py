@@ -6,7 +6,8 @@ that snip (Settings > Click Points > Snip). Stops early if `stop` is set.
 import threading
 import time
 
-from .. import attacks, config, detect, history, leftovers, log, mouse, points, replay, snips, stats, verify, walls
+from .. import (attacks, config, detect, history, leftovers, log, mouse, points, replay, snips, stats, treasure,
+                verify, walls)
 
 # (what the user sees, snip that proves we're on that screen, what we click)
 START_STEPS = [
@@ -420,6 +421,10 @@ def run_battle(stop, pause, target_pct, read_percent, event=None):
                 log.log("Battle ended")
                 history.battle_end("finished", last)
                 return _go_home(stop, pause)
+            if treasure.claim_visible():                    # Treasure Hunt: the result screen has a chest to claim
+                log.log("Battle ended")
+                history.battle_end("finished", last)
+                return bool(treasure.collect(lambda: checkpoint(stop, pause)))   # then the loop finds the next screen
             pct = read_percent() if target_pct else None
             if pct is None:
                 # still a battle? (the Surrender / End Battle button is there) - if not, e.g. a popup covers it
@@ -461,6 +466,8 @@ STAGES = [
     ("reload", ("Connection_lost_reload",)),     # connection lost / reload game
     ("surrender_confirm", ("okay_surrender",)),  # surrender popup is open
     ("return_home", ("return_home",)),
+    ("treasure_claim", ("Treasure_claim",)),         # Treasure Hunt event: result screen with Claim Reward
+    ("treasure_continue", ("Treasure_continue",)),   # ... and the item screen with Continue
     ("search", ("next",)),               # before End Battle: that button also shows while searching
     ("confirm", ("confirm_attack",)),
     ("find_match", ("Find_a_Match",)),
@@ -470,7 +477,8 @@ STAGES = [
 ]
 STAGE_LABEL = {"reload": "Connection lost", "surrender_confirm": "Surrender confirm",
                "reward": "Pick a Reward", "return_home": "Battle over", "battle": "In battle", "battle_new": "In battle (not deployed yet)",
-               "search": "Enemy base (searching)",
+               "search": "Enemy base (searching)", "treasure_claim": "Treasure Hunt: claim reward",
+               "treasure_continue": "Treasure Hunt: item",
                "confirm": "Confirm attack", "find_match": "Find a Match", "home": "Home village"}
 DETECT_TIMEOUT = 30.0   # e.g. clouds or loading screens
 MAX_FAILS = 3           # steps in a row that may fail (each followed by a fresh screen scan) before stopping
@@ -517,7 +525,10 @@ def detect_stage(stop, pause=None, timeout=DETECT_TIMEOUT, event=None):
                 return "reward"
         if dismiss_popups():                     # e.g. Star Bonus: close it, then look again
             continue
+        use_treasure = treasure.ready()          # the event screens are only looked for while the switch is ON
         for stage, names in STAGES:
+            if stage in treasure.STAGES and not use_treasure:
+                continue
             for name in names:
                 if detect.find_snip(name)[0]:
                     if stage == "surrender_confirm" and detect.find_snip(HOME_SNIP)[0]:
@@ -573,6 +584,10 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
             return bool(_click_when_seen((CONFIRM_SNIP,), "Surrender confirm", stop, pause) and _go_home(stop, pause))
         if stage == "return_home":
             return bool(_go_home(stop, pause))
+        if stage == "treasure_claim":
+            return bool(treasure.collect(lambda: checkpoint(stop, pause)))
+        if stage == "treasure_continue":
+            return bool(treasure.finish(lambda: checkpoint(stop, pause)))
         if stage == "battle":
             return bool(run_battle(stop, pause, end_pct, read_percent, event))
         if stage == "battle_new":

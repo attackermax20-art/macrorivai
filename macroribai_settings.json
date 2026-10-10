@@ -69,6 +69,7 @@
     "gold",
     "elixir"
   ],
+  "treasure_enabled": true,
   "leftovers_enabled": false,
   "leftovers_path": null,
   "leftovers_drag_sec": 1.5,
@@ -732,6 +733,40 @@
           ]
         }
       ]
+    },
+    "Treasure_claim": {
+      "images": [
+        {
+          "file": "Treasure_claim_1.png",
+          "rel": [
+            0.41196,
+            0.81344,
+            0.17777,
+            0.09529
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        }
+      ]
+    },
+    "Treasure_continue": {
+      "images": [
+        {
+          "file": "Treasure_continue_1.png",
+          "rel": [
+            0.43623,
+            0.86158,
+            0.14391,
+            0.08726
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        }
+      ]
     }
   },
   "points": {
@@ -844,6 +879,29 @@
       ],
       "file": "star_bonus.png",
       "snip": "star_bonus"
+    },
+    "Treasure_claim": {
+      "rel": [
+        0.50056,
+        0.86058
+      ],
+      "file": "Treasure_claim.png",
+      "snip": "Treasure_claim"
+    },
+    "Treasure_continue": {
+      "rel": [
+        0.5079,
+        0.90572
+      ],
+      "file": "Treasure_continue.png",
+      "snip": "Treasure_continue"
+    },
+    "Treasure_chest": {
+      "rel": [
+        0.49661,
+        0.53761
+      ],
+      "file": "Treasure_chest.png"
     }
   },
   "wall_grid": null,

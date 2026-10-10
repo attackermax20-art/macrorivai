@@ -661,11 +661,31 @@ class SettingsWindow(ctk.CTkToplevel):
             row=2, column=1, sticky="w", padx=10, pady=4)
 
         self._leftovers_card(sf)
+        self._treasure_card(sf)
 
         ctk.CTkLabel(card, text="Loot: only Gold or Elixir, never a card marked Full! · cards are found "
                                 "automatically (in battle and after the battle)", text_color=MUTED, wraplength=430,
                      justify="left", font=ctk.CTkFont("Segoe UI", 11)).grid(
             row=3, column=0, columnspan=2, sticky="w", padx=14, pady=(0, 12))
+
+    def _treasure_card(self, parent=None):
+        card = self._card(parent)
+        card.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(card, text="Treasure Hunt", text_color=TEXT,
+                     font=ctk.CTkFont("Segoe UI", 14, "bold")).grid(row=0, column=0, sticky="w", padx=14, pady=(12, 0))
+        ctk.CTkLabel(card, text="After a battle with a chest: Claim Reward, taps the chest, Continue. Works while "
+                                "the event runs and does nothing when it is over.", text_color=MUTED, wraplength=430,
+                     justify="left", font=ctk.CTkFont("Segoe UI", 11)).grid(row=1, column=0, sticky="w", padx=14)
+        on = tk.BooleanVar(value=bool(config.get("treasure_enabled")))
+        ctk.CTkSwitch(card, text="", variable=on, progress_color=ACCENT, width=46,
+                      command=lambda: config.update(treasure_enabled=bool(on.get()))).grid(
+            row=0, column=1, rowspan=2, padx=14)
+        have = snips.load_all()
+        missing = [n for n in ("Treasure_claim", "Treasure_continue") if n not in have]
+        ctk.CTkLabel(card, text="✓ snips found (Treasure_claim, Treasure_continue)" if not missing
+                     else f"Missing snip: {', '.join(missing)}",
+                     text_color=ACCENT if not missing else DANGER_TEXT, font=ctk.CTkFont("Segoe UI", 11)).grid(
+            row=2, column=0, columnspan=2, sticky="w", padx=14, pady=(4, 12))
 
     def _leftovers_card(self, parent=None):
         card = self._card(parent)
