@@ -28,8 +28,8 @@ _mine_seen = []          # my last two loot readings at home (to see that the st
 
 def _full_storages(mine):
     """The storages you chose that are full (empty list = keep going). A storage is full when two readings in a row
-    are the same (nothing gained) and the number ends in 000 (like 12,500,000, 22,000,000 or 95,000). With
-    mode "all" every chosen storage must be full, with "any" one is enough."""
+    are the same (nothing gained) and the number ends in 000 (like 12,500,000, 22,000,000 or 95,000). It stops when
+    EVERY storage you ticked is full (tick one = that one, tick all three = all three)."""
     vals = {k: mine.get(k) for k in ("gold", "elixir", "dark")}
     _mine_seen.append(vals)
     del _mine_seen[:-2]
@@ -38,9 +38,7 @@ def _full_storages(mine):
         return []
     old, new = _mine_seen
     full = [k for k in chosen if new[k] and old[k] == new[k] and new[k] % 1_000 == 0]
-    if (config.get("auto_stop_full_mode") or "all") == "all":
-        return full if len(full) == len(chosen) else []
-    return full
+    return full if len(full) == len(chosen) else []
 
 
 no_walls_seen = [0]      # wall searches in a row that found no walls (one miss must not stop the bot)

@@ -226,9 +226,6 @@ class StartDialog(ctk.CTkToplevel):
 
         self.full_on = tk.BooleanVar(value=bool(config.get("auto_stop_full")))
         line, extra, _t = option("Stop when storage is full", self.full_on, lambda: self._full_changed())
-        self.full_mode = config.get("auto_stop_full_mode") or "all"
-        self.full_seg = segmented(line, self.full_mode, lambda label: self._full_mode_changed(label))
-        self.full_seg.pack(side="right")
         picks = ctk.CTkFrame(extra, fg_color="transparent")
         picks.pack(fill="x", padx=8, pady=8)
         self.full_vars, self.full_boxes = {}, []
@@ -354,10 +351,6 @@ class StartDialog(ctk.CTkToplevel):
         on = bool(self.full_on.get())
         for box in self.full_boxes:
             box.configure(state="normal" if on else "disabled")
-        self.full_seg.configure(state="normal" if on else "disabled")
-
-    def _full_mode_changed(self, label):
-        self.full_mode = next(k for k, v in MODES.items() if v == label)
 
     def _stop_mode_changed(self, label):
         self.stop_mode = next(k for k, v in MODES.items() if v == label)
@@ -381,7 +374,7 @@ class StartDialog(ctk.CTkToplevel):
             hours = max(0.1, float(self.sd_hours.get().replace(",", ".")))
         except ValueError:
             hours = 5.0
-        config.update(auto_stop_full=bool(self.full_on.get()), auto_stop_full_mode=self.full_mode,
+        config.update(auto_stop_full=bool(self.full_on.get()),
                       **{f"auto_stop_full_{k}": bool(v.get()) for k, v in self.full_vars.items()})
         config.update(auto_shutdown_enabled=bool(self.sd_on.get()), auto_shutdown_hours=hours,
                       auto_shutdown_pc=bool(self.sd_pc.get()), pc_off_on_stop=bool(self.sd_pc.get()) and bool(self.sd_on.get()))
