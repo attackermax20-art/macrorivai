@@ -274,16 +274,13 @@ class SystemMonitor(tk.Toplevel):
             return
         u = ctypes.windll.user32
         hwnd = u.GetParent(self.winfo_id()) or self.winfo_id()
-        above, covered = u.GetWindow(hwnd, 3), False                  # GW_HWNDPREV: the window just above ours
-        for _ in range(6):
-            if not above:
-                break
-            cls = ctypes.create_unicode_buffer(40)
-            u.GetClassNameW(above, cls, 40)
-            if cls.value in ("Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
+        trays = {u.FindWindowW("Shell_TrayWnd", None), u.FindWindowW("Shell_SecondaryTrayWnd", None)} - {0, None}
+        above, covered, n = u.GetWindow(hwnd, 3), False, 0              # GW_HWNDPREV: walk up, window by window
+        while above and n < 2000:
+            if above in trays:
                 covered = True
                 break
-            above = u.GetWindow(above, 3)
+            above, n = u.GetWindow(above, 3), n + 1
         if covered:
             flags = 0x0001 | 0x0002 | 0x0010                          # no size, no move, no activate
             u.SetWindowPos(hwnd, -2, 0, 0, 0, 0, flags)               # HWND_NOTOPMOST
@@ -499,14 +496,6 @@ class SystemMonitor(tk.Toplevel):
         return theme
 
     # ---------- drawing ----------
-    def _raise(self):
-        """Keep it above the taskbar (a topmost window the taskbar can still climb over whenever it is clicked)."""
-        if getattr(self, "_topmost", False):
-            u = ctypes.windll.user32
-            hwnd = u.GetParent(self.winfo_id()) or self.winfo_id()
-            # HWND_TOPMOST = -1; SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
-            u.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
-
     def _tick(self):
         if self._shown:
             self._draw()
