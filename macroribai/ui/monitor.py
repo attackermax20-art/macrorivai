@@ -230,10 +230,40 @@ class SystemMonitor(tk.Toplevel):
         self.geometry(f"{w}x{h}+{self._x}+{self._y}")
         # on the taskbar the card must be on top of it to be seen at all; elsewhere it follows the pin setting
         over_bar = (self._x < work.left or self._y < work.top or self._x + w > work.right or self._y + h > work.bottom)
+        self._over_bar = over_bar
         top = over_bar or bool(config.get("monitor_pin"))
         if top != getattr(self, "_topmost", None):
             self._topmost = top
             self.attributes("-topmost", top)
+
+    def _bar_colors(self):
+        """On the taskbar: the card takes the taskbar's own colour (sampled next to it) and a text colour that
+        reads on it, so it looks like part of the taskbar. None elsewhere (the dark card)."""
+        if not getattr(self, "_over_bar", False):
+            return None
+        now = time.time()
+        cached = getattr(self, "_bar_cache", None)
+        if cached and now - cached[0] < 4:
+            return cached[1]
+        try:
+            import numpy as np
+            from PIL import ImageGrab
+            work = W.RECT()
+            ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(work), 0)
+            w = int(self.canvas["width"])
+            y = min(self.winfo_screenheight() - 3, work.bottom + 4)            # just inside the top edge of the taskbar
+            xs = [(max(0, self._x - 90), self._x - 8), (self._x + w + 8, min(self.winfo_screenwidth(), self._x + w + 90))]
+            strip = [np.asarray(ImageGrab.grab((a1, y, b1, y + 1)).convert("RGB")).reshape(-1, 3)
+                     for a1, b1 in xs if b1 - a1 > 4]
+            r, g, b = (int(v) for v in np.median(np.vstack(strip), axis=0))       # median: icons / text do not matter
+        except Exception:
+            return None
+        light = (0.299 * r + 0.587 * g + 0.114 * b) > 150
+        shade = lambda k: "#%02x%02x%02x" % tuple(max(0, min(255, int(c * k))) for c in (r, g, b))     # noqa: E731
+        theme = {"bg": "#%02x%02x%02x" % (r, g, b), "edge": shade(0.88 if light else 1.35),
+                 "text": "#1b2330" if light else "#ffffff"}
+        self._bar_cache = (now, theme)
+        return theme
 
     # ---------- drawing ----------
     def _tick(self):
@@ -277,9 +307,10 @@ class SystemMonitor(tk.Toplevel):
                 text += f"   GPU {d['gpu']:.0f}%" + (f" {d['gpu_temp']:.0f}°" if d.get("gpu_temp") is not None else "")
             width = self._font_small.measure(text) + 40
             c.config(width=width, height=36)
-            self._round(c, 1, 1, width - 1, 35, 13, fill=BG, outline=EDGE)
+            theme = self._bar_colors() or {"bg": BG, "edge": EDGE, "text": TEXT}
+            self._round(c, 1, 1, width - 1, 35, 13, fill=theme["bg"], outline=theme["edge"])
             c.create_oval(13, 14, 21, 22, fill=level_color(max(cpu, ram)), outline="")
-            c.create_text(29, 18, anchor="w", fill=TEXT, font=("Segoe UI", 9, "bold"), text=text)
+            c.create_text(29, 18, anchor="w", fill=theme["text"], font=("Segoe UI", 9, "bold"), text=text)
             self._place()
             return
         c.config(width=WIDTH)
