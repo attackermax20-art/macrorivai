@@ -3,6 +3,7 @@ screen center (left when the bubble is on the right half, right when on the left
 Drag the bubble to move it. While expanded, a one-line status (what the bot is doing now) shows under (or above) it."""
 import os
 import re
+import time
 import tkinter as tk
 import tkinter.font as tkfont
 
@@ -237,8 +238,11 @@ class ChatHead(tk.Tk):
         _click_through(p)
 
     def _draw_status(self):
+        if getattr(self, "_status_drawn", None) == (self._status, ):        # same text: do not redraw (it flickered)
+            return self._status_w
         c = self.status_canvas
         c.delete("all")
+        self._status_drawn, self._status_w = (self._status, ), 0
         if not self._status:
             return 0
         tid = c.create_text(2, STATUS_H / 2, text=self._status, anchor="w", font=STATUS_FONT)
@@ -248,21 +252,27 @@ class ChatHead(tk.Tk):
             c.create_text(2 + dx, STATUS_H / 2 + dy, text=self._status, anchor="w", font=STATUS_FONT, fill="#111111")
         c.create_text(2, STATUS_H / 2, text=self._status, anchor="w", font=STATUS_FONT, fill="white")
         c.config(width=w)
+        self._status_w = w
         return w
 
     def _place_log_panel(self):
         w = self._draw_status()
         if not self.expanded or not w:
-            self.log_panel.withdraw()
+            if self.log_panel.state() != "withdrawn":
+                self.log_panel.withdraw()
             return
         bx = self._cx
         x = int(bx + BUBBLE / 2 - w) if self._open_left else int(bx - BUBBLE / 2)
         x = max(0, min(x, self.winfo_screenwidth() - w))
         below = self._top + self.h
         y = below if below + STATUS_H <= self.winfo_screenheight() - 40 else self._top - STATUS_H
-        self.log_panel.geometry(f"{w}x{STATUS_H}+{x}+{y}")
-        self.log_panel.deiconify()
-        self.log_panel.lift()
+        geom = f"{w}x{STATUS_H}+{x}+{y}"
+        if geom != getattr(self, "_log_geom", None):                       # only when it really moved
+            self._log_geom = geom
+            self.log_panel.geometry(geom)
+        if self.log_panel.state() == "withdrawn":
+            self.log_panel.deiconify()
+            self.log_panel.lift()
 
     def _keep_clear(self):
         """Other bots' heads can move or grow: step aside if one is now on top of this head."""
@@ -305,6 +315,14 @@ class ChatHead(tk.Tk):
 
     def _other_heads(self):
         """Screen rects (l, t, r, b) of the heads of the OTHER bots (other LDPlayers) that are showing."""
+        cached = getattr(self, "_others_cache", None)
+        if cached and time.time() - cached[0] < 0.25:               # dragging fires many moves a second
+            return cached[1]
+        found = self._scan_heads()
+        self._others_cache = (time.time(), found)
+        return found
+
+    def _scan_heads(self):
         import ctypes
         import ctypes.wintypes as W
         u = ctypes.windll.user32
