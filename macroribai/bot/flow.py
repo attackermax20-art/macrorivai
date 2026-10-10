@@ -283,6 +283,7 @@ END_SNIPS = ("surrender", "end_battle")   # End Battle before anything is deploy
 CONFIRM_SNIP = "okay_surrender"
 RETURN_SNIP = "return_home"
 BATTLE_TIMEOUT = 240.0                    # a battle lasts at most 3 minutes (+ margin)
+STALL_SECONDS = 25.0                      # nothing that looks like a battle for this long: go and look at the screen
 
 
 def _point(snip, *fallback_names):
@@ -361,9 +362,11 @@ def run_battle(stop, pause, target_pct, read_percent, event=None):
         end = time.time() + BATTLE_TIMEOUT
         last = None
         speeding = bool(config.get("fast_forward"))
+        lost_since = None                                    # since when the screen shows nothing of a battle
         while time.time() < end:
             if checkpoint(stop, pause):
                 end = time.time() + BATTLE_TIMEOUT
+                lost_since = None
             if speeding:
                 speeding = not _speed_up()               # until it has been tapped once
             if event is not None and event.visible():      # optional event (Settings > Update)
@@ -373,8 +376,19 @@ def run_battle(stop, pause, target_pct, read_percent, event=None):
                 log.log("Battle ended")
                 history.battle_end("finished", last)
                 return _go_home(stop, pause)
+            pct = read_percent() if target_pct else None
+            if pct is None:
+                # still a battle? (the Surrender / End Battle button is there) - if not, e.g. a popup covers it
+                if any(detect.find_snip(n)[0] for n in END_SNIPS):
+                    lost_since = None
+                else:
+                    lost_since = lost_since or time.time()
+                    if time.time() - lost_since > STALL_SECONDS:
+                        log.log(f"Nothing like a battle on the screen for {STALL_SECONDS:.0f} s - checking the screen")
+                        return False                         # the main loop scans; unknown screen = stop + recording
+            else:
+                lost_since = None
             if target_pct:
-                pct = read_percent()
                 if pct is not None and pct != last:
                     log.log(f"Destruction: {pct}% (end at {target_pct}%)")
                     last = pct
