@@ -15,7 +15,7 @@ except (AttributeError, OSError):
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
-from macroribai import attacks, config, detect, device, history, launcher, log, reward, snips, stats, vision, walls  # noqa: E402
+from macroribai import attacks, config, detect, device, history, launcher, log, screen, reward, snips, stats, vision, walls  # noqa: E402
 from macroribai.bot import flow  # noqa: E402
 from macroribai.recorder import Recorder  # noqa: E402
 from macroribai import os_popups  # noqa: E402
@@ -65,6 +65,24 @@ def loot_area():
         log.log(f"No '{LOOT_SNIP}' snip in Settings.")
         return None
     return snips.to_screen(info["images"][0]["rel"], region)
+
+
+def overlay_region():
+    """Where the game area really is on the screen, for the loot numbers and labels. In background mode the
+    LDPlayer window can be anywhere and any size, so it is read live; None when the window is not showing."""
+    if device.on():
+        return launcher.live_region(config.get("device"))
+    return config.get("game_region")
+
+
+def to_overlay(box):
+    """A box in the stored game-area space (x, y, w, h) -> the same spot on the LDPlayer window as it is now."""
+    cfg, live = config.get("game_region"), overlay_region()
+    if not cfg or not live or not box:
+        return None
+    sx, sy = live[2] / cfg[2], live[3] / cfg[3]
+    x, y, w, h = box
+    return (int(live[0] + (x - cfg[0]) * sx), int(live[1] + (y - cfg[1]) * sy), max(1, int(w * sx)), max(1, int(h * sy)))
 
 
 if __name__ == "__main__":
@@ -246,7 +264,7 @@ if __name__ == "__main__":
         return {key: read_number_area(shots[key]) if key in shots else None for key in HOME_LOOT_SNIPS}
 
     def home_loot_boxes():
-        region = config.get("game_region")
+        region = overlay_region()                       # drawn on the LDPlayer window, wherever it is now
         all_snips = snips.load_all()
         return {key: snips.to_screen(all_snips[name]["images"][0]["rel"], region)
                 for key, name in HOME_LOOT_SNIPS.items() if region and name in all_snips}
@@ -267,9 +285,16 @@ if __name__ == "__main__":
         return read_percent(bgr)
 
     def show_loot(values):
-        area = loot_area() if config.get("show_overlays") else None
-        if area:
-            results.put(("hud", area, (values, dict(last_layout))))   # HUD is drawn on the UI thread
+        if not config.get("show_overlays"):
+            return
+        region, cfg = overlay_region(), config.get("game_region")
+        info = snips.load_all().get(LOOT_SNIP)
+        if not region or not cfg or not info:
+            return
+        area = snips.to_screen(info["images"][0]["rel"], region)        # on the LDPlayer window as it is now
+        k = region[3] / cfg[3]                                          # window size vs the size the numbers were read at
+        layout = {key: (cy * k, dh * k) for key, (cy, dh) in last_layout.items()}
+        results.put(("hud", area, (values, layout)))   # HUD is drawn on the UI thread
 
     def save_recording():
         if recorder.saving.is_set():
@@ -345,7 +370,8 @@ if __name__ == "__main__":
             if w["price_box"]:
                 boxes.append((w["price_box"], f"{w['price']:,} {w['currency'] or ''}".strip()))
         if config.get("show_overlays"):
-            results.put(("flash", None, boxes))
+            boxes = [(to_overlay(b), text) for b, text in boxes]
+            results.put(("flash", None, [(b, t) for b, t in boxes if b]))
 
     def debug_wall_upgrade():
         """Debug: read my gold, then upgrade the cheapest walls (same steps the bot uses at home)."""
@@ -445,6 +471,7 @@ if __name__ == "__main__":
     loot_hud = LootHud(app)
     home_hud = HomeLootHud(app)
     monitor = None if config.INSTANCE else SystemMonitor(app)      # one monitor for the whole PC
+    screen.own_top = lambda: launcher.own_top(config.get("device")) if device.on() else None   # this bot's LDPlayer
     app.after(100, poll_results)
     # load the OCR model in the background so the first scan is not slow
     threading.Thread(target=vision.reader, daemon=True).start()

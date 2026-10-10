@@ -124,11 +124,14 @@ def _counts_as_cover(hwnd, me):
     return True
 
 
+own_top = None        # callable -> handle of THIS bot's LDPlayer window (set by main; several LDPlayers can be open)
+
+
 def shows_ldplayer(points):
     """True when LDPlayer is open (not minimized) and is the window you see at every one of `points`
     (screen pixels): no other program's window is in front of it there."""
-    top = _find_top()
-    if not top:
+    top = (own_top() if own_top else None) or _find_top()
+    if not top or _w.IsIconic(top) or not _w.IsWindowVisible(top):
         return False
     me, ld = os.getpid(), _pid(top)
     open_pts = [(int(x), int(y)) for x, y in points]

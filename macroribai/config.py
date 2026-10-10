@@ -36,7 +36,7 @@ SETTINGS_PATH = os.path.join(ROOT, "profiles", INSTANCE + ".json") if INSTANCE e
 # setting - snips, click points, loot targets, attack, fast forward, events, sounds... - follows the main app (Onyx),
 # so whatever Onyx has, the other bots have too.
 PER_BOT_KEYS = frozenset((
-    "device", "adb_mode", "show_overlays", "stats_total", "stats_last_run",
+    "device", "adb_mode", "stats_total", "stats_last_run",
     "pc_off_on_stop", "auto_shutdown_pc", "monitor_on", "monitor_pos", "monitor_alpha"))
 
 DEFAULTS = {
@@ -120,7 +120,7 @@ def _instance_setup(data):
     dev = _arg("--device")
     if dev:
         data["device"] = dev
-    data.update(adb_mode=True, show_overlays=False, pc_off_on_stop=False, auto_shutdown_pc=False)
+    data.update(adb_mode=True, pc_off_on_stop=False, auto_shutdown_pc=False)
     if not os.path.exists(SETTINGS_PATH):            # first start of this profile: its own numbers
         data.update(stats_total={"seconds": 0.0, "attacks": 0, "walls": 0}, stats_last_run=None)
         if main.get("active_attack"):

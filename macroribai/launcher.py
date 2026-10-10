@@ -2,11 +2,13 @@
 history and recordings, all working through ADB. This module finds the LDPlayers and starts / detects those bots."""
 import csv
 import ctypes
+import ctypes.wintypes
 import io
 import os
 import re
 import subprocess
 import sys
+import time
 
 from . import config
 
@@ -47,8 +49,41 @@ def list_instances():
         index = int(row[0])
         serial = f"emulator-{BASE_PORT + 2 * index}"
         result.append({"index": index, "name": row[1].strip(), "running": row[4].strip() == "1",
-                       "serial": serial, "main": serial == main_device and not config.INSTANCE})
+                       "serial": serial, "main": serial == main_device and not config.INSTANCE,
+                       "top": int(row[2] or 0), "bind": int(row[3] or 0)})      # window handles of the LDPlayer
     return result
+
+
+_win_cache = {"at": 0.0, "rows": []}
+
+
+def _rows():
+    if time.time() - _win_cache["at"] > 0.6:
+        _win_cache["rows"], _win_cache["at"] = list_instances(), time.time()
+    return _win_cache["rows"]
+
+
+def own_top(serial):
+    """Handle of the LDPlayer window that belongs to this ADB device (None when it is not open)."""
+    for r in _rows():
+        if r["serial"] == serial and r["top"]:
+            return r["top"]
+    return None
+
+
+def live_region(serial):
+    """[x, y, w, h] of the game area of this device's LDPlayer window as it is on the screen right now, or None
+    (closed or minimized). Overlays follow the window wherever you move or resize it."""
+    u = ctypes.windll.user32
+    for r in _rows():
+        if r["serial"] == serial and r["bind"] and r["top"]:
+            if u.IsIconic(r["top"]) or not u.IsWindowVisible(r["bind"]):
+                return None
+            rect = ctypes.wintypes.RECT()
+            u.GetWindowRect(r["bind"], ctypes.byref(rect))
+            w, h = rect.right - rect.left, rect.bottom - rect.top
+            return [rect.left, rect.top, w, h] if w > 50 and h > 50 else None
+    return None
 
 
 def instance_name(name):
