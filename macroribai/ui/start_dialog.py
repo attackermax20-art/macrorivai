@@ -126,11 +126,12 @@ class StartDialog(ctk.CTkToplevel):
                 e.bind("<FocusOut>", lambda ev, w=e: w.configure(border_color="#d6dbe1"), add="+")
                 self._add_hint(e, size=10, below=col)
                 store[key] = (cfg, e)
+                e._kept = int(config.get(cfg) or 0)              # the number typed here (kept while 'Max' shows '-')
                 if max_boxes is not None:
                     var = tk.BooleanVar(value=bool(config.get(f"auto_stop_full_{key}")))
                     box = ctk.CTkCheckBox(col, text="Max", variable=var, fg_color=ACCENT, hover_color=ACCENT_HOVER,
                                           text_color=TEXT, font=ctk.CTkFont("Segoe UI", 11), checkbox_width=16,
-                                          checkbox_height=16, width=50)
+                                          checkbox_height=16, width=50, command=lambda k=key: self._max_toggled(k))
                     box.pack(anchor="e", pady=(0, 2))
                     max_boxes[key] = (var, box)
             return row
@@ -242,6 +243,7 @@ class StartDialog(ctk.CTkToplevel):
         self.max_boxes = {}
         money_row(inner, [(0, "gold", "auto_stop_gold"), (1, "elixir", "auto_stop_elixir"),
                           (2, "dark", "auto_stop_dark")], self.stop_entries, 84, self.max_boxes)
+        self._refresh_max()
         self._auto_stop_changed()
 
         self.sd_on = tk.BooleanVar(value=bool(config.get("auto_shutdown_enabled")))
@@ -356,10 +358,34 @@ class StartDialog(ctk.CTkToplevel):
     def _stop_mode_changed(self, label):
         self.stop_mode = next(k for k, v in MODES.items() if v == label)
 
+    def _max_toggled(self, key):
+        """'Max' ticked: that box shows '-' (its number is ignored, the storage being full is the target). Unticked:
+        the number typed before comes back."""
+        e = self.stop_entries[key][1]
+        if self.max_boxes[key][0].get():
+            if e.get().strip() != "-":
+                e._kept = _parse(e.get())
+            self._put(e, "-")
+        else:
+            self._put(e, f"{e._kept:,}")
+        e._hint_update()
+        self._auto_stop_changed()
+
+    def _refresh_max(self):
+        for key, (cfg, e) in self.stop_entries.items():
+            if self.max_boxes[key][0].get() != (e.get().strip() == "-"):
+                self._max_toggled(key)
+
+    def _stop_kept(self, key):
+        """The number of a 'Stop when my loot reaches' box (the typed one, also while 'Max' shows '-')."""
+        e = self.stop_entries[key][1]
+        return e._kept if e.get().strip() == "-" else _parse(e.get())
+
     def _auto_stop_changed(self):
         on = bool(self.auto_stop.get())
-        for _, e in self.stop_entries.values():
-            e.configure(state="normal" if on else "disabled", text_color=TEXT if on else MUTED)
+        for key, (_cfg, e) in self.stop_entries.items():
+            live = on and not self.max_boxes[key][0].get()
+            e.configure(state="normal" if live else "disabled", text_color=TEXT if live else MUTED)
             e._hint_update()
         self.stop_seg.configure(state="normal" if on else "disabled")
         for _var, box in getattr(self, "max_boxes", {}).values():
@@ -386,8 +412,9 @@ class StartDialog(ctk.CTkToplevel):
                  wall_upgrade_enabled=bool(self.wall_on.get()), wall_mode=self.wall_mode,
                  auto_stop_enabled=bool(self.auto_stop.get()), auto_stop_mode=self.stop_mode,
                  auto_shutdown_enabled=bool(self.sd_on.get()), auto_shutdown_hours=hours)
-        for store in (self.no_end_entries, self.wall_entries, self.stop_entries):
+        for store in (self.no_end_entries, self.wall_entries):
             v.update({cfg: _parse(e.get()) for cfg, e in store.values()})
+        v.update({cfg: self._stop_kept(key) for key, (cfg, e) in self.stop_entries.items()})
         v.update({f"auto_stop_full_{k}": bool(var.get()) for k, (var, _b) in self.max_boxes.items()})
         return v
 
@@ -436,6 +463,7 @@ class StartDialog(ctk.CTkToplevel):
         for k, (var, _b) in self.max_boxes.items():
             if f"auto_stop_full_{k}" in v:
                 var.set(bool(v[f"auto_stop_full_{k}"]))
+        self._refresh_max()
         self._auto_stop_changed()
         if "auto_shutdown_enabled" in v:
             self.sd_on.set(bool(v["auto_shutdown_enabled"]))
@@ -543,7 +571,7 @@ class StartDialog(ctk.CTkToplevel):
                       wall_min_elixir=wall_vals["elixir"], wall_mode=self.wall_mode)
         config.update(loot_mode=mode, active_attack=attack, auto_end_enabled=enabled, auto_end_percent=pct,
                       auto_stop_enabled=bool(self.auto_stop.get()), auto_stop_mode=self.stop_mode,
-                      **{cfg: stop_vals[key] for key, (cfg, e) in self.stop_entries.items()}, **mins)
+                      **{cfg: self._stop_kept(key) for key, (cfg, e) in self.stop_entries.items()}, **mins)
         self.destroy()
         self.on_start({"gold": mins["min_gold"], "elixir": mins["min_elixir"], "dark": mins["min_dark"]},
                       mode, attack, pct if enabled else None, (stop_vals, self.stop_mode) if stop_on else None,
