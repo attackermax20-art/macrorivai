@@ -18,8 +18,9 @@ CONTINUE_POINT = "Treasure_continue"
 CHEST_POINT = "Treasure_chest"
 STAGES = ("treasure_claim", "treasure_continue")
 CHEST_WAIT = 2.0          # seconds for the chest screen to come up after Claim Reward
-TAP_EVERY = 1.0           # seconds between chest taps
-MAX_TAPS = 10             # the chest needs 4, never tap forever
+TAP_EVERY = 0.5           # seconds between chest taps
+TAPS = 4                  # the chest opens after 4 taps in a row (one hammer each); Continue then shows
+RETRIES = 2               # if Continue still does not show, 4 more taps - a couple of times at most
 MORE_ITEMS = 3            # a reward screen can be followed by another one
 
 
@@ -62,16 +63,18 @@ def collect(check):
         check()
         time.sleep(0.2)
     taps = 0
-    while taps < MAX_TAPS and not detect.find_snip(CONTINUE_SNIP)[0]:
-        check()
-        mouse.click_point(CHEST_POINT)               # one hammer hit per tap
-        taps += 1
-        end = time.time() + TAP_EVERY
-        while time.time() < end:
+    for _round in range(1 + RETRIES):
+        for _i in range(TAPS):
+            if detect.find_snip(CONTINUE_SNIP)[0]:
+                break
             check()
-            time.sleep(0.2)
-    log.log(f"Treasure Hunt: chest tapped {taps}x")
-    if not _continue(check):
+            mouse.click_point(CHEST_POINT)               # one hammer hit per tap
+            taps += 1
+            time.sleep(TAP_EVERY)
+        if _continue(check):
+            log.log(f"Treasure Hunt: chest tapped {taps}x")
+            break
+    else:
         log.log("Treasure Hunt: the item screen (Continue) did not show")
         return False
     history.event("🧰", "Treasure chest", "claimed")
