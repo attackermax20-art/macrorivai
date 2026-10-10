@@ -427,6 +427,8 @@ class StartDialog(ctk.CTkToplevel):
         entry.configure(state="normal")              # a switched-off box can't be written to
         entry.delete(0, "end")
         entry.insert(0, text)
+        if hasattr(entry, "_hint_update"):
+            entry._hint_update()                     # the short form (1M, 700K) follows the new number
 
     def _apply(self, v):
         """Fill the window with a preset (missing values stay as they are)."""
