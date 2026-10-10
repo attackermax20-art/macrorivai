@@ -337,6 +337,22 @@ def _go_home(stop, pause):
     return False
 
 
+def _already_attacked(read_percent):
+    """Was this battle already attacked? Damage above 0%, or troop cards already used (grey) in the bar.
+    The End Battle button alone does not tell: it also shows when the troops are gone."""
+    try:
+        pct = read_percent()
+        if pct:
+            log.log(f"Battle is already at {pct}% - the attack was already deployed")
+            return True
+        if any(state == "used" for _i, _c, state in leftovers.scan()):
+            log.log("Troop cards are already used - the attack was already deployed")
+            return True
+    except Exception:
+        pass
+    return False
+
+
 FAST_SNIP = "fast_forward"       # the 1x speed button of a battle
 
 
@@ -508,6 +524,8 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
         nonlocal rounds, deployed
         if stage in ("home", "find_match", "confirm", "search", "return_home"):
             deployed = False                         # a new battle starts from here
+        if stage == "battle_new" and not deployed and _already_attacked(read_percent):
+            deployed = True                          # e.g. the bot was started / restarted in the middle of a battle
         if stage == "battle_new" and deployed:
             log.log("Attack already deployed in this battle - not deploying again")
             stage = "battle"
