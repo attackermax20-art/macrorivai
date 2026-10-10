@@ -21,7 +21,15 @@ def _arg(name):
 
 # One more LDPlayer = one more copy of the app: `main.py --instance NAME --device emulator-5556 --slot 1`.
 # Each has its own settings (profiles/NAME.json), logs, history and recordings; it works through ADB only.
-INSTANCE = re.sub(r'[\\/:*?"<>|]', "", _arg("--instance") or "").strip()
+def _safe(text):
+    return re.sub(r'[\\/:*?"<>|]', "", text or "").strip()
+
+
+# A bot is known by its LDPlayer's ADB device (emulator-5558), never by the LDPlayer's name: you can rename an
+# LDPlayer and the bot, its settings, history and recordings stay the same. LABEL is just the name to show.
+DEVICE_ARG = _arg("--device")
+INSTANCE = _safe(DEVICE_ARG) if (_arg("--instance") and DEVICE_ARG) else _safe(_arg("--instance"))
+LABEL = (_arg("--label") or _arg("--instance") or "").strip()
 SLOT = int(_arg("--slot") or 0)
 SETTINGS_PATH = os.path.join(ROOT, "profiles", INSTANCE + ".json") if INSTANCE else MAIN_SETTINGS
 # What is really only ONE bot's (its LDPlayer, its stats, no PC power-off / screen overlays / monitor). Every other
@@ -117,6 +125,40 @@ def _instance_setup(data):
         data.update(stats_total={"seconds": 0.0, "attacks": 0, "walls": 0}, stats_last_run=None)
         if main.get("active_attack"):
             data["active_attack"] = main["active_attack"]
+
+
+def _adopt_old_profile():
+    """Profiles used to be named after the LDPlayer (profiles/Kuromi s2023.json). Move the newest one of this bot's
+    device to the device name, with its logs and recordings, so a renamed LDPlayer keeps its history."""
+    if not INSTANCE or not DEVICE_ARG or os.path.exists(SETTINGS_PATH):
+        return
+    folder = os.path.dirname(SETTINGS_PATH)
+    if not os.path.isdir(folder):
+        return
+    found = []
+    for name in os.listdir(folder):
+        path = os.path.join(folder, name)
+        if name.endswith(".json") and name[:-5] != INSTANCE:
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    if json.load(f).get("device") == DEVICE_ARG:
+                        found.append((os.path.getmtime(path), name[:-5], path))
+            except (OSError, ValueError):
+                continue
+    if not found:
+        return
+    _t, old, path = max(found)
+    os.replace(path, SETTINGS_PATH)
+    for parent in ("logs", "recordings"):
+        src, dst = os.path.join(ROOT, parent, old), os.path.join(ROOT, parent, INSTANCE)
+        if os.path.isdir(src) and not os.path.exists(dst):
+            os.replace(src, dst)
+
+
+try:
+    _adopt_old_profile()
+except OSError:
+    pass
 
 
 _main_mtime = [0.0]

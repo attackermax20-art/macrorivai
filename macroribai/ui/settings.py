@@ -337,7 +337,6 @@ class SettingsWindow(ctk.CTkToplevel):
             ctk.CTkLabel(rows, text="No LDPlayer found (ldconsole.exe next to adb.exe).", text_color=MUTED,
                          font=ctk.CTkFont("Segoe UI", 11)).grid(row=0, column=0, columnspan=3, sticky="w", padx=4)
         for r, info in enumerate(found):
-            name = launcher.instance_name(info["name"])
             ctk.CTkLabel(rows, text="●", width=18, text_color="#3ddc84" if info["running"] else "#c5cad1",
                          font=ctk.CTkFont("Segoe UI", 12)).grid(row=r, column=0, pady=3)
             ctk.CTkLabel(rows, text=f"{info['name']}   ", text_color=TEXT, anchor="w",
@@ -347,7 +346,7 @@ class SettingsWindow(ctk.CTkToplevel):
             if info["main"]:
                 ctk.CTkLabel(rows, text="This bot", text_color=ACCENT, width=90,
                              font=ctk.CTkFont("Segoe UI", 11, "bold")).grid(row=r, column=3, padx=4)
-            elif launcher.is_running(name):
+            elif launcher.is_running(config._safe(info["serial"])):
                 ctk.CTkLabel(rows, text="✓ Bot open", text_color=ACCENT, width=90,
                              font=ctk.CTkFont("Segoe UI", 11, "bold")).grid(row=r, column=3, padx=4)
             else:

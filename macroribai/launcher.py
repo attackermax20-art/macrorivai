@@ -57,10 +57,8 @@ def instance_name(name):
 
 def start(info, slot):
     """Open a bot for this LDPlayer (a new copy of the app). Returns None, or a text saying what is wrong."""
-    name = instance_name(info["name"])
-    if not name:
-        return "This LDPlayer has no usable name."
-    if is_running(name):
+    label = instance_name(info["name"])
+    if is_running(config._safe(info["serial"])):          # the bot is known by its device, not by the name
         return "A bot for it is already open."
     try:
         listed = subprocess.run([config.get("adb_path"), "devices"], capture_output=True, timeout=10,
@@ -74,6 +72,7 @@ def start(info, slot):
     if not os.path.exists(pyw):
         pyw = sys.executable
     main = os.path.join(config.ROOT, "main.py")
-    subprocess.Popen([pyw, main, "--instance", name, "--device", info["serial"], "--slot", str(slot)],
+    subprocess.Popen([pyw, main, "--instance", label or info["serial"], "--device", info["serial"],
+                      "--slot", str(slot), "--label", info["name"]],
                      cwd=config.ROOT, creationflags=_NO_WINDOW)
     return None

@@ -459,6 +459,6 @@ if __name__ == "__main__":
     if not config.INSTANCE:      # one watcher is enough for the whole PC
         threading.Thread(target=os_popups.watcher, daemon=True).start()   # 360 ads can cover buttons
     if config.INSTANCE:
-        app.set_tag(config.INSTANCE, config.SLOT)
+        app.set_tag((config.LABEL.split("|")[0].strip() or config.INSTANCE), config.SLOT)
     log.log("Macroribai ready · Shift+Esc = stop · Ctrl+Shift+R = save last 5 min")
     app.mainloop()
