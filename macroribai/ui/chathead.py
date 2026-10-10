@@ -491,6 +491,8 @@ class ChatHead(tk.Tk):
         return None
 
     def _hover(self, idx):
+        if self._press:                       # while dragging, the pointer leaves / enters the head all the time:
+            return                            # redrawing then is what made it flicker
         if idx != self._hovered:
             self._hovered = idx
             self._draw()
