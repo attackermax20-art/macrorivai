@@ -275,11 +275,19 @@ class ChatHead(tk.Tk):
             self.log_panel.lift()
 
     def _keep_clear(self):
-        """Other bots' heads can move or grow: step aside if one is now on top of this head."""
+        """Other bots' heads can move or grow: if one stays on top of this head for two checks in a row, step aside
+        (never because of a passing overlap, so heads do not keep jumping)."""
         before = (self._cx, self._top)
         self._clamp(mode="yield")
-        if (self._cx, self._top) != before:
-            self.geometry(f"+{self._win_x()}+{self._top}")
+        if (self._cx, self._top) == before:
+            self._pending = 0
+            return
+        self._pending = getattr(self, "_pending", 0) + 1
+        if self._pending < 2:
+            self._cx, self._top = before                 # not yet: look again at the next check
+            return
+        self._pending = 0
+        self.geometry(f"+{self._win_x()}+{self._top}")
 
     def _poll_log(self):
         self._polls = getattr(self, "_polls", 0) + 1
@@ -357,16 +365,18 @@ class ChatHead(tk.Tk):
         top = int(max(area.top, min(self._top, area.bottom - hh)))
         x = max(area.left, min(self._win_x(), area.right - w))
         others = self._other_heads() if mode != "none" else []
-        if mode == "yield":
+        movers = others                       # the heads whose overlap makes THIS head move
+        if mode == "yield":                   # routine check: only the head with the higher window number gives way
             mine = ctypes.windll.user32.GetParent(self.winfo_id()) or self.winfo_id()
-            others = [o for o in others if o[4] < mine]
+            movers = [o for o in others if o[4] < mine]
         UNDER = STATUS_H + 2                                       # the other heads' status text hangs below them
 
-        def hits(xx, tt):
-            return [o for o in others if xx < o[2] + HEAD_GAP and xx + w > o[0] - HEAD_GAP
+        def hits(xx, tt, group=None):
+            return [o for o in (others if group is None else group)
+                    if xx < o[2] + HEAD_GAP and xx + w > o[0] - HEAD_GAP
                     and tt < o[3] + UNDER + HEAD_GAP and tt + hh > o[1] - HEAD_GAP]
 
-        if hits(x, top):                              # on top of another head: step aside SIDEWAYS (same height)
+        if hits(x, top, movers):                              # on top of another head: step aside SIDEWAYS (same height)
             spots = []
             for o in others:
                 for xx in (o[0] - w - HEAD_GAP, o[2] + HEAD_GAP):                                         # beside it
