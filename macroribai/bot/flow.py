@@ -24,21 +24,23 @@ HOME_SNIP = "Home_screen"   # zoom out here before clicking Attack
 SEARCH_SNIP = "next"        # Next button visible = enemy base loaded, loot readable
 SEARCH_TIMEOUT = 30.0       # clouds between bases can take a while
 NAMES = {"gold": "Gold", "elixir": "Elixir", "dark": "Dark"}
-_mine_seen = []          # my last two loot readings at home (to see that the storages stopped growing); kept between
-                         # runs of this bot, so pressing Start again on a full storage stops at the first reading
+_mine_seen = []          # my last two loot readings at home (to see that the storages stopped growing)
+_run_fresh = [True]      # no loot reading yet in this run (Start was just pressed)
 
 
 def _stop_reached(mine, stop_at):
     """'Stop when my loot reaches': the text of what was reached (e.g. 'Gold 22,000,000, Dark full') or None.
     stop_at = ({"gold": target, ...}, "any" | "all", {"gold": True, ...}). Each storage counts when it is at its
     target, or - if its 'Max' box is ticked (the third part) - when it is full (two readings in a row the same and
-    ending in 000, e.g. 12,500,000). The Max ticks travel with the run, they are not read from the settings: an extra
+    ending in 000, e.g. 12,500,000) - or, for the very first reading after Start, simply ending in 000: you pressed
+    Start while it is full, so it stops at once. The Max ticks travel with the run, they are not read from the settings: an extra
     bot's settings are replaced by the main app's while it runs.
     Mode "all": every storage that has a target or a Max tick must count; "any": one is enough."""
     targets, mode, *rest = stop_at
     max_flags = rest[0] if rest else {}
     _mine_seen.append({k: mine.get(k) for k in ("gold", "elixir", "dark")})
     del _mine_seen[:-2]
+    fresh, _run_fresh[0] = _run_fresh[0], False
     watched, met = [], []
     for k in ("gold", "elixir", "dark"):
         target, maxed = targets.get(k, 0), max_flags.get(k)
@@ -47,9 +49,9 @@ def _stop_reached(mine, stop_at):
         watched.append(k)
         if target and (mine.get(k) or 0) >= target:
             met.append(f"{NAMES[k]} {target:,}")
-        elif maxed and len(_mine_seen) == 2:
-            old, new = _mine_seen
-            if new[k] and old[k] == new[k] and new[k] % 1_000 == 0:
+        elif maxed:
+            old, new = _mine_seen[0], _mine_seen[-1]
+            if new[k] and new[k] % 1_000 == 0 and (fresh or (len(_mine_seen) == 2 and old[k] == new[k])):
                 met.append(f"{NAMES[k]} full")
     if not watched or not met:
         return None
@@ -578,6 +580,7 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
     no_end = {"gold": n, ...}: when the base found has at least this much of any one, don't auto end."""
     rounds = 0
     fails = 0
+    _run_fresh[0] = True
     deployed = False     # this battle already got its attack (the button also says End Battle once the troops are gone)
 
     def do_stage(stage):
