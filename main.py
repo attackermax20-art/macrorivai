@@ -211,7 +211,7 @@ if __name__ == "__main__":
                     while recorder.saving.is_set() and time.time() < end:
                         time.sleep(0.5)
                 turn_off = ((timer["fired"] and shutdown and shutdown[1]) or (finished and config.get("pc_off_on_stop"))
-                            or error_off)
+                            or error_off) and not config.INSTANCE      # an extra bot never turns the PC off
                 if by_itself and not finished and not timer["fired"] and config.get("pc_off_on_stop") and not error_off:
                     log.log("The bot stopped because of an error - the PC stays on")
                 if turn_off:

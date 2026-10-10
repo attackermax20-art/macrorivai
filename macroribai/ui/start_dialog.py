@@ -259,7 +259,12 @@ class StartDialog(ctk.CTkToplevel):
         self.sd_pc_box = ctk.CTkCheckBox(extra, text="Turn off the PC when done (not on errors)", variable=self.sd_pc,
                                          fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=TEXT,
                                          font=ctk.CTkFont("Segoe UI", 12), checkbox_width=18, checkbox_height=18)
-        self.sd_pc_box.pack(anchor="w", padx=12, pady=10)
+        self.sd_pc_box.pack(anchor="w", padx=12, pady=(10, 4))
+        self.sd_err = tk.BooleanVar(value=bool(config.get("pc_off_on_error")))
+        self.sd_err_box = ctk.CTkCheckBox(extra, text="Turn off the PC if an error happens", variable=self.sd_err,
+                                          fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=TEXT,
+                                          font=ctk.CTkFont("Segoe UI", 12), checkbox_width=18, checkbox_height=18)
+        self.sd_err_box.pack(anchor="w", padx=12, pady=(4, 10))
         self._sd_changed()
 
         # actions
@@ -358,6 +363,7 @@ class StartDialog(ctk.CTkToplevel):
         on = bool(self.sd_on.get())
         self.sd_hours.configure(state="normal" if on else "disabled", text_color=TEXT if on else MUTED)
         self.sd_pc_box.configure(state="normal" if on else "disabled")
+        self.sd_err_box.configure(state="normal" if on else "disabled")
 
     def _stop_mode_changed(self, label):
         self.stop_mode = next(k for k, v in MODES.items() if v == label)
@@ -576,7 +582,8 @@ class StartDialog(ctk.CTkToplevel):
             hours = 5.0
         config.update(**{f"auto_stop_full_{k}": v for k, v in max_flags.items()})
         config.update(auto_shutdown_enabled=bool(self.sd_on.get()), auto_shutdown_hours=hours,
-                      auto_shutdown_pc=bool(self.sd_pc.get()), pc_off_on_stop=bool(self.sd_pc.get()) and bool(self.sd_on.get()))
+                      auto_shutdown_pc=bool(self.sd_pc.get()), pc_off_on_stop=bool(self.sd_pc.get()) and bool(self.sd_on.get()),
+                      pc_off_on_error=bool(self.sd_err.get()) and bool(self.sd_on.get()))
         shutdown = (hours, bool(self.sd_pc.get())) if self.sd_on.get() else None
         no_end = {k: _parse(e.get()) for k, (cfg, e) in self.no_end_entries.items()}
         config.update(**{cfg: no_end[k] for k, (cfg, e) in self.no_end_entries.items()})
