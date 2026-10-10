@@ -25,7 +25,9 @@ VIDEO_JPEG = 90         # background mode: quality of the frames kept in memory
 SIZE = (1920, 1080)
 JPEG_QUALITY = 90       # frames kept in memory
 VIDEO_QUALITY = 95      # MJPG quality in the saved file (no blurry video codec)
-OUT_DIR = os.path.join(config.ROOT, "recordings", config.INSTANCE)
+# every bot (every LDPlayer) keeps its videos in its own folder: recordings/emulator-5554, recordings/emulator-5560...
+BOT_KEY = config.INSTANCE or config._safe(config.get("device") or "bot")
+OUT_DIR = os.path.join(config.ROOT, "recordings", BOT_KEY)
 
 
 class _Mp4Writer:

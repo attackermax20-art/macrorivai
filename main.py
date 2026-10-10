@@ -188,7 +188,7 @@ if __name__ == "__main__":
                 device.stop_stream()
                 if device.on():
                     device.release_all()    # never leave a finger down
-                if not bot_stop.is_set():   # stopped by an error (not by you / auto stop): keep the last 5 min
+                if not user_stopped.is_set():   # stopped by itself (error, loot reached, time up): keep the last 5 min
                     save_recording()
                 stats.stop()       # saves the run, so it still shows after the PC restarts
                 # by itself = an error (stop never pressed) or auto stop (loot reached / no walls)
