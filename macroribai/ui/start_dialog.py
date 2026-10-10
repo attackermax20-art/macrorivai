@@ -2,13 +2,14 @@
 
 Borderless (no minimize / maximize / close buttons), rounded card, draggable by its header.
 """
+import ctypes
 import os
 import tkinter as tk
 
 import customtkinter as ctk
 from PIL import Image
 
-from .. import attacks, config, snips
+from .. import attacks, config, presets, snips
 from .settings import ACCENT, ACCENT_HOVER, BORDER, LOGO, MUTED, TEXT
 
 KEY = "#010203"   # see-through colour around the rounded card
@@ -17,6 +18,8 @@ MODES = {"any": "Any", "all": "All"}
 WALL_HINT = {"any": "Starts when ANY amount is reached, then uses both · 0 = off",
              "all": "Starts when ALL amounts are reached, then uses both · 0 = off"}
 MODE_HINT = {"any": "Attack if ANY one minimum is met", "all": "Attack only if ALL minimums are met"}
+PRESET_TITLE = "Presets"
+PRESET_NEW, PRESET_SAVE, PRESET_DELETE = "Save as new preset…", "Save changes to this preset", "Delete this preset"
 
 
 def short(n):
@@ -84,6 +87,13 @@ class StartDialog(ctk.CTkToplevel):
         for w in (head, titles, *titles.winfo_children()):
             w.bind("<ButtonPress-1>", self._drag_start)
             w.bind("<B1-Motion>", self._drag_move)
+        self.preset_var = tk.StringVar(value=PRESET_TITLE)
+        self.preset_menu = ctk.CTkOptionMenu(
+            head, values=[PRESET_NEW], variable=self.preset_var, command=self._preset_chosen, width=170, height=30,
+            corner_radius=8, fg_color="#e6eaee", button_color="#dde2e7", button_hover_color="#d0d6dc",
+            text_color=TEXT, dropdown_fg_color="white", dropdown_text_color=TEXT, dropdown_hover_color="#eef2f5",
+            font=ctk.CTkFont("Segoe UI", 12, "bold"), dropdown_font=ctk.CTkFont("Segoe UI", 12))
+        self.preset_menu.pack(side="right")
 
         self._icons = _loot_icons()
         self.entries = {}
@@ -170,7 +180,8 @@ class StartDialog(ctk.CTkToplevel):
         mode_row.pack(fill="x", pady=(6, 0), padx=4)
         ctk.CTkLabel(mode_row, text="Attack when", text_color=MUTED, font=ctk.CTkFont("Segoe UI", 12)).pack(side="left")
         self.mode = tk.StringVar(value=config.get("loot_mode") or "any")
-        segmented(mode_row, self.mode.get(), self._mode_changed).pack(side="right")
+        self.mode_seg = segmented(mode_row, self.mode.get(), self._mode_changed)
+        self.mode_seg.pack(side="right")
         self.hint = ctk.CTkLabel(mode_row, text="", text_color=MUTED)       # (kept for the Any / All switch)
         atk_row = ctk.CTkFrame(body, fg_color="transparent")
         atk_row.pack(fill="x", pady=(10, 0), padx=4)
@@ -256,6 +267,11 @@ class StartDialog(ctk.CTkToplevel):
                       hover_color=ACCENT_HOVER, font=ctk.CTkFont("Segoe UI", 14, "bold"),
                       command=self._start).pack(side="left", fill="x", expand=True, padx=4)
 
+        self._refresh_presets()
+        last = config.get("start_preset")
+        if last and last in presets.load():          # this bot opens with the preset it used last
+            self._apply(presets.load()[last])
+            self.preset_var.set(last)
         self.bind("<Return>", lambda e: self._start())
         self.bind("<Escape>", lambda e: self.destroy())
         self.after(50, self._center)
@@ -348,6 +364,156 @@ class StartDialog(ctk.CTkToplevel):
         self.stop_seg.configure(state="normal" if on else "disabled")
         for _var, box in getattr(self, "max_boxes", {}).values():
             box.configure(state="normal" if on else "disabled")
+
+    # ---------- presets ----------
+    def _refresh_presets(self):
+        """The menu: the saved presets, then the actions (save / delete only make sense with a preset chosen)."""
+        names = list(presets.load())
+        chosen = self.preset_var.get() in names
+        actions = [PRESET_NEW] + ([PRESET_SAVE, PRESET_DELETE] if chosen else [])
+        self.preset_menu.configure(values=names + actions)
+
+    def _snapshot(self):
+        """Everything the window shows now, as settings (the 'turn off the PC' tick is left out on purpose)."""
+        v = {key: _parse(e.get()) for key, e in self.entries.items()}
+        try:
+            hours = max(0.1, float(self.sd_hours.get().replace(",", ".")))
+        except ValueError:
+            hours = 5.0
+        v.update(loot_mode=self.mode.get(), active_attack=self._attacks.get(self.attack_var.get()),
+                 auto_end_enabled=bool(self.auto_end.get()),
+                 auto_end_percent=min(100, max(1, _parse(self.end_pct.get()) or 50)),
+                 wall_upgrade_enabled=bool(self.wall_on.get()), wall_mode=self.wall_mode,
+                 auto_stop_enabled=bool(self.auto_stop.get()), auto_stop_mode=self.stop_mode,
+                 auto_shutdown_enabled=bool(self.sd_on.get()), auto_shutdown_hours=hours)
+        for store in (self.no_end_entries, self.wall_entries, self.stop_entries):
+            v.update({cfg: _parse(e.get()) for cfg, e in store.values()})
+        v.update({f"auto_stop_full_{k}": bool(var.get()) for k, (var, _b) in self.max_boxes.items()})
+        return v
+
+    @staticmethod
+    def _put(entry, text):
+        entry.configure(state="normal")              # a switched-off box can't be written to
+        entry.delete(0, "end")
+        entry.insert(0, text)
+
+    def _apply(self, v):
+        """Fill the window with a preset (missing values stay as they are)."""
+        for key, e in self.entries.items():
+            if key in v:
+                self._put(e, f"{int(v[key] or 0):,}")
+        if v.get("loot_mode") in MODES:
+            self.mode.set(v["loot_mode"])
+            self.mode_seg.set(MODES[v["loot_mode"]])
+        name = next((n for n, f in self._attacks.items() if f == v.get("active_attack")), None)
+        if name:
+            self.attack_var.set(name)
+        if "auto_end_enabled" in v:
+            self.auto_end.set(bool(v["auto_end_enabled"]))
+        if "auto_end_percent" in v:
+            self._put(self.end_pct, str(v["auto_end_percent"]))
+        for cfg, e in self.no_end_entries.values():
+            if cfg in v:
+                self._put(e, f"{int(v[cfg] or 0):,}")
+        self._auto_end_changed()
+        if "wall_upgrade_enabled" in v:
+            self.wall_on.set(bool(v["wall_upgrade_enabled"]))
+        if v.get("wall_mode") in MODES:
+            self.wall_mode = v["wall_mode"]
+            self.wall_seg.set(MODES[self.wall_mode])
+        for cfg, e in self.wall_entries.values():
+            if cfg in v:
+                self._put(e, f"{int(v[cfg] or 0):,}")
+        self._wall_changed()
+        if "auto_stop_enabled" in v:
+            self.auto_stop.set(bool(v["auto_stop_enabled"]))
+        if v.get("auto_stop_mode") in MODES:
+            self.stop_mode = v["auto_stop_mode"]
+            self.stop_seg.set(MODES[self.stop_mode])
+        for cfg, e in self.stop_entries.values():
+            if cfg in v:
+                self._put(e, f"{int(v[cfg] or 0):,}")
+        for k, (var, _b) in self.max_boxes.items():
+            if f"auto_stop_full_{k}" in v:
+                var.set(bool(v[f"auto_stop_full_{k}"]))
+        self._auto_stop_changed()
+        if "auto_shutdown_enabled" in v:
+            self.sd_on.set(bool(v["auto_shutdown_enabled"]))
+        if "auto_shutdown_hours" in v:
+            self._put(self.sd_hours, f"{float(v['auto_shutdown_hours']):g}")
+        self._sd_changed()
+
+    def _preset_chosen(self, value):
+        current = config.get("start_preset")
+        if value == PRESET_NEW or (value == PRESET_SAVE and current not in presets.load()):
+            name = self._ask_name()
+            if not name:
+                self.preset_var.set(current if current in presets.load() else PRESET_TITLE)
+                return
+            if name in presets.load() and not self._confirm(f"A preset named '{name}' already exists. Replace it?"):
+                self.preset_var.set(current if current in presets.load() else PRESET_TITLE)
+                return
+            presets.save(name, self._snapshot())
+            value = name
+        elif value == PRESET_SAVE:
+            presets.save(current, self._snapshot())
+            value = current
+        elif value == PRESET_DELETE:
+            if self._confirm(f"Delete the preset '{current}'?"):
+                presets.delete(current)
+                config.update(start_preset="")
+                self.preset_var.set(PRESET_TITLE)
+            else:
+                self.preset_var.set(current)
+            self._refresh_presets()
+            return
+        else:
+            self._apply(presets.load().get(value, {}))
+        config.update(start_preset=value)
+        self.preset_var.set(value)
+        self._refresh_presets()
+
+    def _confirm(self, text):
+        """Yes / No on top of everything (this window is always on top, a normal box would hide behind it)."""
+        return ctypes.windll.user32.MessageBoxW(None, text, "Macroribai", 0x4 | 0x20 | 0x40000 | 0x10000) == 6
+
+    def _ask_name(self):
+        """A small name box over this window. Returns the name, or None when cancelled."""
+        win = ctk.CTkToplevel(self)
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        card = ctk.CTkFrame(win, fg_color="white", corner_radius=12, border_width=1, border_color=BORDER)
+        card.pack()
+        ctk.CTkLabel(card, text="Preset name", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13, "bold")).pack(
+            anchor="w", padx=16, pady=(14, 4))
+        box = ctk.CTkEntry(card, width=230, height=32, corner_radius=8, fg_color="white", border_width=1,
+                           border_color="#d6dbe1", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13),
+                           placeholder_text="e.g. Onyx")
+        box.pack(padx=16)
+        result = {"name": None}
+
+        def ok(_e=None):
+            name = box.get().strip()[:30]
+            if name and name not in (PRESET_TITLE, PRESET_NEW, PRESET_SAVE, PRESET_DELETE):
+                result["name"] = name
+                win.destroy()
+
+        row = ctk.CTkFrame(card, fg_color="transparent")
+        row.pack(fill="x", padx=16, pady=(10, 14))
+        ctk.CTkButton(row, text="Cancel", width=80, height=32, fg_color="transparent", border_width=1,
+                      border_color="#d6dbe1", text_color=TEXT, hover_color="#eef2f5",
+                      font=ctk.CTkFont("Segoe UI", 12), command=win.destroy).pack(side="left")
+        ctk.CTkButton(row, text="Save", height=32, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                      font=ctk.CTkFont("Segoe UI", 12, "bold"), command=ok).pack(side="left", fill="x", expand=True,
+                                                                                  padx=(8, 0))
+        box.bind("<Return>", ok)
+        win.bind("<Escape>", lambda e: win.destroy())
+        win.update_idletasks()
+        win.geometry(f"+{self.winfo_x() + (self.winfo_width() - win.winfo_width()) // 2}+{self.winfo_y() + 90}")
+        win.grab_set()
+        win.after(80, lambda: (win.focus_force(), box.focus_set()))
+        self.wait_window(win)
+        return result["name"]
 
     def _start(self):
         mins = {key: _parse(e.get()) for key, e in self.entries.items()}

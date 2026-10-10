@@ -36,7 +36,7 @@ SETTINGS_PATH = os.path.join(ROOT, "profiles", INSTANCE + ".json") if INSTANCE e
 # setting - snips, click points, loot targets, attack, fast forward, events, sounds... - follows the main app (Onyx),
 # so whatever Onyx has, the other bots have too.
 PER_BOT_KEYS = frozenset((
-    "device", "adb_mode", "stats_total", "stats_last_run",
+    "device", "adb_mode", "stats_total", "stats_last_run", "start_preset",
     "pc_off_on_stop", "auto_shutdown_pc", "monitor_on", "monitor_pos", "monitor_alpha", "monitor_pin", "monitor_folded"))
 
 DEFAULTS = {
@@ -53,6 +53,7 @@ DEFAULTS = {
     "monitor_pos": None,      # [x, y] of the monitor card
     "save_video_any_stop": False,   # also save the recording when the bot stops by itself (loot reached...), not only on errors
     "close_ld_on_stop": False,   # close this bot's LDPlayer (only its own, found by its ADB device) when the bot stops by itself
+    "start_preset": "",          # the Start window preset this bot used last (presets: start_presets.json)
     "fast_forward": True,    # tap the 1x speed button once in every battle (plays at 2x)
     "sounds": True,           # beeps: target found, recording saved, emergency stop
     "show_overlays": True,   # loot numbers / wall labels drawn on the screen (off for extra LDPlayers)
