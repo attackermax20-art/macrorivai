@@ -64,6 +64,7 @@ class StartDialog(ctk.CTkToplevel):
         """on_start(mins, mode, attack_folder, end_percent|None, (stop_at, stop_mode)|None) runs after saving."""
         super().__init__(master)
         self.on_start = on_start
+        self._panels = []                    # (switch variable, details frame): the details show only while it is on
         self.overrideredirect(True)          # no title bar: no minimize / maximize / close
         self.attributes("-topmost", True)
         self.configure(fg_color=KEY)
@@ -150,10 +151,12 @@ class StartDialog(ctk.CTkToplevel):
             line = ctk.CTkFrame(holder, fg_color="transparent")
             line.pack(fill="x")
             extra = ctk.CTkFrame(holder, fg_color="#f6f8fa", corner_radius=10)
-            extra.pack(fill="x", pady=(6, 0))        # always there (greyed out while off): the window never changes size
+            extra.pack(fill="x", pady=(6, 0))
+            self._panels.append((var, extra))
 
             def toggled():
                 command()
+                self._sync_panels()                  # off: the details fold away and the window gets smaller
 
             ctk.CTkSwitch(line, text=label, variable=var, progress_color=ACCENT, text_color=TEXT,
                           font=ctk.CTkFont("Segoe UI", 13), command=toggled).pack(side="left")
@@ -269,6 +272,7 @@ class StartDialog(ctk.CTkToplevel):
                       hover_color=ACCENT_HOVER, font=ctk.CTkFont("Segoe UI", 14, "bold"),
                       command=self._start).pack(side="left", fill="x", expand=True, padx=4)
 
+        self._sync_panels()
         self._refresh_presets()
         last = config.get("start_preset")
         if last and last in presets.load():          # this bot opens with the preset it used last
@@ -470,6 +474,15 @@ class StartDialog(ctk.CTkToplevel):
         if "auto_shutdown_hours" in v:
             self._put(self.sd_hours, f"{float(v['auto_shutdown_hours']):g}")
         self._sd_changed()
+        self._sync_panels()
+
+    def _sync_panels(self):
+        """Show the details of every switch that is on, fold away the others (the window follows the size)."""
+        for var, extra in self._panels:
+            if var.get():
+                extra.pack(fill="x", pady=(6, 0))
+            else:
+                extra.pack_forget()
 
     def _preset_chosen(self, value):
         current = config.get("start_preset")
