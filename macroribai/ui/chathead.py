@@ -366,13 +366,13 @@ class ChatHead(tk.Tk):
             return [o for o in others if xx < o[2] + HEAD_GAP and xx + w > o[0] - HEAD_GAP
                     and tt < o[3] + UNDER + HEAD_GAP and tt + hh > o[1] - HEAD_GAP]
 
-        if hits(x, top):                              # on top of another head: a free place, preferring BELOW it
+        if hits(x, top):                              # on top of another head: step aside SIDEWAYS (same height)
             spots = []
             for o in others:
-                spots.append((0, abs(o[3] + UNDER + HEAD_GAP - top), x, o[3] + UNDER + HEAD_GAP))          # below
-                for xx in (o[2] + HEAD_GAP, o[0] - w - HEAD_GAP):                                         # beside
-                    spots.append((1, abs(xx - x), xx, top))
-                spots.append((2, abs(o[1] - hh - HEAD_GAP - top), x, o[1] - hh - HEAD_GAP))               # above
+                for xx in (o[0] - w - HEAD_GAP, o[2] + HEAD_GAP):                                         # beside it
+                    spots.append((0, abs(xx - x), xx, top))
+                spots.append((1, abs(o[3] + UNDER + HEAD_GAP - top), x, o[3] + UNDER + HEAD_GAP))        # below
+                spots.append((2, abs(o[1] - hh - HEAD_GAP - top), x, o[1] - hh - HEAD_GAP))              # above
             for _tier, _d, xx, tt in sorted(spots):
                 if area.left <= xx <= area.right - w and area.top <= tt <= area.bottom - hh and not hits(xx, tt):
                     x, top = xx, tt
