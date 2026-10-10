@@ -29,15 +29,18 @@ _mine_seen = []          # my last two loot readings at home (to see that the st
 
 def _stop_reached(mine, stop_at):
     """'Stop when my loot reaches': the text of what was reached (e.g. 'Gold 22,000,000, Dark full') or None.
-    stop_at = ({"gold": target, ...}, "any" | "all"). Each storage counts when it is at its target, or - if its
-    'Max' box is ticked - when it is full (two readings in a row the same and ending in 000, e.g. 12,500,000).
+    stop_at = ({"gold": target, ...}, "any" | "all", {"gold": True, ...}). Each storage counts when it is at its
+    target, or - if its 'Max' box is ticked (the third part) - when it is full (two readings in a row the same and
+    ending in 000, e.g. 12,500,000). The Max ticks travel with the run, they are not read from the settings: an extra
+    bot's settings are replaced by the main app's while it runs.
     Mode "all": every storage that has a target or a Max tick must count; "any": one is enough."""
-    targets, mode = stop_at
+    targets, mode, *rest = stop_at
+    max_flags = rest[0] if rest else {}
     _mine_seen.append({k: mine.get(k) for k in ("gold", "elixir", "dark")})
     del _mine_seen[:-2]
     watched, met = [], []
     for k in ("gold", "elixir", "dark"):
-        target, maxed = targets.get(k, 0), config.get(f"auto_stop_full_{k}")
+        target, maxed = targets.get(k, 0), max_flags.get(k)
         if not target and not maxed:
             continue
         watched.append(k)
@@ -228,6 +231,15 @@ def loot_ok(values, mins, mode):
         return True
     hits = [values.get(k) is not None and values[k] >= m for k, m in wanted.items()]
     return all(hits) if mode == "all" else any(hits)
+
+
+def fmt_stop(stop_at):
+    """'G Max · E 22,000,000 · D -' for the log: the 'Stop when my loot reaches' targets of a run."""
+    targets, _mode, *rest = stop_at
+    flags = rest[0] if rest else {}
+    return " · ".join(f"{NAMES[k][0]} Max" if flags.get(k) else
+                      (f"{NAMES[k][0]} {targets[k]:,}" if targets.get(k) else f"{NAMES[k][0]} -")
+                      for k in ("gold", "elixir", "dark"))
 
 
 def fmt_loot(values):

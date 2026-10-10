@@ -139,7 +139,7 @@ if __name__ == "__main__":
         stats.start()
         log.log(f"Looking for {flow.fmt_loot(mins)} ({mode}) · attack: {attack or 'none'}"
                 + (f" · end at {end_pct}%" if end_pct else "")
-                + (f" · stop at my {flow.fmt_loot(stop_at[0])} ({stop_at[1]})" if stop_at else "")
+                + (f" · stop at my {flow.fmt_stop(stop_at)} ({stop_at[1]})" if stop_at else "")
                 + (" · walls at " + ", ".join(f"{k} {wall_gold[k]:,}" for k in ("gold", "elixir")
                                               if wall_gold.get(k)) + f" ({wall_gold.get('mode', 'any')})"
                    if wall_gold else "")
@@ -165,7 +165,7 @@ if __name__ == "__main__":
                 if end_pct:
                     extra.append(f"🏁 Auto end     at {end_pct}% destruction")
                 if stop_at:
-                    extra.append(f"🛑 Auto stop    my {flow.fmt_loot(stop_at[0])} ({stop_at[1]})")
+                    extra.append(f"🛑 Auto stop    my {flow.fmt_stop(stop_at)} ({stop_at[1]})")
                 if wall_gold:
                     extra.append("🧱 Walls        at " + ", ".join(f"{k} {wall_gold[k]:,}" for k in ("gold", "elixir")
                                                                 if wall_gold.get(k)) + f" ({wall_gold.get('mode', 'any')})")

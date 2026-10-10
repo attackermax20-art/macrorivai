@@ -587,7 +587,7 @@ class StartDialog(ctk.CTkToplevel):
                       **{cfg: self._stop_kept(key) for key, (cfg, e) in self.stop_entries.items()}, **mins)
         self.destroy()
         self.on_start({"gold": mins["min_gold"], "elixir": mins["min_elixir"], "dark": mins["min_dark"]},
-                      mode, attack, pct if enabled else None, (stop_vals, self.stop_mode) if stop_on else None,
+                      mode, attack, pct if enabled else None, (stop_vals, self.stop_mode, max_flags) if stop_on else None,
                       dict(wall_vals, mode=self.wall_mode) if wall_on else None,
                       no_end if enabled and any(no_end.values()) else None,
                       shutdown)
