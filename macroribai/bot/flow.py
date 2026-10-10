@@ -24,7 +24,8 @@ HOME_SNIP = "Home_screen"   # zoom out here before clicking Attack
 SEARCH_SNIP = "next"        # Next button visible = enemy base loaded, loot readable
 SEARCH_TIMEOUT = 30.0       # clouds between bases can take a while
 NAMES = {"gold": "Gold", "elixir": "Elixir", "dark": "Dark"}
-_mine_seen = []          # my last two loot readings at home (to see that the storages stopped growing)
+_mine_seen = []          # my last two loot readings at home (to see that the storages stopped growing); kept between
+                         # runs of this bot, so pressing Start again on a full storage stops at the first reading
 
 
 def _stop_reached(mine, stop_at):
@@ -577,7 +578,6 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
     no_end = {"gold": n, ...}: when the base found has at least this much of any one, don't auto end."""
     rounds = 0
     fails = 0
-    del _mine_seen[:]
     deployed = False     # this battle already got its attack (the button also says End Battle once the troops are gone)
 
     def do_stage(stage):
