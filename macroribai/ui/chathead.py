@@ -160,6 +160,7 @@ class ChatHead(tk.Tk):
         self._dot = DOTS["idle"]
         self._pill_rect = None
         self._font = tkfont.Font(family="Segoe UI", size=9, weight="bold")
+        self._status_font = tkfont.Font(family="Segoe UI", size=8, weight="bold")
         self._press = None
 
         self.overrideredirect(True)
@@ -224,55 +225,17 @@ class ChatHead(tk.Tk):
 
     # ---------- current status ----------
     def _build_log_panel(self):
-        """Small floating text only: no box, see-through background, clicks pass through it."""
-        p = self.log_panel = tk.Toplevel(self)
-        p.overrideredirect(True)
-        p.attributes("-topmost", True)
-        p.config(bg=KEY)
-        p.attributes("-transparentcolor", KEY)
-        self.status_canvas = tk.Canvas(p, bg=KEY, highlightthickness=0, width=1, height=STATUS_H)
-        self.status_canvas.pack()
         self._status = ""
-        p.withdraw()
-        p.update_idletasks()
-        _click_through(p)
 
-    def _draw_status(self):
-        if getattr(self, "_status_drawn", None) == (self._status, ):        # same text: do not redraw (it flickered)
-            return self._status_w
-        c = self.status_canvas
-        c.delete("all")
-        self._status_drawn, self._status_w = (self._status, ), 0
-        if not self._status:
-            return 0
-        tid = c.create_text(2, STATUS_H / 2, text=self._status, anchor="w", font=STATUS_FONT)
-        w = c.bbox(tid)[2] + 4
-        c.delete("all")
-        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):  # dark outline so it reads on any background
-            c.create_text(2 + dx, STATUS_H / 2 + dy, text=self._status, anchor="w", font=STATUS_FONT, fill="#111111")
-        c.create_text(2, STATUS_H / 2, text=self._status, anchor="w", font=STATUS_FONT, fill="white")
-        c.config(width=w)
-        self._status_w = w
-        return w
+    def _status_row(self):
+        """Height of the status text row under the buttons (only while the buttons are open)."""
+        return STATUS_H + 2 if (self.expanded and self._status) else 0
+
+    def _total_h(self):
+        return self.h + self._status_row()
 
     def _place_log_panel(self):
-        w = self._draw_status()
-        if not self.expanded or not w:
-            if self.log_panel.state() != "withdrawn":
-                self.log_panel.withdraw()
-            return
-        bx = self._cx
-        x = int(bx + BUBBLE / 2 - w) if self._open_left else int(bx - BUBBLE / 2)
-        x = max(0, min(x, self.winfo_screenwidth() - w))
-        below = self._top + self.h
-        y = below if below + STATUS_H <= self.winfo_screenheight() - 40 else self._top - STATUS_H
-        geom = f"{w}x{STATUS_H}+{x}+{y}"
-        if geom != getattr(self, "_log_geom", None):                       # only when it really moved
-            self._log_geom = geom
-            self.log_panel.geometry(geom)
-        if self.log_panel.state() == "withdrawn":
-            self.log_panel.deiconify()
-            self.log_panel.lift()
+        pass                                     # (the text is drawn inside the head's window now)
 
     def _keep_clear(self):
         """Other bots' heads can move or grow: if one stays on top of this head for two checks in a row, step aside
@@ -299,9 +262,8 @@ class ChatHead(tk.Tk):
             text = short_status(self._status)
             if text != self._pill_text:
                 self._pill_text = text
-                if self._compact_view():
-                    self._render("none")          # a new text must never move the head
-            self._place_log_panel()
+            if self.expanded or self._compact_view():
+                self._render("none")              # a new text must never move the head
         self.after(100, self._poll_log)
 
     # ---------- layout ----------
@@ -361,7 +323,7 @@ class ChatHead(tk.Tk):
         area = W.RECT()
         ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(area), 0)       # SPI_GETWORKAREA
         w, h = self._width(), self.h
-        hh = h + (STATUS_H + 2 if self.expanded else 0)           # the status text under the buttons belongs to it
+        hh = self._total_h()                                       # the status text under the buttons belongs to it
         top = int(max(area.top, min(self._top, area.bottom - hh)))
         x = max(area.left, min(self._win_x(), area.right - w))
         others = self._other_heads() if mode != "none" else []
@@ -369,7 +331,7 @@ class ChatHead(tk.Tk):
         if mode == "yield":                   # routine check: only the head with the higher window number gives way
             mine = ctypes.windll.user32.GetParent(self.winfo_id()) or self.winfo_id()
             movers = [o for o in others if o[4] < mine]
-        UNDER = STATUS_H + 2                                       # the other heads' status text hangs below them
+        UNDER = 0                                                  # (a head's text is inside its own window)
 
         def hits(xx, tt, group=None):
             return [o for o in (others if group is None else group)
@@ -393,10 +355,9 @@ class ChatHead(tk.Tk):
     def _render(self, mode="all"):
         self._clamp(mode)
         w = self._width()
-        self.canvas.config(width=w, height=self.h)
-        self.geometry(f"{w}x{self.h}+{self._win_x()}+{self._top}")
+        self.canvas.config(width=w, height=self._total_h())
+        self.geometry(f"{w}x{self._total_h()}+{self._win_x()}+{self._top}")
         self._draw()
-        self._place_log_panel()
 
     def _win_x(self):
         return int(self._cx - self._bubble_center()[0])
@@ -457,6 +418,8 @@ class ChatHead(tk.Tk):
                     fill, outline = ("#3a3f4b" if self._hovered == i else "#262a33"), "#5b6270"
                 c.create_oval(x - r, y - r, x + r, y + r, fill=fill, outline=outline, width=2)
                 _draw_icon(c, icon, x, y, fill)
+        if self._status_row():
+            self._draw_status_text(c)
         x, y = self._bubble_center()
         r = self._bsize() / 2
         if self._compact_view():
@@ -466,6 +429,18 @@ class ChatHead(tk.Tk):
         else:
             c.create_oval(x - r, y - r, x + r, y + r, fill="#12b8b8", outline="white", width=2)
             c.create_text(x, y, text="M", fill="white", font=("Segoe UI", 15, "bold"))
+
+    def _draw_status_text(self, c):
+        """What the bot is doing, under the buttons: white with a dark outline so it reads on any background."""
+        w = self._width()
+        text = self._status
+        while len(text) > 4 and self._status_font.measure(text) > w - 8:
+            text = text[:-2] + "…" if not text.endswith("…") else text[:-2] + "…"
+        y = self.h + STATUS_H / 2
+        x, anchor = (w - 4, "e") if self._open_left else (4, "w")
+        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            c.create_text(x + dx, y + dy, text=text, anchor=anchor, font=STATUS_FONT, fill="#111111")
+        c.create_text(x, y, text=text, anchor=anchor, font=STATUS_FONT, fill="white")
 
     def _draw_pill(self, c, bx, by, r):
         """Rounded dark pill behind the logo with a state dot and the short status text."""
@@ -527,7 +502,6 @@ class ChatHead(tk.Tk):
             self._cx, self._top = r0 + dx, t0 + dy
             self._clamp()
             self.geometry(f"+{self._win_x()}+{self._top}")
-            self._place_log_panel()
 
     def _on_release(self, e):
         if not self._press:
