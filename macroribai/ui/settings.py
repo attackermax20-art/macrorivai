@@ -259,7 +259,10 @@ class SettingsWindow(ctk.CTkToplevel):
     # ---------- page: Game Screen ----------
     def _page_game_screen(self):
         self._header("Game Screen", "Where the LDPlayer game sits on your screen.")
-        card = self._card()
+        sf = ctk.CTkScrollableFrame(self.content, fg_color="transparent",
+                                    scrollbar_button_color="#d1d5db", scrollbar_button_hover_color="#b8bec6")
+        sf.pack(fill="both", expand=True)                  # the page has many cards: scroll instead of cutting them off
+        card = self._card(sf)
         card.grid_columnconfigure(0, weight=1)
         r = config.get("game_region")
         ctk.CTkLabel(card, text="Area Screen", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 14, "bold")).grid(
@@ -273,26 +276,26 @@ class SettingsWindow(ctk.CTkToplevel):
                       command=self.detect).pack(side="left", padx=4)
         if r:
             self._danger_btn(btns, "Clear", self.clear_region, width=80).pack(side="left", padx=4)
-        ctk.CTkLabel(self.content, text="Tip: Detect again after moving or resizing the LDPlayer window.",
+        ctk.CTkLabel(sf, text="Tip: Detect again after moving or resizing the LDPlayer window.",
                      text_color=MUTED, font=ctk.CTkFont("Segoe UI", 11)).pack(anchor="w", pady=(0, 14))
         if not config.INSTANCE:
             self._switch_card("System monitor", "A small card on the screen: CPU, RAM, GPU, temperature and what "
                               "the bots and LDPlayers use. Drag to move, double-click to fold, scroll to change the "
                               "see-through, right-click to pin it on top or close.",
-                              "monitor_on")
+                              "monitor_on", sf)
         self._switch_card("Save video on every stop", "Normally the last 5 minutes are saved only when the bot stops "
                           "because of an error (or when you press Ctrl+Shift+R). Turn this on to save it also "
-                          "when the bot stops by itself, e.g. loot reached or storage full.", "save_video_any_stop")
+                          "when the bot stops by itself, e.g. loot reached or storage full.", "save_video_any_stop", sf)
         self._switch_card("Close LDPlayer when the bot stops", "When the bot stops by itself (loot reached, storage "
                           "full, time limit or an error) its own LDPlayer is closed - only that one, other LDPlayers "
                           "keep running. Not when you stop the bot yourself. Needs background mode (ADB).",
-                          "close_ld_on_stop")
+                          "close_ld_on_stop", sf)
         self._switch_card("Fast forward", "Taps the 1x speed button once in every battle, so it plays at 2x.",
-                          "fast_forward")
-        self._sounds_card()
+                          "fast_forward", sf)
+        self._sounds_card(sf)
 
-    def _switch_card(self, title, text, key):
-        card = self._card()
+    def _switch_card(self, title, text, key, parent=None):
+        card = self._card(parent)
         card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(card, text=title, text_color=TEXT, font=ctk.CTkFont("Segoe UI", 14, "bold")).grid(
             row=0, column=0, sticky="w", padx=16, pady=(14, 0))
@@ -311,8 +314,8 @@ class SettingsWindow(ctk.CTkToplevel):
         if not config.INSTANCE:                    # the extra bots are started from the main app only
             self._multi_card(sf)
 
-    def _sounds_card(self):
-        card = self._card()
+    def _sounds_card(self, parent=None):
+        card = self._card(parent)
         card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(card, text="Sounds", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 14, "bold")).grid(
             row=0, column=0, sticky="w", padx=16, pady=(14, 0))
