@@ -256,7 +256,7 @@ class StartDialog(ctk.CTkToplevel):
         self.sd_hours = entry_box(line, f"{float(config.get('auto_shutdown_hours') or 5):g}", 56, 14)
         self.sd_hours.pack(side="right")
         self.sd_pc = tk.BooleanVar(value=bool(config.get("pc_off_on_stop") or config.get("auto_shutdown_pc")))
-        self.sd_pc_box = ctk.CTkCheckBox(extra, text="Turn off the PC when the bot stops", variable=self.sd_pc,
+        self.sd_pc_box = ctk.CTkCheckBox(extra, text="Turn off the PC when done (not on errors)", variable=self.sd_pc,
                                          fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=TEXT,
                                          font=ctk.CTkFont("Segoe UI", 12), checkbox_width=18, checkbox_height=18)
         self.sd_pc_box.pack(anchor="w", padx=12, pady=10)

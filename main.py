@@ -195,6 +195,8 @@ if __name__ == "__main__":
                 stats.stop()       # saves the run, so it still shows after the PC restarts
                 # by itself = an error (stop never pressed) or auto stop (loot reached / no walls)
                 by_itself = not timer["fired"] and (not bot_stop.is_set() or getattr(bot_stop, "by_itself", False))
+                # the PC turns off when the work is done (time limit, loot target) - never because of an error
+                finished = bot_stop.is_set() and getattr(bot_stop, "by_itself", False) and not user_stopped.is_set()
                 if timer["fired"]:
                     reason = f"Time limit reached ({shutdown[0]:g} h)"
                 elif user_stopped.is_set():
@@ -203,7 +205,9 @@ if __name__ == "__main__":
                     reason = getattr(bot_stop, "reason", "Auto stop")
                 else:
                     reason = history._problem or "Stopped"
-                turn_off = (timer["fired"] and shutdown and shutdown[1]) or (by_itself and config.get("pc_off_on_stop"))
+                turn_off = (timer["fired"] and shutdown and shutdown[1]) or (finished and config.get("pc_off_on_stop"))
+                if by_itself and not finished and not timer["fired"] and config.get("pc_off_on_stop"):
+                    log.log("The bot stopped because of an error - the PC stays on")
                 if turn_off:
                     log.log("Turning off the PC in 60 seconds")
                     subprocess.Popen(["shutdown", "/s", "/f", "/t", "60", "/c", "Macroribai: auto shutdown"],  # /f = force
