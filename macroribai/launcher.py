@@ -99,6 +99,18 @@ def quit_instance(serial):
     return False
 
 
+def ensure_recording_folders():
+    """recordings/Old (the videos from before) and one folder per LDPlayer, named by its ADB device
+    (emulator-5554...): every bot saves its new videos in its own folder."""
+    base = os.path.join(config.ROOT, "recordings")
+    try:
+        os.makedirs(os.path.join(base, "Old"), exist_ok=True)
+        for r in list_instances():
+            os.makedirs(os.path.join(base, r["serial"]), exist_ok=True)
+    except OSError:
+        pass
+
+
 def instance_name(name):
     return re.sub(r'[\\/:*?"<>|]', "", name).strip()
 

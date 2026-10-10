@@ -290,6 +290,12 @@ class SettingsWindow(ctk.CTkToplevel):
                           "full, time limit or an error) its own LDPlayer is closed - only that one, other LDPlayers "
                           "keep running. Not when you stop the bot yourself. Needs background mode (ADB).",
                           "close_ld_on_stop", sf)
+        if not config.INSTANCE:
+            self._switch_card("Turn off the PC on an error", "When the bot stops because of an error, the last 5 "
+                              "minutes are saved as a video first, then the PC turns off (60 seconds warning, "
+                              "Cancel keeps it on). Next time you can watch the video in recordings, in the "
+                              "folder of that LDPlayer, and read the reason in the History log.",
+                              "pc_off_on_error", sf)
         self._switch_card("Fast forward", "Taps the 1x speed button once in every battle, so it plays at 2x.",
                           "fast_forward", sf)
         self._sounds_card(sf)

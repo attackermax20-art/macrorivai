@@ -37,7 +37,7 @@ SETTINGS_PATH = os.path.join(ROOT, "profiles", INSTANCE + ".json") if INSTANCE e
 # so whatever Onyx has, the other bots have too.
 PER_BOT_KEYS = frozenset((
     "device", "adb_mode", "stats_total", "stats_last_run", "start_preset",
-    "pc_off_on_stop", "auto_shutdown_pc", "monitor_on", "monitor_pos", "monitor_alpha", "monitor_pin", "monitor_folded"))
+    "pc_off_on_stop", "pc_off_on_error", "auto_shutdown_pc", "monitor_on", "monitor_pos", "monitor_alpha", "monitor_pin", "monitor_folded"))
 
 DEFAULTS = {
     "adb_path": r"C:\LDPlayer\LDPlayer9\adb.exe",
@@ -52,6 +52,7 @@ DEFAULTS = {
     "monitor_pin": False,     # keep the monitor on top of every window (off: other windows can cover it)
     "monitor_pos": None,      # [x, y] of the monitor card
     "save_video_any_stop": False,   # also save the recording when the bot stops by itself (loot reached...), not only on errors
+    "pc_off_on_error": False,    # turn the PC off when the bot stops because of an error (after saving the error video)
     "close_ld_on_stop": False,   # close this bot's LDPlayer (only its own, found by its ADB device) when the bot stops by itself
     "start_preset": "",          # the Start window preset this bot used last (presets: start_presets.json)
     "fast_forward": True,    # tap the 1x speed button once in every battle (plays at 2x)
@@ -128,7 +129,7 @@ def _instance_setup(data):
     dev = _arg("--device")
     if dev:
         data["device"] = dev
-    data.update(adb_mode=True, pc_off_on_stop=False, auto_shutdown_pc=False)
+    data.update(adb_mode=True, pc_off_on_stop=False, pc_off_on_error=False, auto_shutdown_pc=False)
     if not os.path.exists(SETTINGS_PATH):            # first start of this profile: its own numbers
         data.update(stats_total={"seconds": 0.0, "attacks": 0, "walls": 0}, stats_last_run=None)
         if main.get("active_attack"):

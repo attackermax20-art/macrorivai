@@ -205,8 +205,14 @@ if __name__ == "__main__":
                     reason = getattr(bot_stop, "reason", "Auto stop")
                 else:
                     reason = history._problem or "Stopped"
-                turn_off = (timer["fired"] and shutdown and shutdown[1]) or (finished and config.get("pc_off_on_stop"))
-                if by_itself and not finished and not timer["fired"] and config.get("pc_off_on_stop"):
+                error_off = bool(errored and not timer["fired"] and config.get("pc_off_on_error"))   # Settings
+                if errored:                       # the error video (and its note in the History) must be on the disk first
+                    end = time.time() + 180
+                    while recorder.saving.is_set() and time.time() < end:
+                        time.sleep(0.5)
+                turn_off = ((timer["fired"] and shutdown and shutdown[1]) or (finished and config.get("pc_off_on_stop"))
+                            or error_off)
+                if by_itself and not finished and not timer["fired"] and config.get("pc_off_on_stop") and not error_off:
                     log.log("The bot stopped because of an error - the PC stays on")
                 if turn_off:
                     log.log("Turning off the PC in 60 seconds")
@@ -318,8 +324,10 @@ if __name__ == "__main__":
         def work():
             try:
                 path = recorder.save()
-                log.log(f"Recording saved: recordings/{os.path.basename(path)}" if path
-                        else "Nothing recorded yet")
+                shown = os.path.relpath(path, config.ROOT).replace("\\", "/") if path else None
+                log.log(f"Recording saved: {shown}" if path else "Nothing recorded yet")
+                if path:
+                    history.event("🎥", "Video saved", shown)       # the History log says where to watch it
                 beep(winsound.MB_OK)
             except Exception as e:  # show the problem instead of failing silently
                 log.log(f"Recording error: {e}")
@@ -484,6 +492,8 @@ if __name__ == "__main__":
     loot_hud = LootHud(app)
     home_hud = HomeLootHud(app)
     monitor = None if config.INSTANCE else SystemMonitor(app)      # one monitor for the whole PC
+    if not config.INSTANCE:
+        threading.Thread(target=launcher.ensure_recording_folders, daemon=True).start()   # recordings/Old + one per LDPlayer
     screen.own_top = lambda: launcher.own_top(config.get("device")) if device.on() else None   # this bot's LDPlayer
     app.after(100, poll_results)
     # load the OCR model in the background so the first scan is not slow
