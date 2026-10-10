@@ -137,7 +137,7 @@ class SystemMonitor(tk.Toplevel):
         super().__init__(master)
         self.title(TITLE)
         self.overrideredirect(True)
-        self.attributes("-topmost", True)
+        self.attributes("-topmost", bool(config.get("monitor_pin")))     # not pinned: other windows can cover it
         self.config(bg=KEY)
         self.attributes("-transparentcolor", KEY)
         self._alpha = float(config.get("monitor_alpha") or 0.78)
@@ -151,7 +151,7 @@ class SystemMonitor(tk.Toplevel):
         self.canvas.bind("<B1-Motion>", self._drag)
         self.canvas.bind("<ButtonRelease-1>", self._release)
         self.canvas.bind("<Double-Button-1>", self._fold)
-        self.canvas.bind("<Button-3>", lambda e: config.update(monitor_on=False))
+        self.canvas.bind("<Button-3>", self._menu)
         self.canvas.bind("<MouseWheel>", self._wheel)
         pos = config.get("monitor_pos")
         self._x, self._y = (pos if pos else (self.winfo_screenwidth() - WIDTH - 24, 24))
@@ -166,7 +166,8 @@ class SystemMonitor(tk.Toplevel):
             self._shown = True
             self._draw()
             self.deiconify()
-            self.lift()
+            if config.get("monitor_pin"):
+                self.lift()
         elif not on and self._shown:
             self._shown = False
             self.withdraw()
@@ -188,6 +189,22 @@ class SystemMonitor(tk.Toplevel):
     def _release(self, e):
         if self._moved:
             config.update(monitor_pos=[self._x, self._y])
+
+    def _menu(self, e):
+        """Right-click: pin it on top of every window (or not), or close it."""
+        menu = tk.Menu(self, tearoff=0)
+        pinned = bool(config.get("monitor_pin"))
+        menu.add_command(label=("Unpin (let windows cover it)" if pinned else "Pin on top of all windows"),
+                         command=self._toggle_pin)
+        menu.add_command(label="Close", command=lambda: config.update(monitor_on=False))
+        menu.tk_popup(e.x_root, e.y_root)
+
+    def _toggle_pin(self):
+        pin = not bool(config.get("monitor_pin"))
+        config.update(monitor_pin=pin)
+        self.attributes("-topmost", pin)
+        if not pin:
+            self.lower()
 
     def _wheel(self, e):
         """Scroll over the card: more or less see-through (saved)."""

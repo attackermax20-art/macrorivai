@@ -97,8 +97,9 @@ class StartDialog(ctk.CTkToplevel):
             e.insert(0, value)
             return e
 
-        def money_row(parent, items, store, width=96):
-            """Icon + money box, side by side (the short form, e.g. 1M, shows under each box)."""
+        def money_row(parent, items, store, width=96, max_boxes=None):
+            """Icon + money box, side by side (the short form, e.g. 1M, shows under each box).
+            max_boxes (a dict): also a 'Max' tick under each box - the target is reached when that storage is full."""
             row = ctk.CTkFrame(parent, fg_color="transparent")
             row.pack(fill="x")
             for idx, key, cfg in items:
@@ -115,6 +116,13 @@ class StartDialog(ctk.CTkToplevel):
                 e.bind("<FocusOut>", lambda ev, w=e: w.configure(border_color="#d6dbe1"), add="+")
                 self._add_hint(e, size=10, below=col)
                 store[key] = (cfg, e)
+                if max_boxes is not None:
+                    var = tk.BooleanVar(value=bool(config.get(f"auto_stop_full_{key}")))
+                    box = ctk.CTkCheckBox(col, text="Max", variable=var, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                                          text_color=TEXT, font=ctk.CTkFont("Segoe UI", 11), checkbox_width=16,
+                                          checkbox_height=16, width=50)
+                    box.pack(anchor="e", pady=(0, 2))
+                    max_boxes[key] = (var, box)
             return row
 
         def segmented(parent, value, command):
@@ -220,28 +228,10 @@ class StartDialog(ctk.CTkToplevel):
         inner = ctk.CTkFrame(extra, fg_color="transparent")
         inner.pack(fill="x", padx=6, pady=(8, 8))
         self.stop_entries = {}
+        self.max_boxes = {}
         money_row(inner, [(0, "gold", "auto_stop_gold"), (1, "elixir", "auto_stop_elixir"),
-                          (2, "dark", "auto_stop_dark")], self.stop_entries, 84)
+                          (2, "dark", "auto_stop_dark")], self.stop_entries, 84, self.max_boxes)
         self._auto_stop_changed()
-
-        self.full_on = tk.BooleanVar(value=bool(config.get("auto_stop_full")))
-        line, extra, _t = option("Stop when storage is full", self.full_on, lambda: self._full_changed())
-        picks = ctk.CTkFrame(extra, fg_color="transparent")
-        picks.pack(fill="x", padx=8, pady=8)
-        self.full_vars, self.full_boxes = {}, []
-        for i, (key, label) in enumerate((("gold", "Gold"), ("elixir", "Elixir"), ("dark", "Dark"))):
-            cell = ctk.CTkFrame(picks, fg_color="transparent")
-            cell.pack(side="left", expand=True, fill="x")
-            if self._icons[i]:
-                ctk.CTkLabel(cell, image=self._icons[i], text="", width=22).pack(side="left")
-            var = tk.BooleanVar(value=bool(config.get(f"auto_stop_full_{key}")))
-            box = ctk.CTkCheckBox(cell, text=label, variable=var, fg_color=ACCENT, hover_color=ACCENT_HOVER,
-                                  text_color=TEXT, font=ctk.CTkFont("Segoe UI", 12), checkbox_width=18,
-                                  checkbox_height=18, width=70)
-            box.pack(side="left", padx=(4, 0))
-            self.full_vars[key] = var
-            self.full_boxes.append(box)
-        self._full_changed()
 
         self.sd_on = tk.BooleanVar(value=bool(config.get("auto_shutdown_enabled")))
         line, extra, toggled = option("Stop after", self.sd_on, lambda: self._sd_changed())
@@ -347,11 +337,6 @@ class StartDialog(ctk.CTkToplevel):
         self.sd_hours.configure(state="normal" if on else "disabled", text_color=TEXT if on else MUTED)
         self.sd_pc_box.configure(state="normal" if on else "disabled")
 
-    def _full_changed(self):
-        on = bool(self.full_on.get())
-        for box in self.full_boxes:
-            box.configure(state="normal" if on else "disabled")
-
     def _stop_mode_changed(self, label):
         self.stop_mode = next(k for k, v in MODES.items() if v == label)
 
@@ -361,6 +346,8 @@ class StartDialog(ctk.CTkToplevel):
             e.configure(state="normal" if on else "disabled", text_color=TEXT if on else MUTED)
             e._hint_update()
         self.stop_seg.configure(state="normal" if on else "disabled")
+        for _var, box in getattr(self, "max_boxes", {}).values():
+            box.configure(state="normal" if on else "disabled")
 
     def _start(self):
         mins = {key: _parse(e.get()) for key, e in self.entries.items()}
@@ -369,13 +356,13 @@ class StartDialog(ctk.CTkToplevel):
         pct = min(100, max(1, _parse(self.end_pct.get()) or 50))
         enabled = bool(self.auto_end.get())
         stop_vals = {key: _parse(e.get()) for key, (cfg, e) in self.stop_entries.items()}
-        stop_on = bool(self.auto_stop.get()) and any(stop_vals.values())
+        max_flags = {k: bool(v.get()) for k, (v, _b) in self.max_boxes.items()}
+        stop_on = bool(self.auto_stop.get()) and (any(stop_vals.values()) or any(max_flags.values()))
         try:
             hours = max(0.1, float(self.sd_hours.get().replace(",", ".")))
         except ValueError:
             hours = 5.0
-        config.update(auto_stop_full=bool(self.full_on.get()),
-                      **{f"auto_stop_full_{k}": bool(v.get()) for k, v in self.full_vars.items()})
+        config.update(**{f"auto_stop_full_{k}": v for k, v in max_flags.items()})
         config.update(auto_shutdown_enabled=bool(self.sd_on.get()), auto_shutdown_hours=hours,
                       auto_shutdown_pc=bool(self.sd_pc.get()), pc_off_on_stop=bool(self.sd_pc.get()) and bool(self.sd_on.get()))
         shutdown = (hours, bool(self.sd_pc.get())) if self.sd_on.get() else None

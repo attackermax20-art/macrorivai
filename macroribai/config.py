@@ -37,7 +37,7 @@ SETTINGS_PATH = os.path.join(ROOT, "profiles", INSTANCE + ".json") if INSTANCE e
 # so whatever Onyx has, the other bots have too.
 PER_BOT_KEYS = frozenset((
     "device", "adb_mode", "stats_total", "stats_last_run",
-    "pc_off_on_stop", "auto_shutdown_pc", "monitor_on", "monitor_pos", "monitor_alpha"))
+    "pc_off_on_stop", "auto_shutdown_pc", "monitor_on", "monitor_pos", "monitor_alpha", "monitor_pin"))
 
 DEFAULTS = {
     "adb_path": r"C:\LDPlayer\LDPlayer9\adb.exe",
@@ -48,6 +48,7 @@ DEFAULTS = {
     "record_size": "640x360",   # size of the live video kept for the recording (smaller = smoother)
     "monitor_on": False,      # system monitor card pinned on the screen
     "monitor_alpha": 0.78,    # how solid the monitor card is (scroll over it to change)
+    "monitor_pin": False,     # keep the monitor on top of every window (off: other windows can cover it)
     "monitor_pos": None,      # [x, y] of the monitor card
     "save_video_any_stop": False,   # also save the recording when the bot stops by itself (loot reached...), not only on errors
     "fast_forward": True,    # tap the 1x speed button once in every battle (plays at 2x)
@@ -65,9 +66,8 @@ DEFAULTS = {
     "no_end_dark": 0,
     "auto_stop_enabled": False,  # stop the bot when MY loot reaches these (0 = ignore)
     "auto_stop_mode": "any",
-    "auto_stop_full": False,    # stop when storages are full (no gain, round numbers)
-    "auto_stop_full_gold": True, "auto_stop_full_elixir": True, "auto_stop_full_dark": True,   # which ones to watch
-    "auto_stop_full_mode": "all",     # "all" watched ones full, or "any" one of them
+    "auto_stop_full_gold": False, "auto_stop_full_elixir": False, "auto_stop_full_dark": False,   # "Max" ticks:
+    # a storage that is full (two readings in a row the same, ending in 000) counts as reaching its stop target
     "auto_stop_gold": 0,
     "auto_stop_elixir": 0,
     "auto_stop_dark": 0,

@@ -26,19 +26,29 @@ NAMES = {"gold": "Gold", "elixir": "Elixir", "dark": "Dark"}
 _mine_seen = []          # my last two loot readings at home (to see that the storages stopped growing)
 
 
-def _full_storages(mine):
-    """The storages you chose that are full (empty list = keep going). A storage is full when two readings in a row
-    are the same (nothing gained) and the number ends in 000 (like 12,500,000, 22,000,000 or 95,000). It stops when
-    EVERY storage you ticked is full (tick one = that one, tick all three = all three)."""
-    vals = {k: mine.get(k) for k in ("gold", "elixir", "dark")}
-    _mine_seen.append(vals)
+def _stop_reached(mine, stop_at):
+    """'Stop when my loot reaches': the text of what was reached (e.g. 'Gold 22,000,000, Dark full') or None.
+    stop_at = ({"gold": target, ...}, "any" | "all"). Each storage counts when it is at its target, or - if its
+    'Max' box is ticked - when it is full (two readings in a row the same and ending in 000, e.g. 12,500,000).
+    Mode "all": every storage that has a target or a Max tick must count; "any": one is enough."""
+    targets, mode = stop_at
+    _mine_seen.append({k: mine.get(k) for k in ("gold", "elixir", "dark")})
     del _mine_seen[:-2]
-    chosen = [k for k in vals if config.get(f"auto_stop_full_{k}")]
-    if len(_mine_seen) < 2 or not chosen:
-        return []
-    old, new = _mine_seen
-    full = [k for k in chosen if new[k] and old[k] == new[k] and new[k] % 1_000 == 0]
-    return full if len(full) == len(chosen) else []
+    watched, met = [], []
+    for k in ("gold", "elixir", "dark"):
+        target, maxed = targets.get(k, 0), config.get(f"auto_stop_full_{k}")
+        if not target and not maxed:
+            continue
+        watched.append(k)
+        if target and (mine.get(k) or 0) >= target:
+            met.append(f"{NAMES[k]} {target:,}")
+        elif maxed and len(_mine_seen) == 2:
+            old, new = _mine_seen
+            if new[k] and old[k] == new[k] and new[k] % 1_000 == 0:
+                met.append(f"{NAMES[k]} full")
+    if not watched or not met:
+        return None
+    return ", ".join(met) if (mode != "all" or len(met) == len(watched)) else None
 
 
 no_walls_seen = [0]      # wall searches in a row that found no walls (one miss must not stop the bot)
@@ -152,18 +162,10 @@ def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_
                     else:
                         log.log(f"My loot: {fmt_loot(mine)}")
                         history.village(mine)
-                        full = _full_storages(mine) if config.get("auto_stop_full") else []
-                        if full:
-                            names = ", ".join(NAMES[k] for k in full)
-                            log.log(f"Storage full ({names}) - auto stop")
-                            stop.by_itself = True
-                            stop.reason = f"Storage full: {names}"
-                            stop.set()
-                            raise Stopped
                         if show_home_loot:
                             show_home_loot(mine)
-                        if stop_at and loot_ok(mine, *stop_at):
-                            goal = ", ".join(f"{NAMES[k]} {v:,}" for k, v in stop_at[0].items() if v > 0)
+                        goal = _stop_reached(mine, stop_at) if stop_at else None
+                        if goal:
                             log.log(f"My loot reached {goal} - auto stop")
                             stop.by_itself = True      # not you: may turn the PC off
                             stop.reason = f"Target reached: my loot {goal}"

@@ -278,7 +278,7 @@ class SettingsWindow(ctk.CTkToplevel):
         if not config.INSTANCE:
             self._switch_card("System monitor", "A small card pinned on the screen: CPU, RAM, GPU, temperature and what "
                               "the bots and LDPlayers use. Drag to move, double-click to fold, scroll to change the "
-                              "see-through, right-click to close.",
+                              "see-through, right-click to pin it on top or close.",
                               "monitor_on")
         self._switch_card("Save video on every stop", "Normally the last 5 minutes are saved only when the bot stops "
                           "because of an error (or when you press Ctrl+Shift+R). Turn this on to save it also "
