@@ -52,6 +52,7 @@ DEFAULTS = {
     "monitor_pin": False,     # keep the monitor on top of every window (off: other windows can cover it)
     "monitor_pos": None,      # [x, y] of the monitor card
     "save_video_any_stop": False,   # also save the recording when the bot stops by itself (loot reached...), not only on errors
+    "close_ld_on_stop": False,   # close this bot's LDPlayer (only its own, found by its ADB device) when the bot stops by itself
     "fast_forward": True,    # tap the 1x speed button once in every battle (plays at 2x)
     "sounds": True,           # beeps: target found, recording saved, emergency stop
     "show_overlays": True,   # loot numbers / wall labels drawn on the screen (off for extra LDPlayers)

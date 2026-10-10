@@ -283,6 +283,10 @@ class SettingsWindow(ctk.CTkToplevel):
         self._switch_card("Save video on every stop", "Normally the last 5 minutes are saved only when the bot stops "
                           "because of an error (or when you press Ctrl+Shift+R). Turn this on to save it also "
                           "when the bot stops by itself, e.g. loot reached or storage full.", "save_video_any_stop")
+        self._switch_card("Close LDPlayer when the bot stops", "When the bot stops by itself (loot reached, storage "
+                          "full, time limit or an error) its own LDPlayer is closed - only that one, other LDPlayers "
+                          "keep running. Not when you stop the bot yourself. Needs background mode (ADB).",
+                          "close_ld_on_stop")
         self._switch_card("Fast forward", "Taps the 1x speed button once in every battle, so it plays at 2x.",
                           "fast_forward")
         self._sounds_card()

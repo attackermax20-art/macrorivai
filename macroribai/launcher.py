@@ -86,6 +86,19 @@ def live_region(serial):
     return None
 
 
+def quit_instance(serial):
+    """Close the LDPlayer that belongs to this ADB device - only that one. True when it was running and told to quit."""
+    for r in list_instances():
+        if r["serial"] == serial and r["running"]:
+            try:
+                subprocess.run([_console(), "quit", "--index", str(r["index"])], capture_output=True, timeout=30,
+                               creationflags=_NO_WINDOW)
+            except (OSError, subprocess.TimeoutExpired):
+                return False
+            return True
+    return False
+
+
 def instance_name(name):
     return re.sub(r'[\\/:*?"<>|]', "", name).strip()
 

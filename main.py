@@ -188,6 +188,7 @@ if __name__ == "__main__":
                 device.stop_stream()
                 if device.on():
                     device.release_all()    # never leave a finger down
+                adb_run = device.on()                    # (read before anything else can change it)
                 errored = not bot_stop.is_set()          # stopped by an error (nobody pressed Stop, no auto stop)
                 if errored or (config.get("save_video_any_stop") and not user_stopped.is_set()):
                     save_recording()                     # keep the last 5 minutes (also on auto stop when switched on)
@@ -208,6 +209,13 @@ if __name__ == "__main__":
                     subprocess.Popen(["shutdown", "/s", "/f", "/t", "60", "/c", "Macroribai: auto shutdown"],  # /f = force
                                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
                 history.session_end(reason)
+                if config.get("close_ld_on_stop") and not user_stopped.is_set():
+                    if not adb_run:
+                        log.log("Close LDPlayer: skipped (not in background mode, so this bot's LDPlayer is not known)")
+                    else:
+                        log.log("Closing this bot's LDPlayer")
+                        if not launcher.quit_instance(config.get("device")):
+                            log.log("Close LDPlayer: it was not running")
                 if turn_off:
                     # on top of everything: one click cancels it
                     if ctypes.windll.user32.MessageBoxW(
