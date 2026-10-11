@@ -36,7 +36,7 @@ echo Installing the libraries - the big download, about 1 GB ...
 set "PYTHONUTF8=1"
 set "PYTHONIOENCODING=utf-8"
 "venv\Scripts\python.exe" -m pip install --upgrade pip --progress-bar off
-"venv\Scripts\python.exe" -m pip install -r requirements.txt --progress-bar off
+"venv\Scripts\python.exe" -m pip install -r requirements.txt --progress-bar raw
 if errorlevel 1 goto :nonet
 
 rem ---- 3. Text-reading models (shipped in this folder) -------------------------

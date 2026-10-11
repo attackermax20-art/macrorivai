@@ -123,6 +123,24 @@ begin
     Result := '0' + Result;
 end;
 
+function LastStarting(const L: TArrayOfString; const S: String): String;
+var
+  i: Integer;
+begin
+  Result := '';
+  for i := GetArrayLength(L) - 1 downto 0 do
+    if Pos(S, L[i]) = 1 then
+    begin
+      Result := L[i];
+      Exit;
+    end;
+end;
+
+function MB(N: Int64): String;
+begin
+  Result := IntToStr(N div 1048576);
+end;
+
 procedure KillInstall;
 var
   rc: Integer;
@@ -137,7 +155,9 @@ var
   rc, pct, step, secs, collecting: Integer;
   app, log, done, stepText: String;
   L: TArrayOfString;
-  t0: Integer;
+  t0, p, prevSecs: Integer;
+  prog, dl, nm, prevName, info: String;
+  dn, tot, prevDone, speed: Int64;
 begin
   app := ExpandConstant('{app}');
   log := app + '\install.log';
@@ -151,6 +171,10 @@ begin
   Running := True;
   t0 := NowSecs;
   StageTick := -1;
+  prevName := '';
+  prevDone := 0;
+  prevSecs := 0;
+  speed := 0;
   Exec(ExpandConstant('{cmd}'), '/c ""' + app + '\Setup.bat" auto > "' + log + '" 2>&1 & echo x > "' + done + '""',
     app, SW_HIDE, ewNoWait, rc);
   try
@@ -191,9 +215,40 @@ begin
         end;
       end;
       secs := Since(t0);
+      info := Copy(LastLine(L), 1, 90);
+      prog := LastStarting(L, 'Progress ');
+      dl := LastStarting(L, 'Downloading ');
+      if (step = 3) and (prog <> '') and (dl <> '') and ((Pos('Progress ', LastLine(L)) = 1) or (Pos('Downloading ', LastLine(L)) = 1)) then
+      begin
+        Delete(prog, 1, 9);
+        p := Pos(' of ', prog);
+        dn := StrToInt64Def(Copy(prog, 1, p - 1), 0);
+        tot := StrToInt64Def(Copy(prog, p + 4, 30), 0);
+        nm := Copy(dl, 13, 200);
+        p := Pos(' (', nm);
+        if p > 0 then
+          nm := Copy(nm, 1, p - 1);
+        if nm <> prevName then
+        begin
+          prevName := nm;
+          prevDone := dn;
+          prevSecs := secs;
+          speed := 0;
+        end
+        else if secs - prevSecs >= 2 then
+        begin
+          if dn >= prevDone then
+            speed := (dn - prevDone) div (secs - prevSecs);
+          prevDone := dn;
+          prevSecs := secs;
+        end;
+        info := 'Downloading ' + Copy(nm, 1, 40) + ':  ' + MB(dn) + ' of ' + MB(tot) + ' MB';
+        if speed > 0 then
+          info := info + '   -   ' + IntToStr(speed * 10 div 1048576 div 10) + '.' + IntToStr(speed * 10 div 1048576 mod 10) + ' MB/s';
+      end;
       Busy.SetText(stepText + '   (' + IntToStr(pct) + '%)',
         'Time: ' + TwoDigits(secs div 60) + ':' + TwoDigits(secs mod 60) + '   -   usually 10 to 20 minutes' + #13#10 +
-        Copy(LastLine(L), 1, 90));
+        info);
       Busy.SetProgress(pct, 100);
       Sleep(300);
     end;
