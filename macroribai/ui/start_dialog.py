@@ -307,9 +307,25 @@ class StartDialog(ctk.CTkToplevel):
         self.sd_hours = entry_box(line, config.get("auto_shutdown_text") or f"{float(config.get('auto_shutdown_hours') or 5):g}",
                                   96, 14)
         self.sd_hours.pack(side="right")
+        self._stop_target = None        # a stop time set by hand (box / buttons); None = follow the hours box
+        self._hours_shown = ""
+        trow = ctk.CTkFrame(extra, fg_color="transparent")
+        trow.pack(fill="x", padx=10, pady=(8, 0))
+        small = dict(width=44, height=28, corner_radius=8, fg_color="#e6eaee", hover_color="#dde2e7", text_color=TEXT,
+                     font=ctk.CTkFont("Segoe UI", 11, "bold"))
+        ctk.CTkLabel(trow, text="Stops at", text_color=MUTED, font=ctk.CTkFont("Segoe UI", 11)).pack(side="left", padx=(2, 6))
+        for label, mins in (("-1h", -60), ("-10m", -10)):
+            ctk.CTkButton(trow, text=label, command=lambda m=mins: self._nudge(m), **small).pack(side="left", padx=2)
+        self.sd_time = entry_box(trow, "", 92, 13)
+        self.sd_time.configure(justify="center")
+        self.sd_time.pack(side="left", padx=4)
+        for label, mins in (("+10m", 10), ("+1h", 60)):
+            ctk.CTkButton(trow, text=label, command=lambda m=mins: self._nudge(m), **small).pack(side="left", padx=2)
         self.sd_hint = ctk.CTkLabel(extra, text="", text_color=ACCENT, anchor="w", font=ctk.CTkFont("Segoe UI", 11, "bold"))
-        self.sd_hint.pack(fill="x", padx=12, pady=(8, 0))
-        self.sd_hours.bind("<KeyRelease>", lambda e: self._sd_hint())
+        self.sd_hint.pack(fill="x", padx=12, pady=(4, 0))
+        self.sd_hours.bind("<KeyRelease>", self._hours_typed)
+        self.sd_time.bind("<KeyRelease>", self._time_typed)
+        self.sd_time.bind("<FocusOut>", lambda e: self._sd_hint())
         self.sd_pc = tk.BooleanVar(value=bool(config.get("pc_off_on_stop") or config.get("auto_shutdown_pc")))
         self.sd_pc_box = ctk.CTkCheckBox(extra, text="Turn off the PC when done (not on errors)", variable=self.sd_pc,
                                          fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=TEXT,
@@ -414,28 +430,79 @@ class StartDialog(ctk.CTkToplevel):
         self.wall_seg.configure(state="normal" if on else "disabled")
         self.wall_hint.configure(text=WALL_HINT[self.wall_mode] if on else "")
 
-    def _sd_hint(self):
-        """Under 'Stop after': what the typed hours / time means (and when it stops). Refreshes by itself."""
+    def _stop_info(self):
+        """(hours from now, stop datetime, is_clock) for what the window says now, or None."""
+        if self._stop_target is not None:
+            now = datetime.datetime.now()
+            t = self._stop_target
+            if t <= now + datetime.timedelta(minutes=1):
+                t += datetime.timedelta(days=1)
+            return (t - now).total_seconds() / 3600, t, True
+        return parse_stop(self.sd_hours.get())
+
+    def _stop_text(self):
+        """What is kept for next time: the clock time when it was set by time, else the hours box."""
+        if self._stop_target is not None:
+            info = self._stop_info()
+            return info[1].strftime("%I:%M %p").lstrip("0").lower()
+        return self.sd_hours.get().strip()
+
+    def _hours_typed(self, _e=None):
+        if self.sd_hours.get() != self._hours_shown:        # typed by hand (not a key like Tab): follow the hours
+            self._stop_target = None
+        self._sd_hint()
+
+    def _time_typed(self, _e=None):
+        parsed = parse_stop(self.sd_time.get())
+        if parsed and parsed[2]:
+            self._stop_target = parsed[1]
+        self._sd_hint(editing_time=True)
+
+    def _nudge(self, minutes):
+        """-1h / -10m / +10m / +1h on the stop time."""
+        if str(self.sd_hours.cget("state")) == "disabled":
+            return
+        now = datetime.datetime.now()
+        info = self._stop_info()
+        base = info[1] if info else now + datetime.timedelta(hours=1)
+        new = (base + datetime.timedelta(minutes=minutes)).replace(second=0, microsecond=0)
+        self._stop_target = max(new, now + datetime.timedelta(minutes=5))
+        self._sd_hint()
+
+    def _sd_hint(self, editing_time=False):
+        """Keeps the hours box, the stop time and the line under them in step. Refreshes by itself."""
         try:
             if not self.sd_hint.winfo_exists():
                 return
             if getattr(self, "_sd_job", None):
                 self.after_cancel(self._sd_job)
-            parsed = parse_stop(self.sd_hours.get())
-            if parsed:
-                self.sd_hint.configure(text=describe_stop(parsed), text_color=ACCENT)
-                self.sd_unit.configure(text="" if parsed[2] else "hours")
+            info = self._stop_info()
+            if info:
+                hours, when, is_clock = info
+                if not editing_time:
+                    self._put(self.sd_time, when.strftime("%I:%M %p").lstrip("0"))
+                if self._stop_target is not None:                # set by time: the hours box shows what it equals
+                    self._hours_shown = f"{hours:.2f}".rstrip("0").rstrip(".")
+                    self._put(self.sd_hours, self._hours_shown)
+                    self.sd_unit.configure(text="hours")
+                else:
+                    self.sd_unit.configure(text="" if is_clock else "hours")
+                self.sd_hint.configure(text=describe_stop(info), text_color=ACCENT)
             else:
                 self.sd_hint.configure(text="Type hours (4 or 4.5) or a time (4 am, 16:30)", text_color=MUTED)
                 self.sd_unit.configure(text="hours")
+            if not self.sd_on.get():                              # a switched-off box stays greyed out
+                for w in (self.sd_hours, self.sd_time):
+                    w.configure(state="disabled", text_color=MUTED)
             self._sd_job = self.after(20000, self._sd_hint)
         except tk.TclError:
             pass
 
     def _sd_changed(self):
         on = bool(self.sd_on.get())
-        self.sd_hours.configure(state="normal" if on else "disabled", text_color=TEXT if on else MUTED)
         self._sd_hint()
+        for w in (self.sd_hours, self.sd_time):
+            w.configure(state="normal" if on else "disabled", text_color=TEXT if on else MUTED)
         self.sd_pc_box.configure(state="normal" if on else "disabled")
         self.sd_err_box.configure(state="normal" if on else "disabled")
 
@@ -486,9 +553,9 @@ class StartDialog(ctk.CTkToplevel):
     def _snapshot(self):
         """Everything the window shows now, as settings (the 'turn off the PC' tick is left out on purpose)."""
         v = {key: _parse(e.get()) for key, e in self.entries.items()}
-        parsed = parse_stop(self.sd_hours.get())
+        parsed = self._stop_info()
         hours = max(0.1, parsed[0]) if parsed else 5.0
-        v.update(auto_shutdown_text=self.sd_hours.get().strip(), loot_mode=self.mode.get(), active_attack=self._attacks.get(self.attack_var.get()),
+        v.update(auto_shutdown_text=self._stop_text(), loot_mode=self.mode.get(), active_attack=self._attacks.get(self.attack_var.get()),
                  auto_end_enabled=bool(self.auto_end.get()),
                  auto_end_percent=min(100, max(1, _parse(self.end_pct.get()) or 50)),
                  wall_upgrade_enabled=bool(self.wall_on.get()), wall_mode=self.wall_mode,
@@ -552,6 +619,7 @@ class StartDialog(ctk.CTkToplevel):
         if "auto_shutdown_enabled" in v:
             self.sd_on.set(bool(v["auto_shutdown_enabled"]))
         if v.get("auto_shutdown_text"):
+            self._stop_target = None
             self._put(self.sd_hours, v["auto_shutdown_text"])
         elif "auto_shutdown_hours" in v:
             self._put(self.sd_hours, f"{float(v['auto_shutdown_hours']):g}")
@@ -650,9 +718,9 @@ class StartDialog(ctk.CTkToplevel):
         stop_vals = {key: _parse(e.get()) for key, (cfg, e) in self.stop_entries.items()}
         max_flags = {k: bool(v.get()) for k, (v, _b) in self.max_boxes.items()}
         stop_on = bool(self.auto_stop.get()) and (any(stop_vals.values()) or any(max_flags.values()))
-        parsed = parse_stop(self.sd_hours.get())
+        parsed = self._stop_info()
         hours = max(0.1, parsed[0]) if parsed else 5.0
-        config.update(auto_shutdown_text=self.sd_hours.get().strip())
+        config.update(auto_shutdown_text=self._stop_text())
         config.update(**{f"auto_stop_full_{k}": v for k, v in max_flags.items()})
         config.update(auto_shutdown_enabled=bool(self.sd_on.get()), auto_shutdown_hours=hours,
                       auto_shutdown_pc=bool(self.sd_pc.get()), pc_off_on_stop=bool(self.sd_pc.get()) and bool(self.sd_on.get()),
