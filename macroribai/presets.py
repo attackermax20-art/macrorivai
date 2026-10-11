@@ -1,4 +1,4 @@
-"""Start presets: named sets of the Play (Start) window's values - e.g. one for Onyx, one for Ashy.
+"""Start presets: named sets of the Play (Start) window's values - e.g. one per account.
 
 One shared file (start_presets.json), so every bot (every LDPlayer) sees the same list. Each bot remembers which
 preset it used last (config "start_preset"). The 'turn off the PC' tick is never part of a preset.

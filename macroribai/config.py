@@ -33,8 +33,8 @@ LABEL = (_arg("--label") or _arg("--instance") or "").strip()
 SLOT = int(_arg("--slot") or 0)
 SETTINGS_PATH = os.path.join(ROOT, "profiles", INSTANCE + ".json") if INSTANCE else MAIN_SETTINGS
 # What is really only ONE bot's (its LDPlayer, its stats, no PC power-off / screen overlays / monitor). Every other
-# setting - snips, click points, loot targets, attack, fast forward, events, sounds... - follows the main app (Onyx),
-# so whatever Onyx has, the other bots have too.
+# setting - snips, click points, loot targets, attack, fast forward, events, sounds... - follows the main app,
+# so whatever the main app has, the other bots have too.
 PER_BOT_KEYS = frozenset((
     "device", "device_chosen", "adb_mode", "stats_total", "stats_last_run", "start_preset",
     "pc_off_on_stop", "pc_off_on_error", "auto_shutdown_pc", "monitor_on", "monitor_pos", "monitor_alpha", "monitor_pin", "monitor_folded"))
@@ -42,6 +42,7 @@ PER_BOT_KEYS = frozenset((
 DEFAULTS = {
     "adb_path": r"C:\LDPlayer\LDPlayer9\adb.exe",
     "device": "emulator-5554",
+    "hide_snips": False,         # the copy for other people: no Snips / Click Points pages, no debug button
     "device_chosen": True,       # False in the package for other people: the first run picks the right LDPlayer
     "screen_w": 1280,
     "screen_h": 720,
@@ -138,7 +139,7 @@ def _instance_setup(data):
 
 
 def _adopt_old_profile():
-    """Profiles used to be named after the LDPlayer (profiles/Kuromi s2023.json). Move the newest one of this bot's
+    """Profiles used to be named after the LDPlayer (profiles/My LDPlayer.json). Move the newest one of this bot's
     device to the device name, with its logs and recordings, so a renamed LDPlayer keeps its history."""
     if not INSTANCE or not DEVICE_ARG or os.path.exists(SETTINGS_PATH):
         return

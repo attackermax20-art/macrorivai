@@ -32,7 +32,7 @@ def main():
     with open(os.path.join(ROOT, "macroribai_settings.json"), encoding="utf-8") as f:
         mine = json.load(f)
     clean = {k: mine[k] for k in KEEP if k in mine}
-    clean.update(adb_mode=True, active_attack=ATTACK, device="emulator-5554", device_chosen=False)      # ADB (background) mode from the start
+    clean.update(adb_mode=True, active_attack=ATTACK, device="emulator-5554", device_chosen=False, hide_snips=True)      # ADB (background) mode from the start
     if os.path.exists(OUT):
         os.remove(OUT)
     with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as z:
@@ -42,6 +42,8 @@ def main():
         add_tree(z, os.path.join(ROOT, "docs"), "docs")
         add_tree(z, os.path.join(config.get("attacks_dir"), ATTACK), os.path.join("attacks", ATTACK))
         z.writestr("Macroribai/macroribai_settings.json", json.dumps(clean, indent=2, ensure_ascii=False))
+        z.writestr("Macroribai/update_snips.json", json.dumps({"snips": mine.get("snips", {}), "points": mine.get("points", {})},
+                                                              indent=2, ensure_ascii=False))     # for the update installer
         models = os.path.join(os.path.expanduser("~"), ".EasyOCR", "model")
         for m in ("craft_mlt_25k.pth", "english_g2.pth"):
             if os.path.exists(os.path.join(models, m)):

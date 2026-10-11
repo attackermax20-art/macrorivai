@@ -487,7 +487,7 @@ if __name__ == "__main__":
         ("▶", "Start / Stop", start),
         ("⏸", "Pause / Resume", toggle_pause),
         ("🔍", "Scan screen", lambda: run_in_background(scan_screen)),
-        ("🐞", "Debug: wall upgrade", lambda: run_in_background(debug_wall_upgrade)),
+        *([] if config.get("hide_snips") else [("🐞", "Debug: wall upgrade", lambda: run_in_background(debug_wall_upgrade))]),
         ("⚙", "Settings", open_settings),
         ("⏻", "Exit", lambda: app.destroy()),
     ])

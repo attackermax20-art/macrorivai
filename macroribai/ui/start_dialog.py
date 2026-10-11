@@ -537,7 +537,7 @@ class StartDialog(ctk.CTkToplevel):
             anchor="w", padx=16, pady=(14, 4))
         box = ctk.CTkEntry(card, width=230, height=32, corner_radius=8, fg_color="white", border_width=1,
                            border_color="#d6dbe1", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13),
-                           placeholder_text="e.g. Onyx")
+                           placeholder_text="e.g. Main account")
         box.pack(padx=16)
         result = {"name": None}
 

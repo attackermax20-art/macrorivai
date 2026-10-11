@@ -124,6 +124,8 @@ class SettingsWindow(ctk.CTkToplevel):
 
     def __init__(self, master):
         super().__init__(master)
+        self.PAGES = tuple(p for p in SettingsWindow.PAGES
+                           if not (config.get("hide_snips") and p in ("Snips", "Click Points")))
         self.title("Macroribai — Settings")
         self.overrideredirect(True)      # no title bar; our own close button instead
         w, h = 880, 620

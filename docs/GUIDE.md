@@ -41,7 +41,7 @@ Pindutin ang ▶ at lalabas ang Start window:
 - **Upgrade walls** — kapag sapat ang loot mo, ia-upgrade ang walls.
 - **Stop when my loot reaches** — titigil kapag naabot ang halaga. Lagyan ng check ang **Max** para sa "puno na ang storage"; magiging `-` ang kahon.
 - **Stop after … hours** — time limit. May dalawang opsyon sa loob: patayin ang PC kapag tapos na (hindi kapag error), o patayin ang PC kapag may error (ise-save muna ang video).
-- **Presets** (itaas na kanan) — mag-save ng set ng mga setting para sa bawat account (halimbawa "Onyx", "Ashy") at piliin ulit mamaya. Ang **Start ay nagse-save** din ng binago mo sa napiling preset.
+- **Presets** (itaas na kanan) — mag-save ng set ng mga setting para sa bawat account (halimbawa "Main", "Account 2") at piliin ulit mamaya. Ang **Start ay nagse-save** din ng binago mo sa napiling preset.
 
 ## 7. Mas maraming LDPlayer
 Buksan ang LDPlayer, tapos **Settings > ADB > More LDPlayers at the same time > Open bot**. Bawat LDPlayer ay may sariling bot, setting, log, at video.
