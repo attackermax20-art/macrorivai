@@ -20,6 +20,7 @@ Macroribai ay bot para sa Clash of Clans sa **LDPlayer 9**. Ang gabay na ito ay 
 ## 3. Unang bukas
 - Lalabas ang **bilog na logo** sa gilid ng screen. Pindutin ito para makita ang mga button: ▶ Start, ⏸ Pause, 🔍 Scan screen, ⚙ Settings, ⏻ Exit. I-drag ang logo para ilipat.
 - Buksan ang LDPlayer **bago** mag-Start. Hinahanap ng app mismo ang LDPlayer sa PC mo. Kung hindi nito mahanap, makikita ito sa log; itakda ang path sa **Settings > ADB**.
+- Kung ang laro mo ay wala sa **unang** LDPlayer: sa **Settings > ADB**, pindutin ang **Use for this bot** sa tamang LDPlayer (ang pangunahing bot ay gumagana sa LDPlayer na iyon pagkatapos). Awtomatiko itong pinipili sa unang bukas kung bukas ang LDPlayer na may Clash of Clans.
 - Sa **Settings > ADB**, pindutin ang check; dapat nakasulat na "connected · 1920×1080".
 
 ## 4. Dalawang mode
