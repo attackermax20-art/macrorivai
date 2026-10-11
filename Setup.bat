@@ -56,15 +56,15 @@ exit /b 0
 :nonet
 echo.
 echo Could not download. Check your internet and run Setup.bat again.
-pause
+if /i not "%~1"=="auto" pause
 exit /b 1
 :nopython
 echo.
 echo Python 3.10 could not be installed. Install it yourself from python.org (3.10, 64-bit), then run Setup.bat again.
-pause
+if /i not "%~1"=="auto" pause
 exit /b 1
 :fail
 echo.
 echo Something went wrong. Take a screenshot of this window and send it.
-pause
+if /i not "%~1"=="auto" pause
 exit /b 1

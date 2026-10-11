@@ -38,13 +38,79 @@ Name: "{{autodesktop}}\Macroribai"; Filename: "{{app}}\venv\Scripts\pythonw.exe"
 Name: "{{autoprograms}}\Macroribai"; Filename: "{{app}}\venv\Scripts\pythonw.exe"; Parameters: "main.py"; WorkingDir: "{{app}}"; IconFilename: "{{app}}\macroribai\assets\macroribai.ico"
 Name: "{{autoprograms}}\Macroribai - Guide"; Filename: "{{app}}\docs\GUIDE.md"
 
-[Run]
-Filename: "{{app}}\Setup.bat"; Parameters: "auto"; WorkingDir: "{{app}}"; StatusMsg: "Installing Python and the libraries (10-20 minutes, needs internet)..."; Flags: waituntilterminated
-
 [UninstallDelete]
 Type: filesandordirs; Name: "{{app}}\venv"
 Type: filesandordirs; Name: "{{app}}\macroribai\__pycache__"
 Type: filesandordirs; Name: "{{app}}\__pycache__"
+Type: files; Name: "{{app}}\install.log"
+Type: files; Name: "{{app}}\install.done"
+
+[Code]
+var
+  Busy: TOutputMarqueeProgressWizardPage;
+
+function LastLine(const F: String): String;
+var
+  L: TArrayOfString;
+  i: Integer;
+begin
+  Result := '';
+  if LoadStringsFromFile(F, L) then
+    for i := GetArrayLength(L) - 1 downto 0 do
+      if Trim(L[i]) <> '' then
+      begin
+        Result := Trim(L[i]);
+        Exit;
+      end;
+end;
+
+function SetupFinished(const F: String): Boolean;
+var
+  L: TArrayOfString;
+  i: Integer;
+begin
+  Result := False;
+  if LoadStringsFromFile(F, L) then
+    for i := 0 to GetArrayLength(L) - 1 do
+      if Pos('Done!', L[i]) > 0 then
+        Result := True;
+end;
+
+procedure InstallLibraries;
+var
+  rc: Integer;
+  app, log, done: String;
+begin
+  app := ExpandConstant('{{app}}');
+  log := app + '\install.log';
+  done := app + '\install.done';
+  DeleteFile(log);
+  DeleteFile(done);
+  Busy := CreateOutputMarqueeProgressPage('Installing Macroribai',
+    'Installing Python and the libraries. This takes 10-20 minutes and needs internet. Please wait...');
+  Busy.Show;
+  try
+    Exec(ExpandConstant('{{cmd}}'), '/c ""' + app + '\Setup.bat" auto > "' + log + '" 2>&1 & echo x > "' + done + '""',
+      app, SW_HIDE, ewNoWait, rc);
+    while not FileExists(done) do
+    begin
+      Busy.SetText('Installing Python and the libraries (10-20 minutes, needs internet).', Copy(LastLine(log), 1, 100));
+      Busy.Animate;
+      Sleep(300);
+    end;
+  finally
+    Busy.Hide;
+  end;
+  if not SetupFinished(log) then
+    MsgBox('The installation did not finish.' + #13#10 + #13#10 + 'Last message: ' + LastLine(log) + #13#10 + #13#10 +
+      'Check your internet, then run Setup.bat in the Macroribai folder again. Details: ' + log, mbError, MB_OK);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    InstallLibraries;
+end;
 '''
 
 
