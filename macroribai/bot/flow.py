@@ -271,11 +271,21 @@ def run_search(stop, pause, mins, mode, read_loot, show_loot):
                 return False
             sleep(0.5, stop, pause)           # let the loot numbers finish appearing
             values = read_loot()
-            for _ in range(10):               # OCR miss, or still showing the previous base
+            waited, pressed_again = 0.0, False
+            while waited < 24.0:              # OCR miss, or still showing the previous base (a slow search)
                 if None not in values.values() and values != last:
                     break
+                if last is not None and values == last and waited >= 8.0 and not pressed_again:
+                    pressed_again = True      # the first Next may not have registered
+                    if detect.find_snip(SEARCH_SNIP)[0]:
+                        log.log("Still the previous base - pressing Next again")
+                        verify.click(point, lambda: checkpoint(stop, pause), timeout=3.0, label="Next",
+                                     snip=SEARCH_SNIP)
                 sleep(0.4, stop, pause)
+                waited += 0.4
                 values = read_loot()
+            else:
+                log.log("No new base after 24 s - using what the screen shows")
             bases += 1
             history.base_seen()
             show_loot(values)
