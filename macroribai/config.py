@@ -102,7 +102,7 @@ DEFAULTS = {
     "points": {},  # name -> {"rel": [rx, ry] of game area, "file": thumbnail}
     "wall_grid": None,  # {"x", "y", "w", "h", "rows", "split_pct"} in emulator pixels
     "active_attack": "4 valk eq",  # folder name inside attacks_dir
-    "attacks_dir": r"C:\Users\Administrator\Desktop\TelegramBot\macroribai\attacks",
+    "attacks_dir": os.path.join(ROOT, "attacks"),
 }
 
 _lock = threading.Lock()

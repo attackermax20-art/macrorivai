@@ -1,0 +1,12 @@
+# Macroribai - Python 3.10 (64-bit). Setup.bat installs these into the app's own "venv" folder.
+--extra-index-url https://download.pytorch.org/whl/cpu
+customtkinter==5.2.2
+easyocr==1.7.2
+torch==2.14.0
+torchvision==0.29.0
+opencv-python==4.13.0.92
+numpy==2.2.6
+av==17.1.0
+psutil==7.2.2
+pillow==12.3.0
+pillow_heif==1.5.0

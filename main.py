@@ -15,7 +15,7 @@ except (AttributeError, OSError):
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
-from macroribai import attacks, config, detect, device, history, launcher, log, screen, reward, snips, stats, vision, walls  # noqa: E402
+from macroribai import attacks, config, detect, device, firstrun, history, launcher, log, screen, reward, snips, stats, vision, walls  # noqa: E402
 from macroribai.bot import flow  # noqa: E402
 from macroribai.recorder import Recorder  # noqa: E402
 from macroribai import os_popups  # noqa: E402
@@ -90,6 +90,7 @@ if __name__ == "__main__":
         ctypes.windll.user32.MessageBoxW(
             None, "Macroribai is already running.\nLook for the round logo at the edge of the screen.", "Macroribai", 0x40 | 0x40000)
         raise SystemExit
+    firstrun.ensure()          # a new PC: find where LDPlayer is installed
     app = None
     settings_win = None
     start_dialog = None
