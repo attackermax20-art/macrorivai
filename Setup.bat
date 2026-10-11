@@ -19,7 +19,7 @@ if not defined PY (
   echo Python 3.10 was not found. Downloading it from python.org ...
   powershell -NoProfile -Command "try { Invoke-WebRequest -Uri https://www.python.org/ftp/python/3.10.11/python-3.10.11-amd64.exe -OutFile '%TEMP%\py310.exe' -UseBasicParsing } catch { exit 1 }"
   if errorlevel 1 goto :nonet
-  echo Installing Python 3.10 (just for you, no admin needed) ...
+  echo Installing Python 3.10 - just for you, no admin needed ...
   "%TEMP%\py310.exe" /quiet InstallAllUsers=0 PrependPath=0 Include_launcher=0 Include_test=0
   if exist "%LocalAppData%\Programs\Python\Python310\python.exe" set "PY=%LocalAppData%\Programs\Python\Python310\python.exe"
 )
@@ -32,7 +32,7 @@ if not exist "venv\Scripts\python.exe" (
   %PY% -m venv venv
   if errorlevel 1 goto :fail
 )
-echo Installing the libraries (the big download: about 1 GB) ...
+echo Installing the libraries - the big download, about 1 GB ...
 "venv\Scripts\python.exe" -m pip install --upgrade pip >nul
 "venv\Scripts\python.exe" -m pip install -r requirements.txt
 if errorlevel 1 goto :nonet
