@@ -3,7 +3,9 @@
 Borderless (no minimize / maximize / close buttons), rounded card, draggable by its header.
 """
 import ctypes
+import datetime
 import os
+import re
 import tkinter as tk
 
 import customtkinter as ctk
@@ -32,6 +34,54 @@ def short(n):
             txt = f"{v:.2f}".rstrip("0").rstrip(".") if v < 100 else f"{v:.0f}"
             return txt + unit
     return str(n)
+
+
+def parse_stop(text, now=None):
+    """'Stop after' box: '4', '4.5', '4h30m' = hours from now; '4 am', '4:30 pm', '16:30' = the next time the clock
+    shows that. Returns (hours, stop datetime, is_clock) or None when it cannot be read."""
+    now = now or datetime.datetime.now()
+    t = text.strip().lower().replace(",", ".")
+    if not t:
+        return None
+    clock = None
+    m = re.fullmatch(r"(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?", t)
+    if m:
+        h, mi = int(m.group(1)), int(m.group(2) or 0)
+        if not (1 <= h <= 12 and mi < 60):
+            return None
+        clock = (h % 12 + (12 if m.group(3) == "p" else 0), mi)
+    else:
+        m = re.fullmatch(r"(\d{1,2}):(\d{2})", t)
+        if m and int(m.group(1)) < 24 and int(m.group(2)) < 60:
+            clock = (int(m.group(1)), int(m.group(2)))
+    if clock:
+        target = now.replace(hour=clock[0], minute=clock[1], second=0, microsecond=0)
+        if target <= now + datetime.timedelta(minutes=1):
+            target += datetime.timedelta(days=1)
+        return (target - now).total_seconds() / 3600, target, True
+    hours = None
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours)?", t)
+    if m:
+        hours = float(m.group(1))
+    else:
+        m = re.fullmatch(r"(?:(\d+(?:\.\d+)?)\s*h(?:ours?|rs?)?)?\s*(?:(\d+)\s*m(?:in(?:ute)?s?)?)?", t)
+        if m and (m.group(1) or m.group(2)):
+            hours = float(m.group(1) or 0) + int(m.group(2) or 0) / 60
+    if not hours or hours <= 0:
+        return None
+    return hours, now + datetime.timedelta(hours=hours), False
+
+
+def describe_stop(parsed, now=None):
+    """The line under 'Stop after': how long it is and when it stops."""
+    now = now or datetime.datetime.now()
+    hours, when, is_clock = parsed
+    mins = int(round(hours * 60))
+    length = f"{mins // 60} h {mins % 60:02d} min" if mins >= 60 else f"{mins} min"
+    day = "today" if when.date() == now.date() else "tomorrow" if when.date() == (now + datetime.timedelta(days=1)).date() \
+        else when.strftime("%a")
+    clock = when.strftime("%I:%M %p").lstrip("0")
+    return f"stops at {clock} {day}  -  in {length}" if is_clock else f"= {length}  -  stops at {clock} {day}"
 
 
 def _parse(text):
@@ -251,10 +301,15 @@ class StartDialog(ctk.CTkToplevel):
 
         self.sd_on = tk.BooleanVar(value=bool(config.get("auto_shutdown_enabled")))
         line, extra, toggled = option("Stop after", self.sd_on, lambda: self._sd_changed())
-        ctk.CTkLabel(line, text="hours", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13, "bold")).pack(
-            side="right", padx=(4, 0))
-        self.sd_hours = entry_box(line, f"{float(config.get('auto_shutdown_hours') or 5):g}", 56, 14)
+        self.sd_unit = ctk.CTkLabel(line, text="hours", text_color=TEXT, width=44, anchor="w",
+                                    font=ctk.CTkFont("Segoe UI", 13, "bold"))
+        self.sd_unit.pack(side="right", padx=(4, 0))
+        self.sd_hours = entry_box(line, config.get("auto_shutdown_text") or f"{float(config.get('auto_shutdown_hours') or 5):g}",
+                                  96, 14)
         self.sd_hours.pack(side="right")
+        self.sd_hint = ctk.CTkLabel(extra, text="", text_color=ACCENT, anchor="w", font=ctk.CTkFont("Segoe UI", 11, "bold"))
+        self.sd_hint.pack(fill="x", padx=12, pady=(8, 0))
+        self.sd_hours.bind("<KeyRelease>", lambda e: self._sd_hint())
         self.sd_pc = tk.BooleanVar(value=bool(config.get("pc_off_on_stop") or config.get("auto_shutdown_pc")))
         self.sd_pc_box = ctk.CTkCheckBox(extra, text="Turn off the PC when done (not on errors)", variable=self.sd_pc,
                                          fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=TEXT,
@@ -359,9 +414,28 @@ class StartDialog(ctk.CTkToplevel):
         self.wall_seg.configure(state="normal" if on else "disabled")
         self.wall_hint.configure(text=WALL_HINT[self.wall_mode] if on else "")
 
+    def _sd_hint(self):
+        """Under 'Stop after': what the typed hours / time means (and when it stops). Refreshes by itself."""
+        try:
+            if not self.sd_hint.winfo_exists():
+                return
+            if getattr(self, "_sd_job", None):
+                self.after_cancel(self._sd_job)
+            parsed = parse_stop(self.sd_hours.get())
+            if parsed:
+                self.sd_hint.configure(text=describe_stop(parsed), text_color=ACCENT)
+                self.sd_unit.configure(text="" if parsed[2] else "hours")
+            else:
+                self.sd_hint.configure(text="Type hours (4 or 4.5) or a time (4 am, 16:30)", text_color=MUTED)
+                self.sd_unit.configure(text="hours")
+            self._sd_job = self.after(20000, self._sd_hint)
+        except tk.TclError:
+            pass
+
     def _sd_changed(self):
         on = bool(self.sd_on.get())
         self.sd_hours.configure(state="normal" if on else "disabled", text_color=TEXT if on else MUTED)
+        self._sd_hint()
         self.sd_pc_box.configure(state="normal" if on else "disabled")
         self.sd_err_box.configure(state="normal" if on else "disabled")
 
@@ -412,11 +486,9 @@ class StartDialog(ctk.CTkToplevel):
     def _snapshot(self):
         """Everything the window shows now, as settings (the 'turn off the PC' tick is left out on purpose)."""
         v = {key: _parse(e.get()) for key, e in self.entries.items()}
-        try:
-            hours = max(0.1, float(self.sd_hours.get().replace(",", ".")))
-        except ValueError:
-            hours = 5.0
-        v.update(loot_mode=self.mode.get(), active_attack=self._attacks.get(self.attack_var.get()),
+        parsed = parse_stop(self.sd_hours.get())
+        hours = max(0.1, parsed[0]) if parsed else 5.0
+        v.update(auto_shutdown_text=self.sd_hours.get().strip(), loot_mode=self.mode.get(), active_attack=self._attacks.get(self.attack_var.get()),
                  auto_end_enabled=bool(self.auto_end.get()),
                  auto_end_percent=min(100, max(1, _parse(self.end_pct.get()) or 50)),
                  wall_upgrade_enabled=bool(self.wall_on.get()), wall_mode=self.wall_mode,
@@ -479,7 +551,9 @@ class StartDialog(ctk.CTkToplevel):
         self._auto_stop_changed()
         if "auto_shutdown_enabled" in v:
             self.sd_on.set(bool(v["auto_shutdown_enabled"]))
-        if "auto_shutdown_hours" in v:
+        if v.get("auto_shutdown_text"):
+            self._put(self.sd_hours, v["auto_shutdown_text"])
+        elif "auto_shutdown_hours" in v:
             self._put(self.sd_hours, f"{float(v['auto_shutdown_hours']):g}")
         self._sd_changed()
         self._sync_panels()
@@ -576,10 +650,9 @@ class StartDialog(ctk.CTkToplevel):
         stop_vals = {key: _parse(e.get()) for key, (cfg, e) in self.stop_entries.items()}
         max_flags = {k: bool(v.get()) for k, (v, _b) in self.max_boxes.items()}
         stop_on = bool(self.auto_stop.get()) and (any(stop_vals.values()) or any(max_flags.values()))
-        try:
-            hours = max(0.1, float(self.sd_hours.get().replace(",", ".")))
-        except ValueError:
-            hours = 5.0
+        parsed = parse_stop(self.sd_hours.get())
+        hours = max(0.1, parsed[0]) if parsed else 5.0
+        config.update(auto_shutdown_text=self.sd_hours.get().strip())
         config.update(**{f"auto_stop_full_{k}": v for k, v in max_flags.items()})
         config.update(auto_shutdown_enabled=bool(self.sd_on.get()), auto_shutdown_hours=hours,
                       auto_shutdown_pc=bool(self.sd_pc.get()), pc_off_on_stop=bool(self.sd_pc.get()) and bool(self.sd_on.get()),

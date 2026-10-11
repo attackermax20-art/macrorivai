@@ -82,6 +82,7 @@ DEFAULTS = {
     "stats_last_run": None,      # the last run, kept so it shows after reopening the app
     "auto_shutdown_enabled": False,
     "auto_shutdown_hours": 5.0,
+    "auto_shutdown_text": "",    # what was typed in "Stop after": hours (4.5, 4h30m) or a clock time (4 am, 16:30)
     "auto_shutdown_pc": False,   # also turn the PC off (60 s warning, cancel with: shutdown /a)
     "pc_off_on_stop": False,     # turn the PC off when the bot stops by itself (loot reached, error...)
     "popups": ["star_bonus"],    # snips of popups to close (plus any snip named popup_...)
