@@ -12,9 +12,10 @@ Macroribai ay bot para sa Clash of Clans sa **LDPlayer 9**. Ang gabay na ito ay 
 - Sa laro: English ang wika.
 
 ## 2. Pag-install
-1. I-extract ang `Macroribai-vX.zip` sa isang folder na may maikling pangalan (halimbawa `C:\Macroribai`). **Huwag** patakbuhin sa loob ng zip.
-2. Double-click ang **`Setup.bat`**. Hintayin hanggang 10–20 minuto (nagda-download ng Python at mga library). Kapag may babala ang Windows ("Windows protected your PC"), pindutin ang **More info > Run anyway**.
-3. Pagkatapos, may **Macroribai** na shortcut sa Desktop. Kung mawala ito, patakbuhin ang `Macroribai.bat`.
+**A. Installer (pinakamadali):** double-click ang **`Macroribai-Setup-vX.exe`**. Next > Install. Lalabas ang isang itim na window na nag-i-install ng Python at mga library (10–20 minuto, kailangan ng internet); huwag itong isara hanggang matapos. Pagkatapos, may **Macroribai** na shortcut sa Desktop at Start menu. Para i-uninstall: Windows Settings > Apps > Macroribai.
+- Kapag may babala ang Windows o antivirus ("Windows protected your PC"), pindutin ang **More info > Run anyway**. False positive ito dahil hindi pirmado ang installer. Kung hinaharang ng 360/Defender ang pag-install o ang shortcut, pindutin ang **Allow**.
+
+**B. Zip (kung ayaw ng installer):** i-extract ang `Macroribai-vX.zip` sa folder na may maikling pangalan (halimbawa `C:\Macroribai`), double-click ang `Setup.bat`, at pagkatapos ay buksan ang app gamit ang `Macroribai.bat` (right-click > Send to > Desktop para sa shortcut).
 
 ## 3. Unang bukas
 - Lalabas ang **bilog na logo** sa gilid ng screen. Pindutin ito para makita ang mga button: ▶ Start, ⏸ Pause, 🔍 Scan screen, ⚙ Settings, ⏻ Exit. I-drag ang logo para ilipat.

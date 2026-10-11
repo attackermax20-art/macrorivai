@@ -45,15 +45,12 @@ if exist "models\*.pth" (
   xcopy /Y /D /Q "models\*.pth" "%USERPROFILE%\.EasyOCR\model\" >nul
 )
 
-rem ---- 4. Desktop shortcut -------------------------------------------------------
-powershell -NoProfile -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\Macroribai.lnk'); $s.TargetPath='%~dp0venv\Scripts\pythonw.exe'; $s.Arguments='main.py'; $s.WorkingDirectory='%~dp0'; $s.IconLocation='%~dp0macroribai\assets\macroribai.ico'; $s.Save()"
-
 echo.
 echo ==============================================
-echo   Done! Open "Macroribai" from your Desktop.
+echo   Done! Start it with Macroribai.bat (right-click it > Send to > Desktop for a shortcut).
 echo   Then read docs\GUIDE.md (first steps).
 echo ==============================================
-pause
+if /i not "%~1"=="auto" pause
 exit /b 0
 
 :nonet
