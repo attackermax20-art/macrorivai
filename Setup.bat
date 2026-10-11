@@ -36,8 +36,16 @@ echo Installing the libraries - the big download, about 1 GB ...
 set "PYTHONUTF8=1"
 set "PYTHONIOENCODING=utf-8"
 "venv\Scripts\python.exe" -m pip install --upgrade pip --progress-bar off
+set "TRIES=0"
+:pipretry
 "venv\Scripts\python.exe" -m pip install -r requirements.txt --progress-bar raw
-if errorlevel 1 goto :nonet
+if not errorlevel 1 goto :pipdone
+set /a TRIES+=1
+if %TRIES% GEQ 4 goto :nolib
+echo Retrying (%TRIES% of 3) - an antivirus can lock a file for a moment ...
+ping -n 8 127.0.0.1 >nul
+goto :pipretry
+:pipdone
 
 rem ---- 2b. Check that everything the app needs really loads -------------------------
 echo Checking the install ...
@@ -62,6 +70,12 @@ exit /b 0
 :nonet
 echo.
 echo Could not download. Check your internet and run Setup.bat again.
+if /i not "%~1"=="auto" pause
+exit /b 1
+:nolib
+echo.
+echo The libraries could not be installed. Check your internet. If you use an antivirus (360...), pause it for a few minutes
+echo and run Setup.bat again - it continues where it stopped.
 if /i not "%~1"=="auto" pause
 exit /b 1
 :nopython

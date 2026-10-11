@@ -86,7 +86,7 @@ def main():
         with zipfile.ZipFile(build_package.OUT) as z:
             z.extractall(stage)
         bi.make_images(stage)
-        out = os.path.join(os.path.expanduser("~"), "Desktop")
+        out = build_package.RELEASE
         iss = os.path.join(stage, "update.iss")
         text = ISS.replace("@VERSION@", build_package.VERSION).replace("@STAGE@", stage).replace("@OUT@", out)
         with open(iss, "w", encoding="utf-8-sig") as f:

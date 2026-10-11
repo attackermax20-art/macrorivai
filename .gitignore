@@ -6,3 +6,4 @@ debug/*
 !debug/.gitkeep
 recordings/
 logs/
+release/

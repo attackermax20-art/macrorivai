@@ -1,5 +1,5 @@
 """Build the zip for other people:  python tools/build_package.py
-Puts Macroribai-vX.Y.Z.zip on the Desktop. Only the program, the snips / click points, one attack and a clean
+Puts Macroribai-vX.Y.Z.zip in the release folder. Only the program, the snips / click points, one attack and a clean
 settings file go in - never your recordings, logs, profiles, presets, history or personal settings."""
 import json
 import os
@@ -12,7 +12,9 @@ sys.path.insert(0, ROOT)
 from macroribai import config  # noqa: E402
 
 VERSION = open(os.path.join(ROOT, "VERSION"), encoding="utf-8").read().strip()
-OUT = os.path.join(os.path.expanduser("~"), "Desktop", f"Macroribai-v{VERSION}.zip")
+RELEASE = os.path.join(ROOT, "release")
+os.makedirs(RELEASE, exist_ok=True)
+OUT = os.path.join(RELEASE, f"Macroribai-v{VERSION}.zip")
 ATTACK = "4 valk eq"
 KEEP = ("snips", "points", "wall_grid", "zoom_out_steps", "screen_w", "record_size", "game_region")   # tuned, not personal
 SKIP_DIRS = {"__pycache__"}
