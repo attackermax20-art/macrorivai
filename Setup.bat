@@ -47,9 +47,10 @@ if exist "models\*.pth" (
 
 echo.
 echo ==============================================
-echo   Done! Start it with Macroribai.bat (right-click it > Send to > Desktop for a shortcut).
+echo   Done! Start Macroribai from its shortcut, or with Macroribai.bat.
 echo   Then read docs\GUIDE.md (first steps).
 echo ==============================================
+echo SETUP_OK
 if /i not "%~1"=="auto" pause
 exit /b 0
 

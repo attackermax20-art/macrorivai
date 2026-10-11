@@ -203,7 +203,7 @@ begin
     Running := False;
     Busy.Hide;
   end;
-  if ReadLog(log, L) and (CountContaining(L, 'Done!') = 0) then
+  if ReadLog(log, L) and (CountContaining(L, 'SETUP_OK') = 0) then
     MsgBox('The installation did not finish.' + #13#10 + #13#10 + 'Last message: ' + LastLine(L) + #13#10 + #13#10 +
       'Check your internet, then run Setup.bat in the Macroribai folder again. Details: ' + log, mbError, MB_OK);
 end;
