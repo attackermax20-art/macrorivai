@@ -39,6 +39,11 @@ set "PYTHONIOENCODING=utf-8"
 "venv\Scripts\python.exe" -m pip install -r requirements.txt --progress-bar raw
 if errorlevel 1 goto :nonet
 
+rem ---- 2b. Check that everything the app needs really loads -------------------------
+echo Checking the install ...
+"venv\Scripts\python.exe" -c "import cv2, numpy, PIL, customtkinter, av, psutil, mss, easyocr, torch, macroribai.recorder, macroribai.ui.settings"
+if errorlevel 1 goto :fail
+
 rem ---- 3. Text-reading models (shipped in this folder) -------------------------
 if exist "models\*.pth" (
   if not exist "%USERPROFILE%\.EasyOCR\model" mkdir "%USERPROFILE%\.EasyOCR\model"

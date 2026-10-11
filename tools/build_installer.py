@@ -20,6 +20,7 @@ ISCC = next((p for p in (os.path.expandvars(r"%LOCALAPPDATA%\Programs\Inno Setup
 TEAL, TEAL_DARK = (18, 184, 184), (9, 110, 112)
 
 ISS = r'''[Setup]
+AppId={{6F1D2B5A-7C3E-4E0B-9B8A-3A9D5C2E1F10}
 AppName=Macroribai
 AppVersion=@VERSION@
 AppPublisher=Macroribai
@@ -36,18 +37,28 @@ WizardImageFile=@STAGE@\wizard_large.bmp
 WizardSmallImageFile=@STAGE@\wizard_small.bmp
 Compression=lzma2
 WizardStyle=modern
+ExtraDiskSpaceRequired=1400000000
 
 [Messages]
 WelcomeLabel1=Welcome to Macroribai
 WelcomeLabel2=This installs Macroribai, the Clash of Clans helper bot for LDPlayer.%n%nBefore you continue:%n  - LDPlayer 9 is installed%n  - You have internet (about 1 GB is downloaded)%n  - The install takes 10-20 minutes%n%nClick Next to continue.
 
+[Tasks]
+Name: "desktopicon"; Description: "Create a &Desktop shortcut"; GroupDescription: "Shortcuts:"
+Name: "startmenu"; Description: "Create a &Start menu shortcut"; GroupDescription: "Shortcuts:"
+
 [Files]
-Source: "@STAGE@\Macroribai\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "@STAGE@\Macroribai\*"; DestDir: "{app}"; Excludes: "macroribai_settings.json"; Flags: recursesubdirs createallsubdirs ignoreversion
+; the settings are written once: an update over an old install never replaces what the user set
+Source: "@STAGE@\Macroribai\macroribai_settings.json"; DestDir: "{app}"; Flags: onlyifdoesntexist
 
 [Icons]
-Name: "{autodesktop}\Macroribai"; Filename: "{app}\venv\Scripts\pythonw.exe"; Parameters: "main.py"; WorkingDir: "{app}"; IconFilename: "{app}\macroribai\assets\macroribai.ico"
-Name: "{autoprograms}\Macroribai"; Filename: "{app}\venv\Scripts\pythonw.exe"; Parameters: "main.py"; WorkingDir: "{app}"; IconFilename: "{app}\macroribai\assets\macroribai.ico"
-Name: "{autoprograms}\Macroribai - Guide"; Filename: "{app}\docs\GUIDE.md"
+Name: "{autodesktop}\Macroribai"; Tasks: desktopicon; Filename: "{app}\venv\Scripts\pythonw.exe"; Parameters: "main.py"; WorkingDir: "{app}"; IconFilename: "{app}\macroribai\assets\macroribai.ico"
+Name: "{autoprograms}\Macroribai"; Tasks: startmenu; Filename: "{app}\venv\Scripts\pythonw.exe"; Parameters: "main.py"; WorkingDir: "{app}"; IconFilename: "{app}\macroribai\assets\macroribai.ico"
+Name: "{autoprograms}\Macroribai - Guide"; Tasks: startmenu; Filename: "{app}\docs\GUIDE.md"
+
+[Run]
+Filename: "{app}\venv\Scripts\pythonw.exe"; Parameters: "main.py"; WorkingDir: "{app}"; Description: "Start Macroribai now"; Flags: postinstall nowait skipifsilent; Check: AppReady
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\venv"
@@ -89,6 +100,22 @@ function MakeStat(L, T: Integer; Head: String): TNewStaticText;
 begin
   MakeLabel(L, T, Head, 8, False, cGray);
   Result := MakeLabel(L, T + ScaleY(14), '-', 10, True, cDark);
+end;
+
+function AppReady: Boolean;
+begin
+  Result := FileExists(ExpandConstant('{app}\venv\Scripts\pythonw.exe'));
+end;
+
+function InitializeSetup: Boolean;
+begin
+  Result := True;
+  if not (FileExists('C:\LDPlayer\LDPlayer9\adb.exe') or FileExists('C:\Program Files\LDPlayer\LDPlayer9\adb.exe') or
+          FileExists('C:\Program Files (x86)\LDPlayer\LDPlayer9\adb.exe') or FileExists('D:\LDPlayer\LDPlayer9\adb.exe') or
+          FileExists('E:\LDPlayer\LDPlayer9\adb.exe')) then
+    Result := MsgBox('LDPlayer 9 was not found on this PC.' + #13#10 + #13#10 +
+      'Macroribai needs LDPlayer 9 with Clash of Clans. You can install LDPlayer later (ldplayer.net), ' +
+      'or it may be in another folder.' + #13#10 + #13#10 + 'Continue installing Macroribai?', mbConfirmation, MB_YESNO) = IDYES;
 end;
 
 function ReadLog(const F: String; var L: TArrayOfString): Boolean;

@@ -36,12 +36,13 @@ SETTINGS_PATH = os.path.join(ROOT, "profiles", INSTANCE + ".json") if INSTANCE e
 # setting - snips, click points, loot targets, attack, fast forward, events, sounds... - follows the main app (Onyx),
 # so whatever Onyx has, the other bots have too.
 PER_BOT_KEYS = frozenset((
-    "device", "adb_mode", "stats_total", "stats_last_run", "start_preset",
+    "device", "device_chosen", "adb_mode", "stats_total", "stats_last_run", "start_preset",
     "pc_off_on_stop", "pc_off_on_error", "auto_shutdown_pc", "monitor_on", "monitor_pos", "monitor_alpha", "monitor_pin", "monitor_folded"))
 
 DEFAULTS = {
     "adb_path": r"C:\LDPlayer\LDPlayer9\adb.exe",
     "device": "emulator-5554",
+    "device_chosen": True,       # False in the package for other people: the first run picks the right LDPlayer
     "screen_w": 1280,
     "screen_h": 720,
     "game_region": None,  # [x, y, w, h] screen pixels of the LDPlayer game area

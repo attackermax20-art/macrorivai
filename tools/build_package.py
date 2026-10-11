@@ -32,7 +32,7 @@ def main():
     with open(os.path.join(ROOT, "macroribai_settings.json"), encoding="utf-8") as f:
         mine = json.load(f)
     clean = {k: mine[k] for k in KEEP if k in mine}
-    clean.update(adb_mode=True, active_attack=ATTACK, device="emulator-5554")      # ADB (background) mode from the start
+    clean.update(adb_mode=True, active_attack=ATTACK, device="emulator-5554", device_chosen=False)      # ADB (background) mode from the start
     if os.path.exists(OUT):
         os.remove(OUT)
     with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as z:

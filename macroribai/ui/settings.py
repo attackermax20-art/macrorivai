@@ -364,6 +364,18 @@ class SettingsWindow(ctk.CTkToplevel):
                               font=ctk.CTkFont("Segoe UI", 11, "bold"),
                               state="normal" if info["running"] else "disabled",
                               command=lambda i=info: self._open_bot(i)).grid(row=r, column=3, padx=4)
+            if not info["main"] and not config.INSTANCE and not launcher.is_running(config._safe(info["serial"])):
+                ctk.CTkButton(rows, text="Use for this bot", width=110, height=26, fg_color="transparent",
+                              border_width=1, border_color=ACCENT, text_color=ACCENT, hover_color="#e6f7f7",
+                              font=ctk.CTkFont("Segoe UI", 11, "bold"),
+                              command=lambda i=info: self._use_for_main(i)).grid(row=r, column=4, padx=4)
+
+    def _use_for_main(self, info):
+        """This app's own bot (the round logo) works on that LDPlayer from the next Start."""
+        config.update(device=info["serial"], device_chosen=True)
+        messagebox.showinfo("This bot", f"This bot now works on {info['name']} ({info['serial']}).\n"
+                            "It takes effect the next time you press Start.", parent=self)
+        self.show_page("ADB")
 
     def _open_bot(self, info):
         problem = launcher.start(info, info["index"])

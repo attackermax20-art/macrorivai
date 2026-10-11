@@ -91,6 +91,7 @@ if __name__ == "__main__":
             None, "Macroribai is already running.\nLook for the round logo at the edge of the screen.", "Macroribai", 0x40 | 0x40000)
         raise SystemExit
     firstrun.ensure()          # a new PC: find where LDPlayer is installed
+    firstrun.choose_device()   # ... and which LDPlayer the main bot works on
     app = None
     settings_win = None
     start_dialog = None
