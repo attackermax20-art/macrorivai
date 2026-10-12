@@ -526,6 +526,21 @@ def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
             spot = _locate_count()
         _press_count(spot, stop)
     _check(stop)
+    # the price over the Upgrade button is price x selected walls: when fewer than wanted are selected (a press that
+    # did not register), add the missing ones, one press at a time
+    for _ in range(n):
+        try:
+            shown = read_upgrade_price(resource=resource)
+        except WallError:
+            break
+        if not shown or shown >= price * n:
+            break
+        have = max(1, round(shown / price))
+        if have >= n:
+            break
+        log.log(f"Only {have} of {n} wall(s) selected - adding one more")
+        _press_count(_locate_count(), stop)
+        _check(stop)
     pay_spot = _find_pay_button(resource)
     ok, why = (True, "") if pay_spot else currency_ok(resource)     # not found by picture: the old fixed spot
     if not ok:     # e.g. only one button showed up and it is the other currency
@@ -551,6 +566,9 @@ def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
         log.log(f"Confirm total read: {f'{total:,}' if total is not None else 'nothing'} "
                 f"(expected {price * n:,}) - check is off, pressing Okay")
         _press(OKAY_POINT, 1.0, stop)
+        if total and total % price == 0 and 0 < total // price < n:      # fewer walls were selected than planned
+            n = total // price
+            log.log(f"Only {n} wall(s) were selected")
         log.log(f"Upgraded {n} wall(s) with {resource}")
         stats.walls_upgraded(n, resource, price * n)
         history.wall_upgraded(n, resource, price)
