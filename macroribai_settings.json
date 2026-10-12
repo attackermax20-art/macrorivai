@@ -17,8 +17,8 @@
   "monitor_folded": true,
   "monitor_pin": false,
   "monitor_pos": [
-    125,
-    1037
+    171,
+    1039
   ],
   "save_video_any_stop": false,
   "pc_off_on_error": true,
@@ -47,20 +47,20 @@
   "auto_stop_dark": 0,
   "loot_mode": "all",
   "stats_total": {
-    "seconds": 125434.10940313339,
-    "attacks": 2528,
-    "walls": 884
+    "seconds": 131859.6242902279,
+    "attacks": 2726,
+    "walls": 981
   },
   "stats_last_run": {
-    "seconds": 1153.3235940933228,
-    "attacks": 13,
+    "seconds": 22.248178005218506,
+    "attacks": 0,
     "walls": 0,
     "gold_spent": 0,
     "elixir_spent": 0,
-    "ended": "2026-10-12 01:51"
+    "ended": "2026-10-12 15:02"
   },
   "auto_shutdown_enabled": true,
-  "auto_shutdown_hours": 2.494352706666667,
+  "auto_shutdown_hours": 13.000338917777778,
   "auto_shutdown_text": "4:02 am",
   "auto_shutdown_pc": true,
   "pc_off_on_stop": true,
@@ -807,6 +807,40 @@
           ]
         }
       ]
+    },
+    "popup_welcome_back": {
+      "images": [
+        {
+          "file": "popup_welcome_back_1.png",
+          "rel": [
+            0.33854,
+            0.09259,
+            0.32812,
+            0.05926
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        }
+      ]
+    },
+    "popup_league_window": {
+      "images": [
+        {
+          "file": "popup_league_window_1.png",
+          "rel": [
+            0.51172,
+            0.08056,
+            0.42188,
+            0.05278
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        }
+      ]
     }
   },
   "points": {
@@ -958,6 +992,22 @@
       ],
       "file": "wall_confirm_single.png",
       "snip": "wall_confirm_single"
+    },
+    "popup_welcome_back": {
+      "rel": [
+        0.51016,
+        0.8335
+      ],
+      "file": "popup_welcome_back.png",
+      "snip": "popup_welcome_back"
+    },
+    "popup_league_window": {
+      "rel": [
+        0.96558,
+        0.10431
+      ],
+      "file": "popup_league_window.png",
+      "snip": "popup_league_window"
     }
   },
   "wall_grid": null,

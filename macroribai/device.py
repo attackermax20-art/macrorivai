@@ -98,16 +98,38 @@ def _game_activity():
     return GAME_PACKAGE + "/com.supercell.titan.GameApp"
 
 
+def game_in_front():
+    """Is Clash of Clans the app on the emulator's screen? True / False, or None when that cannot be told."""
+    if not _on:
+        return None
+    try:
+        _code, out, _err = _adb("shell", "dumpsys activity activities | grep -i mResumedActivity", timeout=15)
+    except DeviceError:
+        return None
+    text = out.decode(errors="replace")
+    if "ActivityRecord" not in text:
+        return None
+    return (GAME_PACKAGE + "/") in text
+
+
+def open_game():
+    """Open Clash of Clans (what tapping its icon on the LDPlayer home does). It comes to the front if it is still
+    open in the background, else it starts. Background mode only. True when it was asked to."""
+    if not _on:
+        return False
+    _code, out, _err = _adb("shell", "am", "start", "-n", _game_activity(), timeout=20)
+    if b"Error" in out:                                   # the other way to open an app
+        _adb("shell", "monkey", "-p", GAME_PACKAGE, "-c", "android.intent.category.LAUNCHER", "1", timeout=20)
+    return True
+
+
 def restart_game():
     """Close Clash of Clans completely and open it again (background mode only). True when it was asked to."""
     if not _on:
         return False
     _adb("shell", "am", "force-stop", GAME_PACKAGE, timeout=20)
     time.sleep(2.0)
-    _code, out, _err = _adb("shell", "am", "start", "-n", _game_activity(), timeout=20)
-    if b"Error" in out:                                   # the other way to open an app
-        _adb("shell", "monkey", "-p", GAME_PACKAGE, "-c", "android.intent.category.LAUNCHER", "1", timeout=20)
-    return True
+    return open_game()
 
 
 def begin():

@@ -619,6 +619,19 @@ def _recover(fails, state, stop, pause):
     return "scan"
 
 
+def _ensure_game_open(stop, pause):
+    """Background mode: Clash of Clans is closed or behind another app (e.g. the LDPlayer home screen): open it, like
+    tapping its icon, and wait for the village. True when it had to be opened."""
+    if not device.on() or device.game_in_front() is not False:
+        return False
+    log.log("Clash of Clans is not open (the LDPlayer home?) - opening it")
+    if not device.open_game():
+        return False
+    if not _wait_home(stop, pause):
+        log.log("The village did not show after opening the game")
+    return True
+
+
 def _unknown_screen(state, stop, pause):
     """A screen nobody taught the bot (e.g. the league result window): 1st time press Back until the home village
     shows, 2nd time close and open the game, after that give up. Returns 'retry' or 'stop'."""
@@ -755,6 +768,7 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
 
     while not stop.is_set():
         try:
+            _ensure_game_open(stop, pause)
             log.log("Scanning screen...")
             stage = detect_stage(stop, pause, event=event)
         except Stopped:
