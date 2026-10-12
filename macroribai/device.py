@@ -87,13 +87,26 @@ def back():
     return True
 
 
+def _game_activity():
+    """The game's launch screen (asked from the emulator, with a fallback to the known one)."""
+    _code, out, _err = _adb("shell", "cmd", "package", "resolve-activity", "--brief", "-c",
+                            "android.intent.category.LAUNCHER", GAME_PACKAGE)
+    for line in reversed(out.decode(errors="replace").splitlines()):
+        line = line.strip()
+        if line.startswith(GAME_PACKAGE + "/"):
+            return line
+    return GAME_PACKAGE + "/com.supercell.titan.GameApp"
+
+
 def restart_game():
     """Close Clash of Clans completely and open it again (background mode only). True when it was asked to."""
     if not _on:
         return False
     _adb("shell", "am", "force-stop", GAME_PACKAGE, timeout=20)
     time.sleep(2.0)
-    _adb("shell", "monkey", "-p", GAME_PACKAGE, "-c", "android.intent.category.LAUNCHER", "1", timeout=20)
+    _code, out, _err = _adb("shell", "am", "start", "-n", _game_activity(), timeout=20)
+    if b"Error" in out:                                   # the other way to open an app
+        _adb("shell", "monkey", "-p", GAME_PACKAGE, "-c", "android.intent.category.LAUNCHER", "1", timeout=20)
     return True
 
 
