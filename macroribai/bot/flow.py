@@ -619,6 +619,25 @@ def _recover(fails, state, stop, pause):
     return "scan"
 
 
+def _unknown_screen(state, stop, pause):
+    """A screen nobody taught the bot (e.g. the league result window): 1st time press Back until the home village
+    shows, 2nd time close and open the game, after that give up. Returns 'retry' or 'stop'."""
+    state["unknown"] += 1
+    if device.on():
+        if state["unknown"] == 1:
+            log.log("Screen unknown - pressing Back to get to the home village")
+            _back_to_home(stop, pause)
+            return "retry"
+        if state["unknown"] == 2 and state["restarts"] < GAME_RESTARTS:
+            state["restarts"] += 1
+            log.log(f"Screen still unknown - closing and opening the game again ({state['restarts']}/{GAME_RESTARTS})")
+            if device.restart_game():
+                _wait_home(stop, pause)
+                return "retry"
+    log.log("Screen unknown - stopped")
+    return "stop"
+
+
 def detect_stage(stop, pause=None, timeout=DETECT_TIMEOUT, event=None):
     """Which screen the game is on. Waits through clouds/loading. Returns stage name or None."""
     end = time.time() + timeout
@@ -662,7 +681,7 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
     no_end = {"gold": n, ...}: when the base found has at least this much of any one, don't auto end."""
     rounds = 0
     fails = 0
-    recover_state = {"restarts": 0}
+    recover_state = {"restarts": 0, "unknown": 0}
     _run_fresh[0] = True
     deployed = False     # this battle already got its attack (the button also says End Battle once the troops are gone)
 
@@ -741,8 +760,10 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
         except Stopped:
             break
         if stage is None:
-            log.log("Screen unknown - stopped")
+            if _unknown_screen(recover_state, stop, pause) == "retry":
+                continue
             return
+        recover_state["unknown"] = 0
         log.log(f"Screen: {STAGE_LABEL[stage]}")
         try:
             ok = do_stage(stage)
