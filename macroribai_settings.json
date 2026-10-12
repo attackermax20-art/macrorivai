@@ -841,6 +841,23 @@
           ]
         }
       ]
+    },
+    "popup_clan_chat": {
+      "images": [
+        {
+          "file": "popup_clan_chat_1.png",
+          "rel": [
+            0.38657,
+            0.37713,
+            0.05192,
+            0.15446
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        }
+      ]
     }
   },
   "points": {
@@ -1008,6 +1025,14 @@
       ],
       "file": "popup_league_window.png",
       "snip": "popup_league_window"
+    },
+    "popup_clan_chat": {
+      "rel": [
+        0.40914,
+        0.45336
+      ],
+      "file": "popup_clan_chat.png",
+      "snip": "popup_clan_chat"
     }
   },
   "wall_grid": null,
