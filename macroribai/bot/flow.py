@@ -6,8 +6,8 @@ that snip (Settings > Click Points > Snip). Stops early if `stop` is set.
 import threading
 import time
 
-from .. import (attacks, config, detect, history, leftovers, log, mouse, points, replay, snips, stats, treasure,
-                verify, walls)
+from .. import (attacks, config, detect, device, history, leftovers, log, mouse, points, replay, snips, stats,
+                treasure, verify, walls)
 
 # (what the user sees, snip that proves we're on that screen, what we click)
 START_STEPS = [
@@ -549,7 +549,9 @@ def dismiss_popups():
 
 RELOAD_SNIP = "Connection_lost_reload"
 RELOAD_WAIT = 120.0       # after Reload Game: wait this long for the home village
-DISCONNECT_WAIT = 240.0   # steps keep failing: the game may be frozen - wait this long for its 'disconnected' popup
+DISCONNECT_WAIT = 60.0    # steps keep failing: the game may be frozen - wait this long for its 'disconnected' popup
+GAME_RESTARTS = 3         # in a row: how many times the game is closed and opened again before giving up
+RESTART_WAIT = 150.0      # after opening the game again: wait this long for the home village
 
 
 def _wait_disconnected(stop, pause):
@@ -568,6 +570,49 @@ def _wait_disconnected(stop, pause):
     except Stopped:
         return False
     return False
+
+
+def _back_to_home(stop, pause):
+    """The step did nothing (e.g. Attack does not start the search): press Back until the home village shows."""
+    for _ in range(3):
+        if detect.find_snip(HOME_SNIP)[0]:
+            return True
+        device.back()
+        sleep(1.5, stop, pause)
+    return bool(detect.find_snip(HOME_SNIP)[0])
+
+
+def _wait_home(stop, pause):
+    """After the game was opened again: popups away, wait for the home village."""
+    end = time.time() + RESTART_WAIT
+    while time.time() < end:
+        checkpoint(stop, pause)
+        if detect.find_snip(HOME_SNIP)[0]:
+            return True
+        dismiss_popups()
+        sleep(3.0, stop, pause)
+    return False
+
+
+def _recover(fails, state, stop, pause):
+    """After a failed step: 'scan' (look at the screen again), 'reset' (the game was reopened, start counting again)
+    or 'stop'. 2nd failure in a row: back to the home village and start over. 3rd: close and open the game again."""
+    if fails == 2 and device.on():
+        log.log("It did not work twice - going back to the home village to start again")
+        _back_to_home(stop, pause)
+        return "scan"
+    if fails >= MAX_FAILS:
+        if device.on() and state["restarts"] < GAME_RESTARTS:
+            state["restarts"] += 1
+            log.log(f"Still nothing - closing and opening the game again ({state['restarts']}/{GAME_RESTARTS})")
+            if device.restart_game():
+                if not _wait_home(stop, pause):
+                    log.log("The home village did not show after opening the game")
+                return "reset"
+        if _wait_disconnected(stop, pause):                # a frozen game shows 'disconnected' a little later
+            return "reload"
+        return "stop"
+    return "scan"
 
 
 def detect_stage(stop, pause=None, timeout=DETECT_TIMEOUT, event=None):
@@ -613,6 +658,7 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
     no_end = {"gold": n, ...}: when the base found has at least this much of any one, don't auto end."""
     rounds = 0
     fails = 0
+    recover_state = {"restarts": 0}
     _run_fresh[0] = True
     deployed = False     # this battle already got its attack (the button also says End Battle once the troops are gone)
 
@@ -705,16 +751,19 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
             break
         if ok:
             fails = 0
+            recover_state["restarts"] = 0
             continue
         fails += 1
-        if fails >= MAX_FAILS:
-            if _wait_disconnected(stop, pause):           # a frozen game shows 'disconnected' a little later
-                try:
-                    do_stage("reload")
-                except Stopped:
-                    break
-                fails = 0
-                continue
+        try:
+            action = _recover(fails, recover_state, stop, pause)
+            if action == "reload":
+                do_stage("reload")
+        except Stopped:
+            break
+        if action in ("reset", "reload"):
+            fails = 0
+            continue
+        if action == "stop":
             log.log(f"{fails} steps in a row didn't work - stopped")
             return
         log.log(f"Something didn't work ({fails}/{MAX_FAILS}) - scanning the screen again")

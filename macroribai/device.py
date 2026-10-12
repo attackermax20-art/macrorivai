@@ -76,6 +76,27 @@ def check():
         return False, str(e)
 
 
+GAME_PACKAGE = "com.supercell.clashofclans"
+
+
+def back():
+    """The Android Back key (background mode only). True when it was sent."""
+    if not _on:
+        return False
+    _adb("shell", "input", "keyevent", "4")
+    return True
+
+
+def restart_game():
+    """Close Clash of Clans completely and open it again (background mode only). True when it was asked to."""
+    if not _on:
+        return False
+    _adb("shell", "am", "force-stop", GAME_PACKAGE, timeout=20)
+    time.sleep(2.0)
+    _adb("shell", "monkey", "-p", GAME_PACKAGE, "-c", "android.intent.category.LAUNCHER", "1", timeout=20)
+    return True
+
+
 def begin():
     """Decide the mode for the next run: background mode when it is switched on in Settings and ADB works,
     else the screen and the mouse. Returns True for background mode."""
