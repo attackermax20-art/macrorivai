@@ -41,6 +41,10 @@ def _stop_reached(mine, stop_at):
     _mine_seen.append({k: mine.get(k) for k in ("gold", "elixir", "dark")})
     del _mine_seen[:-2]
     fresh, _run_fresh[0] = _run_fresh[0], False
+    n_watched = sum(1 for k in ("gold", "elixir", "dark") if targets.get(k, 0) or max_flags.get(k))
+    # one round reading is enough right after Start - and also in mode "all" with 2+ storages watched: all of them
+    # ending in 000 at the same time cannot be chance. Otherwise a round number must stay the same twice.
+    single_ok = fresh or (mode == "all" and n_watched >= 2)
     watched, met = [], []
     for k in ("gold", "elixir", "dark"):
         target, maxed = targets.get(k, 0), max_flags.get(k)
@@ -51,7 +55,7 @@ def _stop_reached(mine, stop_at):
             met.append(f"{NAMES[k]} {target:,}")
         elif maxed:
             old, new = _mine_seen[0], _mine_seen[-1]
-            if new[k] and new[k] % 1_000 == 0 and (fresh or (len(_mine_seen) == 2 and old[k] == new[k])):
+            if new[k] and new[k] % 1_000 == 0 and (single_ok or (len(_mine_seen) == 2 and old[k] == new[k])):
                 met.append(f"{NAMES[k]} full")
     if not watched or not met:
         return None
