@@ -344,6 +344,8 @@ ELIXIR_POINT = "upgrade_using_elixir"
 PAY_POINT = {"gold": GOLD_POINT, "elixir": ELIXIR_POINT}
 KEEP = {"gold": 50_000, "elixir": 0}   # gold left over so the next attack can still start
 OKAY_POINT = "okay_upgrade"
+SINGLE_SNIP = "wall_confirm_single"   # ONE wall left: its own window 'Upgrade Wall to Level N?' with a green CONFIRM
+SINGLE_POINT = "wall_confirm_single"  # (gold or elixir look the same; Confirm upgrades at once, no Okay window after it)
 
 
 def price_is_red(img):
@@ -475,6 +477,22 @@ def _press(name, wait, stop=None, check=True):
     time.sleep(wait)
 
 
+def _single_confirm_shows(stop, wait=3.0):
+    """After pressing Upgrade: True when the one-wall window (green CONFIRM) shows. False when the usual Okay window
+    shows, or when nothing known appears (the old way then decides)."""
+    if SINGLE_SNIP not in snips.load_all():
+        return False
+    end = time.time() + wait
+    while time.time() < end:
+        _check(stop)
+        if detect.find_snip(SINGLE_SNIP)[0]:
+            return True
+        if detect.find_snip(OKAY_POINT)[0]:
+            return False
+        time.sleep(0.3)
+    return False
+
+
 def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
     """Find walls, pick the cheapest, upgrade as many as `amount` of `resource` ("gold"/"elixir")
     pays for. Returns walls upgraded. show(found, best) is called once the walls are read."""
@@ -520,6 +538,13 @@ def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
     else:
         _press(PAY_POINT[resource], 1.2, stop)
     _check(stop)
+    if _single_confirm_shows(stop):          # one wall: Confirm upgrades it at once
+        log.log("One wall: pressing Confirm")
+        _press(SINGLE_POINT, 1.5, stop)
+        log.log(f"Upgraded {n} wall(s) with {resource}")
+        stats.walls_upgraded(n, resource, price * n)
+        history.wall_upgraded(n, resource, price)
+        return n
     # the confirm window shows the total: it must be exactly price x walls before pressing Okay
     total = read_confirm_price()
     if not config.get("wall_confirm_check"):   # check switched off for now: only note what was read

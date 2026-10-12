@@ -1,6 +1,8 @@
 {
   "adb_path": "C:\\LDPlayer\\LDPlayer9\\adb.exe",
   "device": "emulator-5554",
+  "hide_snips": false,
+  "device_chosen": true,
   "screen_w": 1280,
   "screen_h": 720,
   "game_region": [
@@ -15,10 +17,11 @@
   "monitor_folded": true,
   "monitor_pin": false,
   "monitor_pos": [
-    129,
+    125,
     1037
   ],
   "save_video_any_stop": false,
+  "pc_off_on_error": true,
   "close_ld_on_stop": false,
   "start_preset": "Onyx",
   "fast_forward": true,
@@ -44,22 +47,23 @@
   "auto_stop_dark": 0,
   "loot_mode": "all",
   "stats_total": {
-    "seconds": 122979.83662962914,
-    "attacks": 2395,
-    "walls": 805
+    "seconds": 125434.10940313339,
+    "attacks": 2528,
+    "walls": 884
   },
   "stats_last_run": {
-    "seconds": 1058.333156824112,
-    "attacks": 15,
+    "seconds": 1153.3235940933228,
+    "attacks": 13,
     "walls": 0,
     "gold_spent": 0,
     "elixir_spent": 0,
-    "ended": "2026-10-10 23:30"
+    "ended": "2026-10-12 01:51"
   },
   "auto_shutdown_enabled": true,
-  "auto_shutdown_hours": 5.0,
-  "auto_shutdown_pc": false,
-  "pc_off_on_stop": false,
+  "auto_shutdown_hours": 2.494352706666667,
+  "auto_shutdown_text": "4:02 am",
+  "auto_shutdown_pc": true,
+  "pc_off_on_stop": true,
   "popups": [
     "star_bonus"
   ],
@@ -786,6 +790,23 @@
           ]
         }
       ]
+    },
+    "wall_confirm_single": {
+      "images": [
+        {
+          "file": "wall_confirm_single_1.png",
+          "rel": [
+            0.625,
+            0.81667,
+            0.15,
+            0.04444
+          ],
+          "base": [
+            1772,
+            997
+          ]
+        }
+      ]
     }
   },
   "points": {
@@ -929,6 +950,14 @@
       ],
       "file": "Unable_return_home.png",
       "snip": "Unable_return_home"
+    },
+    "wall_confirm_single": {
+      "rel": [
+        0.69977,
+        0.87161
+      ],
+      "file": "wall_confirm_single.png",
+      "snip": "wall_confirm_single"
     }
   },
   "wall_grid": null,
