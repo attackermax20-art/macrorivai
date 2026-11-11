@@ -17,7 +17,7 @@ except (AttributeError, OSError):
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
-from macroribai import app_update, attacks, config, detect, device, firstrun, history, launcher, leftovers, log, replay, screen, snips, stats, vision, walls  # noqa: E402
+from macroribai import app_update, attacks, config, detect, device, firstrun, history, launcher, leftovers, log, replay, screen, smart_attack, snips, stats, vision, walls  # noqa: E402
 from macroribai.bot import flow  # noqa: E402
 from macroribai.recorder import Recorder  # noqa: E402
 from macroribai import os_popups  # noqa: E402
@@ -489,6 +489,61 @@ if __name__ == "__main__":
 
         MultiPointOverlay(app, region, done, on_close=closed)
 
+    def debug_smart_deploy():
+        """Debug button: scan troop bar, show counts/labels over cards, and auto-deploy live."""
+        log.log("⚡ Debug Smart Deploy: scanning troop bar...")
+        classified = smart_attack.classify_bar()
+        troops = classified["troops"]
+        siege = classified["siege"]
+        heroes = classified["heroes"]
+        spells = classified["spells"]
+
+        if not troops and not heroes and not siege and not spells:
+            log.log("Debug Smart Deploy: Walang card sa bar. Buksan muna ang battle screen.")
+            return
+
+        num_troops = sum(t.get("count") or 1 for t in troops)
+        num_spells = sum(s.get("count") or 1 for s in spells)
+        summary = (f"⚡ Smart Bar: {len(troops)} troop type(s) ({num_troops} units) · "
+                   f"Siege: {'Yes' if siege else 'No'} · {len(heroes)} Heroes · {len(spells)} Spells ({num_spells} casts)")
+        log.log(summary)
+
+        # Show visual flash boxes on top of LDPlayer
+        boxes = []
+        for t in troops:
+            b = to_overlay(t["box"])
+            if b:
+                boxes.append((b, f"Troop #{t['slot'] + 1} (x{t.get('count')})"))
+        if siege:
+            b = to_overlay(siege["box"])
+            if b:
+                boxes.append((b, f"Siege #{siege['slot'] + 1}"))
+        for h in heroes:
+            b = to_overlay(h["box"])
+            if b:
+                boxes.append((b, f"Hero #{h['slot'] + 1}"))
+        for s in spells:
+            b = to_overlay(s["box"])
+            if b:
+                boxes.append((b, f"Spell #{s['slot'] + 1} (x{s.get('count')})"))
+
+        if boxes:
+            results.put(("flash", None, boxes))
+
+        time.sleep(1.0)  # Give user a moment to see the detected boxes on screen
+
+        # Now deploy live!
+        preset = config.get("active_attack")
+        if not smart_attack.is_smart_attack(preset):
+            preset = smart_attack.SMART_SURROUND
+
+        def check():
+            if task_stop.is_set():
+                raise flow.Stopped()
+
+        log.log(f"⚡ Deploying via {preset}...")
+        smart_attack.run(task_stop, threading.Event(), preset_name=preset, check=check)
+
     def show_walls(found, best, details=None):
         """Green boxes: name label over each wall name, price label over each price."""
         log.log(f"Found {len(found)} wall row(s): " + " | ".join(
@@ -594,6 +649,7 @@ if __name__ == "__main__":
     app = ChatHead([
         ("▶", "Start / Stop", start),
         ("⏸", "Pause / Resume", toggle_pause),
+        ("⚡", "Debug: Smart Auto-Deploy (Scan & Deploy)", lambda: run_in_background(debug_smart_deploy)),
         ("🔍", "Scan screen", lambda: run_in_background(scan_screen)),
         *([] if config.get("hide_snips") else [("🐞", "Debug: record leftover deploy points",
                                                  debug_record_leftover_points)]),

@@ -115,17 +115,17 @@ def perimeter_points(style="surround", region=None) -> list[tuple[int, int]]:
         return []
     gx, gy, gw, gh = reg
 
-    # Diamond corners outside the red line
-    top = (gx + int(0.50 * gw), gy + int(0.09 * gh))
-    bottom = (gx + int(0.50 * gw), gy + int(0.63 * gh))
-    left = (gx + int(0.15 * gw), gy + int(0.36 * gh))
-    right = (gx + int(0.85 * gw), gy + int(0.36 * gh))
+    # Calibrated diamond perimeter points completely outside the red line on 16:9 battlefields
+    top = (gx + int(0.50 * gw), gy + int(0.06 * gh))
+    bottom = (gx + int(0.46 * gw), gy + int(0.74 * gh))
+    left = (gx + int(0.09 * gw), gy + int(0.57 * gh))
+    right = (gx + int(0.91 * gw), gy + int(0.38 * gh))
 
     corners = [left, top, right, bottom]
 
     if style == "two_sides":
-        # Funnel deployment from bottom-left to bottom-right edges
-        active_edges = [(bottom, left), (bottom, right)]
+        # Funnel deployment: bottom-left beach and bottom-right forest edges
+        active_edges = [(left, bottom), (bottom, right)]
         pts = []
         for p1, p2 in active_edges:
             for step in range(8):
@@ -134,11 +134,11 @@ def perimeter_points(style="surround", region=None) -> list[tuple[int, int]]:
         return pts
 
     if style == "one_side":
-        # Straight line deployment from bottom-left
+        # Straight line deployment along the bottom-left frontline
         pts = []
         for step in range(12):
             t = step / 11.0
-            pts.append((int(bottom[0] + (left[0] - bottom[0]) * t), int(bottom[1] + (left[1] - bottom[1]) * t)))
+            pts.append((int(left[0] + (bottom[0] - left[0]) * t), int(left[1] + (bottom[1] - left[1]) * t)))
         return pts
 
     # Default: 4-sides balanced surrounding perimeter
@@ -158,12 +158,12 @@ def core_points(region=None) -> list[tuple[int, int]]:
     if not reg:
         return []
     gx, gy, gw, gh = reg
-    cx, cy = gx + int(0.50 * gw), gy + int(0.36 * gh)
+    cx, cy = gx + int(0.48 * gw), gy + int(0.38 * gh)
     return [
         (cx, cy),
-        (cx - int(0.06 * gw), cy - int(0.04 * gh)),
-        (cx + int(0.06 * gw), cy - int(0.04 * gh)),
-        (cx, cy + int(0.05 * gh)),
+        (cx - int(0.05 * gw), cy + int(0.02 * gh)),
+        (cx + int(0.05 * gw), cy - int(0.02 * gh)),
+        (cx, cy + int(0.04 * gh)),
     ]
 
 

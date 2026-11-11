@@ -151,6 +151,10 @@ def _draw_icon(c, icon, x, y, bg, color="white"):
         c.create_oval(x - 6, y - 8, x + 6, y + 2, fill="#facc15", outline="#fef08a", width=1)
         c.create_rectangle(x - 3, y + 2, x + 3, y + 6, fill="#cbd5e1", outline="#94a3b8", width=1)
         c.create_line(x - 2, y + 7, x + 2, y + 7, fill="#94a3b8", width=1)
+    elif icon == "⚡":
+        # Lightning bolt for Smart Auto Deploy debug
+        pts = [x + 1, y - 8, x - 5, y - 1, x - 1, y - 1, x - 3, y + 8, x + 5, y + 1, x + 1, y + 1]
+        c.create_polygon(pts, fill="#fbbf24", outline="#f59e0b", width=1)
     else:
         c.create_text(x, y, text=icon, fill=color, font=("Segoe UI Symbol", 12))
 

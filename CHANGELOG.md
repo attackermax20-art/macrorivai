@@ -9,6 +9,8 @@ full package is released, those entries are moved under that version and release
 ### 2026-11-11
 
 #### Added
+- Added a dedicated **⚡ Debug Smart Auto-Deploy** action button directly to the Floating Controller (`main.py` and `macroribai/ui/chathead.py`). When clicked, it scans the live troop bar, displays green outline flash boxes with exact card labels (`Troop xN`, `Siege`, `Hero`, `Spell xN`) over each detected slot, logs the army composition, and immediately executes the deployment live for instant testing.
+- Calibrated battlefield perimeter drop points (`macroribai/smart_attack.py`) matching authentic user-recorded drop zones (`rx: 0.09..0.46, ry: 0.57..0.74` frontline beach and `rx: 0.48, ry: 0.38` core spell targets) safely outside the red base boundary on 16:9 displays.
 - Added **Smart Auto-Deployer** (`macroribai/smart_attack.py`), eliminating the need to manually record attacks. Automatically analyzes the live troop bar at battle start and classifies units into Troops, Siege Machine, Heroes, and Spells based on Clash of Clans UI layout:
   - 1. **Troops**: Leading cards with top count numbers (`xN`), deployed across the perimeter in balanced waves.
   - 2. **Siege Machine**: The first uncounted card right after troops, deployed to breach the frontline.
