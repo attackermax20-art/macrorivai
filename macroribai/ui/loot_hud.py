@@ -60,7 +60,7 @@ class LootHud(GameOnly, tk.Toplevel):
 
 
 class HomeLootHud(GameOnly, tk.Toplevel):
-    """Your own loot: each number drawn just BELOW its home_* snip box (right-aligned to it)."""
+    """Your own loot: each scanned number sits just OUTSIDE the left edge of its resource box."""
 
     def __init__(self, master):
         super().__init__(master)
@@ -76,19 +76,29 @@ class HomeLootHud(GameOnly, tk.Toplevel):
 
     def show(self, boxes, values, seconds=15):
         """boxes: {"gold": (x, y, w, h) screen box of that snip, ...}. values: {"gold": int|None, ...}."""
+        if not boxes:
+            return
+        # Resource boxes do not all start at the same x or have exactly the
+        # same height. Use one shared left-side anchor and one shared font size
+        # so all scanned values form a clean, right-aligned column outside
+        # every box.
+        anchor_x = min(box[0] for box in boxes.values()) - 8
+        heights = sorted(box[3] for box in boxes.values())
+        common_h = heights[len(heights) // 2]
+        common_px = max(11, round(common_h * 0.55))
         items = []
         for key, (x, y, w, h) in boxes.items():
             v = values.get(key)
-            px = max(11, round(h * 0.55))      # a bit smaller than the game's own number
-            items.append((x + w, y + h + 2, f"{v:,}" if v is not None else "?", COLORS[key], px))
-        if not items:
-            return
+            # Vertically centre on each original row, but keep the same x/font.
+            items.append((anchor_x, y + h / 2, f"{v:,}" if v is not None else "?",
+                          COLORS[key], common_px))
         pad = 4
         left = min(x for x, *_ in items) - 400   # room for right-aligned text
-        top = min(y for _, y, *_ in items)
+        top = min(y - px for _, y, _, _, px in items)
         right = max(x for x, *_ in items) + pad
-        bottom = max(y + px * 1.6 for _, y, _, _, px in items)
+        bottom = max(y + px for _, y, _, _, px in items)
         left = max(0, left)
+        top = max(0, top)
         c = self.c
         c.delete("all")
         points = []
@@ -96,8 +106,8 @@ class HomeLootHud(GameOnly, tk.Toplevel):
             font = ("Segoe UI", -px, "bold")
             cx, cy = x - left, y - top
             for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1), (1, 1)):   # dark outline, readable anywhere
-                c.create_text(cx + dx, cy + dy, text=txt, anchor="ne", font=font, fill="#111111")
-            tid = c.create_text(cx, cy, text=txt, anchor="ne", font=font, fill=color)
+                c.create_text(cx + dx, cy + dy, text=txt, anchor="e", font=font, fill="#111111")
+            tid = c.create_text(cx, cy, text=txt, anchor="e", font=font, fill=color)
             x1, y1, x2, y2 = c.bbox(tid)
             points += [(left + x1 + 2, top + (y1 + y2) / 2), (left + x2 - 2, top + (y1 + y2) / 2)]
         w, h = int(right - left), int(bottom - top)

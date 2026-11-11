@@ -29,21 +29,34 @@ _WHEEL, _VK_CONTROL, _KEYUP = 0x0800, 0x11, 0x0002
 
 
 def zoom_out(steps=10, delay=0.05):
-    """LDPlayer zoom out: mouse at the middle of the game, then Ctrl + scroll down."""
-    region = config.get("game_region")
+    """Zoom out without disturbing the user's desktop when ADB is active.
+
+    ADB mode injects the equivalent two-contact zoom directly into the selected
+    emulator. Ctrl+scroll-down is only the foreground fallback when ADB is off.
+    """
+    # Twelve is the new minimum strength.  Keep this guard in the execution
+    # path as well as the saved/default setting so an older open profile that
+    # still says 10 cannot silently reduce the zoom again.
+    steps = max(12, int(steps or 0))
+    region = device.current_region()
     if not region:
         raise ValueError("missing: Area Screen")
     if device.on():
         device.zoom_out(steps)
         return
     gx, gy, gw, gh = region
+    cx, cy = int(gx + gw / 2), int(gy + gh / 2)
     old = W.POINT()
     _user32.GetCursorPos(ctypes.byref(old))
-    _user32.SetCursorPos(int(gx + gw / 2), int(gy + gh / 2))
+    _user32.SetCursorPos(cx, cy)
     time.sleep(0.05)
     _user32.keybd_event(_VK_CONTROL, 0, 0, 0)
     try:
         for _ in range(steps):
+            # Keep every wheel notch anchored to the game centre.  A physical
+            # mouse nudge during the sequence must not move the zoom focus and
+            # leave the village at a different camera position for playback.
+            _user32.SetCursorPos(cx, cy)
             _user32.mouse_event(_WHEEL, 0, 0, ctypes.c_uint32(-120 & 0xFFFFFFFF).value, 0)  # one notch down
             time.sleep(delay)
     finally:
@@ -101,7 +114,7 @@ def release():
 
 def click_point(name):
     """Click a saved Click Point. Raises ValueError if it or the game area is missing."""
-    region = config.get("game_region")
+    region = device.current_region()
     info = (config.get("points") or {}).get(name)
     if not region or not info:
         raise ValueError(f"missing: {'Area Screen' if not region else f'click point {name}'}")

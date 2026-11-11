@@ -9,6 +9,7 @@ With background mode OFF every function falls back to the screen / mouse, exactl
 """
 import atexit
 import contextlib
+import queue
 import re
 import struct
 import subprocess
@@ -25,7 +26,7 @@ from . import config, log
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 CAPTURE = "screencap | gzip -1"   # raw RGBA frame, compressed on the emulator (the transfer is the slow part)
 SNAP_DELAY = 0.08       # the screen is sampled about this long after the capture command starts
-REUSE_SECONDS = 0.25    # a call this soon after a frame arrived shares it (a row of snip checks, a loot read)
+REUSE_SECONDS = 0.45    # nearby read-only checks share a frame; every touch still invalidates it immediately
 SETTLE = 0.15           # after a touch the game needs this long to react before a frame counts
 MIN_HOLD = 0.06         # shortest touch that registers as a tap
 RETRIES = 5             # failed captures in a row before giving up
@@ -50,11 +51,54 @@ def _adb(*args, timeout=10):
 _on = False
 _input = None            # _TouchPipe once background mode is on
 _touch_info = None       # (event device, max x, max y)
+_screen_region = None
+_screen_serial = None    # Screen + Mouse may auto-bind the one visible LDPlayer when the saved one is closed
+_region_checked = 0.0
+_region_lock = threading.Lock()
+
+
+def active_serial():
+    """ADB serial whose window this run owns (also identifies the Screen + Mouse target)."""
+    return _screen_serial or config.get("device")
 
 
 def on():
     """True while the bot works through ADB (decided by begin(), fixed for the whole run)."""
     return _on
+
+
+def refresh_screen_region(persist=False):
+    """Track this bot's exact LDPlayer render surface while Screen + Mouse mode is active."""
+    global _screen_region
+    from . import launcher
+    region = launcher.live_region(active_serial())
+    if not region:
+        return None
+    if region != _screen_region:
+        _screen_region = list(region)
+        if persist:
+            config.update(game_region=_screen_region)
+        else:
+            config.runtime_update(game_region=_screen_region)
+    return list(_screen_region)
+
+
+def current_region(max_age=0.5):
+    """Current game area, refreshed cheaply while Screen + Mouse is active.
+
+    ADB coordinates live in the saved normalized game space and need no window
+    query.  Foreground mode rechecks at most twice a second, so moving or
+    resizing LDPlayer is followed without enumerating windows for every snip.
+    """
+    global _region_checked
+    if _on:
+        return config.get("game_region")
+    now = time.monotonic()
+    with _region_lock:
+        if now - _region_checked >= max_age:
+            refresh_screen_region(persist=False)
+            _region_checked = now
+    return config.get("game_region")
 
 
 def check():
@@ -135,9 +179,30 @@ def restart_game():
 def begin():
     """Decide the mode for the next run: background mode when it is switched on in Settings and ADB works,
     else the screen and the mouse. Returns True for background mode."""
-    global _on, _input
+    global _on, _input, _screen_serial
     if not config.get("adb_mode"):
         _on = False
+        _screen_serial = config.get("device")
+        region = refresh_screen_region(persist=True)
+        target = None
+        if not region and not config.INSTANCE:
+            from . import launcher
+            target = launcher.screen_target(_screen_serial)
+            if target:
+                _screen_serial = target["serial"]
+                region = refresh_screen_region(persist=True)
+        if not region:
+            from . import launcher
+            visible = [r["name"] for r in launcher.list_instances() if launcher.live_region(r["serial"])]
+            if len(visible) > 1:
+                raise DeviceError("Screen + Mouse: more than one LDPlayer is visible. Minimize the others, then Play again")
+            raise DeviceError(f"LDPlayer window not visible for {config.get('device')}")
+        from . import launcher
+        launcher.focus_instance(_screen_serial)
+        if _screen_serial != config.get("device"):
+            name = (target or {}).get("name") or _screen_serial
+            log.log(f"Screen + Mouse: using visible LDPlayer {name} ({_screen_serial})")
+        log.log(f"Screen + Mouse: window detected · {region[2]}×{region[3]}")
         return False
     ok, text = check()
     if not ok:
@@ -146,6 +211,16 @@ def begin():
             raise DeviceError(f"ADB not available for {config.get('device')}: {text}")
         log.log(f"Background mode (ADB) not available - using the screen and the mouse instead. {text}")
         return False
+    # A secondary ADB bot can be created without ever using the visible-screen
+    # confirmation flow, so its per-device profile may not have an Area Screen
+    # yet.  ADB screenshots are already the exact game canvas: use the complete
+    # emulator frame as the normalized coordinate reference.  Existing snips
+    # and click points are relative, so they remain valid at any resolution.
+    if not config.get("game_region"):
+        frame = _capture()
+        height, width = frame.shape[:2]
+        config.update(game_region=[0, 0, width, height])
+        log.log(f"ADB Area Screen auto-detected · {width}×{height}")
     if _input is not None:
         _input.close()
     _input = _TouchPipe(*_touch_info)
@@ -157,10 +232,11 @@ def begin():
 
 def end():
     """Back to the screen and the mouse (e.g. when the switch is turned off)."""
-    global _on
+    global _on, _screen_serial
     if _on:
         release_all()
     _on = False
+    _screen_serial = None
 
 
 def _at_exit():
@@ -298,12 +374,17 @@ def add_frame_listener(fn):
 
 
 @contextlib.contextmanager
-def look():
-    """Everything grabbed inside the block comes from one and the same frame."""
+def look(fresh=False):
+    """Everything grabbed inside the block comes from one and the same frame.
+
+    ``fresh=True`` starts the transaction with a frame sampled after this call;
+    useful for repeated stability reads that must not accidentally reuse the
+    preceding transaction's image.
+    """
     if not _on or getattr(_pin, "frame", None) is not None:
         yield
         return
-    _pin.frame = _grabber.get()
+    _pin.frame = _grabber.get(fresh=fresh)
     try:
         yield
     finally:
@@ -336,9 +417,32 @@ def start_stream():
 def stop_stream():
     _stream["on"] = False
     proc = _stream.get("proc")
-    if proc is not None and proc.poll() is None:
-        try:
+    if proc is not None:
+        _close_stream_process(proc)
+    _stream["proc"] = None
+
+
+def _close_stream_process(proc):
+    """Fully reap screenrecord and close its pipe.
+
+    Merely terminating the repeated ADB screenrecord child left Windows and
+    LDPlayer handles alive during long sessions.  Explicit close/wait keeps
+    both processes' handle and committed-memory counts bounded.
+    """
+    try:
+        if proc.poll() is None:
             proc.terminate()
+        proc.wait(timeout=2)
+    except (OSError, subprocess.TimeoutExpired):
+        try:
+            proc.kill()
+            proc.wait(timeout=2)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    finally:
+        try:
+            if proc.stdout is not None:
+                proc.stdout.close()
         except OSError:
             pass
 
@@ -384,11 +488,10 @@ def _video_loop():
         except Exception:
             time.sleep(2.0)
         finally:
-            if proc is not None and proc.poll() is None:
-                try:
-                    proc.terminate()
-                except OSError:
-                    pass
+            if proc is not None:
+                _close_stream_process(proc)
+            if _stream.get("proc") is proc:
+                _stream["proc"] = None
 
 
 def _region_rgb(frame, snap, region):
@@ -462,10 +565,16 @@ def _find_touch():
 class _TouchPipe:
     """A persistent `adb shell cat > /dev/input/eventN`: raw input_event structs go in, touches come out."""
 
+    WRITE_TIMEOUT = 1.5
+    RECOVER_WAIT = 0.75
+
     def __init__(self, path, max_x, max_y):
         self.path, self.max_x, self.max_y = path, max_x, max_y
         self.proc = None
-        self.lock = threading.Lock()
+        self._queue = queue.Queue()
+        self._closed = threading.Event()
+        self._worker = threading.Thread(target=self._run, name="Macroribai-ADB-touch", daemon=True)
+        self._worker.start()
 
     def _open(self):
         self.proc = subprocess.Popen(
@@ -473,28 +582,73 @@ class _TouchPipe:
             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             creationflags=_NO_WINDOW)
 
+    def _abort(self):
+        """Break a blocked stdin write without waiting for the writer thread's lock."""
+        proc = self.proc
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+            except OSError:
+                pass
+
+    def _write_now(self, data):
+        for _ in range(2):
+            try:
+                if self.proc is None or self.proc.poll() is not None:
+                    self._open()
+                self.proc.stdin.write(data)
+                self.proc.stdin.flush()
+                return
+            except (OSError, ValueError) as e:
+                self._abort()
+                self.proc = None
+                error = e
+        raise error
+
+    def _run(self):
+        while True:
+            request = self._queue.get()
+            if request is None:
+                return
+            data, done, result = request
+            try:
+                self._write_now(data)
+            except (OSError, ValueError) as e:
+                result["error"] = e
+            finally:
+                done.set()
+
     def write(self, data):
-        with self.lock:
-            for _ in range(2):
-                try:
-                    if self.proc is None or self.proc.poll() is not None:
-                        self._open()
-                    self.proc.stdin.write(data)
-                    self.proc.stdin.flush()
-                    return
-                except (OSError, ValueError):
-                    self.proc = None
-        raise DeviceError("could not send the touch to the emulator")
+        """Write one event with a deadline; reconnect once if the ADB pipe wedges."""
+        if self._closed.is_set():
+            raise DeviceError("ADB touch pipe is closed")
+        last = None
+        for _ in range(2):
+            done, result = threading.Event(), {}
+            self._queue.put((data, done, result))
+            if not done.wait(self.WRITE_TIMEOUT):
+                last = "ADB touch write timed out"
+                log.log("ADB touch input stalled - reconnecting")
+                self._abort()                         # makes the worker's blocked write return
+                if not done.wait(self.RECOVER_WAIT):
+                    raise DeviceError(last)
+                if "error" not in result:             # it completed just before/while being aborted
+                    return                             # do not risk sending the touch twice
+            elif "error" in result:
+                last = str(result["error"]) or "ADB touch write failed"
+            else:
+                return
+            self._abort()
+            self.proc = None                         # the next request opens a clean pipe
+        raise DeviceError(last or "could not send the touch to the emulator")
 
     def close(self):
-        with self.lock:
-            if self.proc is not None and self.proc.poll() is None:
-                try:
-                    self.proc.stdin.close()
-                    self.proc.terminate()
-                except OSError:
-                    pass
-            self.proc = None
+        if self._closed.is_set():
+            return
+        self._closed.set()
+        self._abort()
+        self._queue.put(None)
+        self.proc = None
 
 
 def _ev(kind, code, value):
@@ -591,24 +745,61 @@ def release_all():
 
 
 def tap(x, y, hold=0.05):
-    touch_down(x, y)
-    try:
-        time.sleep(max(hold, MIN_HOLD))
-    finally:
-        touch_up()
+    """One robust background tap.
+
+    LDPlayer can accept a raw ``/dev/input/event`` pipe yet silently ignore its
+    events after an emulator reboot. Android's own ``input`` command survives
+    that device renumbering, so use it for discrete clicks. Keep the raw pipe
+    for gestures that need simultaneous fingers or intermediate move events.
+    """
+    ex, ey = _dev_xy(x, y)
+    _mark(ex, ey)
+    duration = max(0, int(round(hold * 1000)))
+    if duration >= 80:
+        code, _out, err = _adb("shell", "input", "touchscreen", "swipe",
+                               str(ex), str(ey), str(ex), str(ey), str(duration), timeout=5)
+    else:
+        code, _out, err = _adb("shell", "input", "touchscreen", "tap",
+                               str(ex), str(ey), timeout=5)
+    if code != 0:
+        raise DeviceError(err.decode(errors="replace").strip() or "ADB tap failed")
+    _touched()
+
+
+def tap_path(points):
+    """Replay many deployment points through one reliable Android shell.
+
+    A single ADB process avoids the large per-tap desktop overhead while every
+    point remains an independent Android input gesture. This is used only for
+    a recorded long troop-pouring path.
+    """
+    converted = [_dev_xy(x, y) for x, y in points]
+    if not converted:
+        return
+    for ex, ey in converted:
+        _mark(ex, ey)
+    # A small gap lets the game consume each independent down/up pair. Without
+    # it, Android can dispatch a long burst faster than Clash's render/input
+    # loop and coalesce or drop deployment taps.
+    script = "; ".join(f"input touchscreen tap {ex} {ey}; sleep 0.045" for ex, ey in converted)
+    code, _out, err = _adb("shell", script, timeout=max(10, len(converted) * 0.20))
+    if code != 0:
+        raise DeviceError(err.decode(errors="replace").strip() or "ADB deployment path failed")
+    _touched()
 
 
 def drag(x1, y1, x2, y2, duration=0.5, hold_end=0.2, steps=20):
-    """Press at (x1, y1), move smoothly to (x2, y2), wait, release (e.g. to scroll a list)."""
-    touch_down(x1, y1)
-    try:
-        for i in range(1, steps + 1):
-            t = i / steps
-            touch_move(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t)
-            time.sleep(duration / steps)
-        time.sleep(hold_end)
-    finally:
-        touch_up()
+    """Reliable single-finger swipe through Android's input service."""
+    ex1, ey1 = _dev_xy(x1, y1)
+    ex2, ey2 = _dev_xy(x2, y2)
+    _mark(ex1, ey1)
+    _mark(ex2, ey2)
+    milliseconds = max(1, int(round((duration + hold_end) * 1000)))
+    code, _out, err = _adb("shell", "input", "touchscreen", "swipe",
+                           str(ex1), str(ey1), str(ex2), str(ey2), str(milliseconds), timeout=8)
+    if code != 0:
+        raise DeviceError(err.decode(errors="replace").strip() or "ADB swipe failed")
+    _touched()
 
 
 def pinch(r_from, r_to, seconds=0.5, steps=12):
@@ -625,18 +816,28 @@ def pinch(r_from, r_to, seconds=0.5, steps=12):
             _finger_move(0, cx - r, cy)
             _finger_move(1, cx + r, cy)
             time.sleep(seconds / steps)
-        time.sleep(0.15)
+        time.sleep(0.10)
     finally:
         _finger_up(1)
         _finger_up(0)
 
 
 def zoom_out(steps=10):
-    """Zoom the village all the way out (the same job as Ctrl + scroll down on the screen)."""
+    """Zoom the village all the way out with the original ADB pinch fallback."""
     mx = _input.max_x
-    for _ in range(2 if steps >= 6 else 1):
-        pinch(int(mx * 0.32), int(mx * 0.05))
-        time.sleep(0.25)
+    # Higher saved strength must also mean more work in ADB mode.  Previously
+    # every value >= 10 was capped at three passes, so increasing the setting
+    # did not visibly zoom any farther.
+    # Five centred closing-pinches make the home camera deterministic before a
+    # recorded deployment. Four passes could occasionally stop one level short
+    # on a freshly returned or animated village.
+    passes = 5 if steps >= 12 else (3 if steps >= 10 else (2 if steps >= 6 else 1))
+    for _ in range(passes):
+        # Keep all five passes but send a shorter smooth gesture.  This reaches
+        # the same camera limit with fewer raw move events and less animation
+        # waiting than the former 0.5 s / 12-step gesture.
+        pinch(int(mx * 0.32), int(mx * 0.05), seconds=0.32, steps=8)
+        time.sleep(0.12)
 
 
 def zoom_wheel(delta):

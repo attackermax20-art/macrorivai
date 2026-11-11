@@ -153,8 +153,10 @@ class SystemMonitor(tk.Toplevel):
         self._alpha = float(config.get("monitor_alpha") or 0.78)
         self.attributes("-alpha", self._alpha)          # see-through card: the game shows through it
         self._font_small = tkfont.Font(family="Segoe UI", size=9, weight="bold")
-        self.sampler = Sampler()
-        self.sampler.start()
+        # The hidden monitor must be truly idle.  Starting its sampler here
+        # used to launch a PowerShell temperature query every six seconds even
+        # when the user had the monitor switched off.
+        self.sampler = None
         self.folded = bool(config.get("monitor_folded"))
         self.canvas = tk.Canvas(self, bg=KEY, highlightthickness=0, width=WIDTH, height=10)
         self.canvas.pack()
@@ -174,6 +176,9 @@ class SystemMonitor(tk.Toplevel):
     # ---------- show / hide ----------
     def set_visible(self, on):
         if on and not self._shown:
+            if self.sampler is None:
+                self.sampler = Sampler()
+                self.sampler.start()
             self._shown = True
             self._draw()
             self.deiconify()
@@ -184,7 +189,8 @@ class SystemMonitor(tk.Toplevel):
             self.withdraw()
 
     def close(self):
-        self.sampler.stop()
+        if self.sampler is not None:
+            self.sampler.stop()
         self.destroy()
 
     # ---------- move ----------
@@ -361,7 +367,7 @@ class SystemMonitor(tk.Toplevel):
                 self._round(c, x0 + 2, 30, x0 + 2 + fill, 33, 1, fill=color, outline="")
 
     def _draw(self):
-        d = self.sampler.data
+        d = self.sampler.data if self.sampler is not None else {}
         c = self.canvas
         c.delete("all")
         if not d:

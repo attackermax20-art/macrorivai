@@ -1,4 +1,4 @@
-"""Treasure Hunt event (Settings > Halloween Event). Works with the event and without it.
+"""Treasure Hunt helper (Settings > Automation). Works with the event and without it.
 
 While the event runs, a battle that found a chest ends on a result screen with a green 'Claim Reward' button
 (instead of 'Return Home'). Then the chest has to be tapped a few times, an item screen shows with 'Continue',
@@ -18,9 +18,10 @@ CONTINUE_POINT = "Treasure_continue"
 CHEST_POINT = "Treasure_chest"
 STAGES = ("treasure_claim", "treasure_continue")
 CHEST_WAIT = 2.0          # seconds for the chest screen to come up after Claim Reward
-TAP_EVERY = 0.5           # seconds between chest taps
-TAPS = 4                  # the chest opens after 4 taps in a row (one hammer each); Continue then shows
-RETRIES = 2               # if Continue still does not show, 4 more taps - a couple of times at most
+TAP_EVERY = 0.8           # interval between the first chest taps
+LAST_TAP_WAIT = 2.0       # the opening animation starts on the final required hit
+TAPS = 4                  # make four initial hammer hits before looking for Continue
+EXTRA_TAPS = 8            # if it is not open yet, retry one hit at a time (bounded for safety)
 MORE_ITEMS = 3            # a reward screen can be followed by another one
 
 
@@ -34,6 +35,14 @@ def ready():
 
 def claim_visible():
     return ready() and detect.find_snip(CLAIM_SNIP)[0]
+
+
+def _wait(seconds, check):
+    """Responsive wait: keep honoring Stop/Pause while an animation is playing."""
+    end = time.time() + seconds
+    while time.time() < end:
+        check()
+        time.sleep(min(0.1, max(0.0, end - time.time())))
 
 
 def _continue(check):
@@ -58,25 +67,31 @@ def collect(check):
     log.log("Treasure Hunt: claiming the chest")
     if not verify.click(CLAIM_POINT, check, label="Claim Reward", snip=CLAIM_SNIP):
         return False
-    end = time.time() + CHEST_WAIT
-    while time.time() < end:
-        check()
-        time.sleep(0.2)
+    _wait(CHEST_WAIT, check)
     taps = 0
-    for _round in range(1 + RETRIES):
-        for _i in range(TAPS):
-            if detect.find_snip(CONTINUE_SNIP)[0]:
-                break
-            check()
-            mouse.click_point(CHEST_POINT)               # one hammer hit per tap
-            taps += 1
-            time.sleep(TAP_EVERY)
-        if _continue(check):
-            log.log(f"Treasure Hunt: chest tapped {taps}x")
-            break
-    else:
+    # Exactly four initial hits.  The first three are spaced by 0.8 s; after the
+    # fourth, allow two full seconds for the chest-opening animation.
+    for i in range(TAPS):
+        check()
+        mouse.click_point(CHEST_POINT)
+        taps += 1
+        _wait(LAST_TAP_WAIT if i == TAPS - 1 else TAP_EVERY, check)
+
+    # Do not spend another long detection timeout before retrying.  If Continue
+    # is not visible after the animation wait, add one hit, wait for animation,
+    # and check again.  Once visible, _continue handles and clicks it.
+    extra = 0
+    while not detect.find_snip(CONTINUE_SNIP)[0] and extra < EXTRA_TAPS:
+        check()
+        mouse.click_point(CHEST_POINT)
+        taps += 1
+        extra += 1
+        _wait(LAST_TAP_WAIT, check)
+
+    if not detect.find_snip(CONTINUE_SNIP)[0] or not _continue(check):
         log.log("Treasure Hunt: the item screen (Continue) did not show")
         return False
+    log.log(f"Treasure Hunt: chest tapped {taps}x")
     history.event("🧰", "Treasure chest", "claimed")
     log.log("Treasure Hunt: chest claimed")
     return True

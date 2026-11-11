@@ -20,7 +20,7 @@ def _arg(name):
 
 
 # One more LDPlayer = one more copy of the app: `main.py --instance NAME --device emulator-5556 --slot 1`.
-# Each has its own settings (profiles/NAME.json), logs, history and recordings; it works through ADB only.
+# Each has its own settings (profiles/NAME.json), logs, history, recordings and selected input mode.
 def _safe(text):
     return re.sub(r'[\\/:*?"<>|]', "", text or "").strip()
 
@@ -28,6 +28,7 @@ def _safe(text):
 # A bot is known by its LDPlayer's ADB device (emulator-5558), never by the LDPlayer's name: you can rename an
 # LDPlayer and the bot, its settings, history and recordings stay the same. LABEL is just the name to show.
 DEVICE_ARG = _arg("--device")
+INPUT_MODE = (_arg("--input-mode") or "").strip().lower()
 INSTANCE = _safe(DEVICE_ARG) if (_arg("--instance") and DEVICE_ARG) else _safe(_arg("--instance"))
 LABEL = (_arg("--label") or _arg("--instance") or "").strip()
 SLOT = int(_arg("--slot") or 0)
@@ -36,13 +37,14 @@ SETTINGS_PATH = os.path.join(ROOT, "profiles", INSTANCE + ".json") if INSTANCE e
 # setting - snips, click points, loot targets, attack, fast forward, events, sounds... - follows the main app,
 # so whatever the main app has, the other bots have too.
 PER_BOT_KEYS = frozenset((
-    "device", "device_chosen", "adb_mode", "stats_total", "stats_last_run", "start_preset",
+    "device", "device_chosen", "adb_mode", "game_region", "stats_total", "stats_last_run", "start_preset",
     "pc_off_on_stop", "pc_off_on_error", "auto_shutdown_pc", "monitor_on", "monitor_pos", "monitor_alpha", "monitor_pin", "monitor_folded"))
 
 DEFAULTS = {
     "adb_path": r"C:\LDPlayer\LDPlayer9\adb.exe",
     "device": "emulator-5554",
     "hide_snips": False,         # the copy for other people: no Snips / Click Points pages, no debug button
+    "tutorial_completed": False, # first-time walkthrough tutorial
     "device_chosen": True,       # False in the package for other people: the first run picks the right LDPlayer
     "screen_w": 1280,
     "screen_h": 720,
@@ -58,13 +60,14 @@ DEFAULTS = {
     "close_ld_on_stop": False,   # close this bot's LDPlayer (only its own, found by its ADB device) when the bot stops by itself
     "start_preset": "",          # the Start window preset this bot used last (presets: start_presets.json)
     "fast_forward": True,    # tap the 1x speed button once in every battle (plays at 2x)
+    "end_stalled_battle": True,  # surrender if a valid destruction percentage stays unchanged for 20 seconds
     "sounds": True,           # beeps: target found, recording saved, emergency stop
     "show_overlays": True,   # loot numbers / wall labels drawn on the screen (off for extra LDPlayers)
-    "adb_mode": False,    # background mode: look at the game and touch it over ADB (LDPlayer may be covered)
+    "adb_mode": True,     # default: background mode; turning it off confirms the visible game area before Start
     "min_gold": 1_000_000,
     "min_elixir": 1_000_000,
     "min_dark": 0,
-    "zoom_out_steps": 10,  # Ctrl+scroll notches on the home village before attacking
+    "zoom_out_steps": 12,  # zoom-out strength before attacking (ADB pinch passes or Ctrl+wheel fallback)
     "auto_end_enabled": True,  # surrender at auto_end_percent destruction, then Return Home
     "auto_end_percent": 50,
     "no_end_gold": 0,        # don't auto end when the base has at least this much (0 = ignore)
@@ -86,18 +89,15 @@ DEFAULTS = {
     "auto_shutdown_pc": False,   # also turn the PC off (60 s warning, cancel with: shutdown /a)
     "pc_off_on_stop": False,     # turn the PC off when the bot stops by itself (loot reached, error...)
     "popups": ["star_bonus"],    # snips of popups to close (plus any snip named popup_...)
-    "reward_enabled": False,     # event: 'Pick a Reward' cards during battle (Settings > Update)
-    "reward_prefer": "loot",     # "loot" or "troops"
-    "reward_troops": "",         # favourite troops, comma separated, best first
-    "reward_fallback": "most",
-    "reward_loot_types": ["gold", "elixir"],   # loot cards worth taking (never Dark, never a Full! one)
     "treasure_enabled": True,    # event: Treasure Hunt (Claim Reward -> tap the chest -> Continue); harmless when no event
+    "event_extra_troops_enabled": False,  # per-run Start toggle: skip the first base before reading loot
     "leftovers_enabled": False,  # after the recording, deploy troops still left in the troop bar
-    "leftovers_path": None,      # [[rx, ry], ...] drag path for leftovers (Settings > Update)
+    "leftovers_path": None,      # [[rx, ry], ...] drag path for leftovers (Settings > Automation)
+    "leftovers_points_mode": False,  # True = independent click spots; never interpolate between them
     "leftovers_drag_sec": 1.5,   # seconds per drag along the path
     "leftovers_repeats": 5,      # drags per card at most   # no loot and none from the list: "most" troops or "first" card
     "wall_upgrade_enabled": False,
-    "wall_confirm_check": False,   # check the total in the Upgrade Walls window before Okay (off for now)
+    "wall_confirm_check": True,    # legacy setting; final wall total is always checked before Okay
     "wall_min_gold": 0,     # upgrade walls with gold when my gold is at least this (0 = off)
     "wall_min_elixir": 0,   # upgrade walls with elixir when my elixir is at least this (0 = off)
     "wall_mode": "any",     # "any": each resource on its own amount · "all": only when every set amount is met
@@ -105,6 +105,9 @@ DEFAULTS = {
     "points": {},  # name -> {"rel": [rx, ry] of game area, "file": thumbnail}
     "wall_grid": None,  # {"x", "y", "w", "h", "rows", "split_pct"} in emulator pixels
     "active_attack": "4 valk eq",  # folder name inside attacks_dir
+    # Manually calibrated debug troop-card boxes. Values are relative to the
+    # current game area so they survive emulator moves and resizes.
+    "attack_slot_box_overrides": {},
     "attacks_dir": os.path.join(ROOT, "attacks"),
 }
 
@@ -119,8 +122,7 @@ def _merge(defaults, loaded):
 
 
 def _instance_setup(data):
-    """An extra LDPlayer's settings: it follows the main app's snips / click points, always uses ADB, has no
-    screen overlays, never turns the PC off (the others may still be working)."""
+    """An extra LDPlayer follows shared automation settings but keeps its device, input mode and live window area."""
     try:
         with open(MAIN_SETTINGS, "r", encoding="utf-8") as f:
             main = json.load(f)
@@ -132,7 +134,11 @@ def _instance_setup(data):
     dev = _arg("--device")
     if dev:
         data["device"] = dev
-    data.update(adb_mode=True, pc_off_on_stop=False, pc_off_on_error=False, auto_shutdown_pc=False)
+    if INPUT_MODE in ("adb", "screen"):
+        data["adb_mode"] = INPUT_MODE == "adb"
+    elif not os.path.exists(SETTINGS_PATH):
+        data["adb_mode"] = True
+    data.update(pc_off_on_stop=False, pc_off_on_error=False, auto_shutdown_pc=False)
     if not os.path.exists(SETTINGS_PATH):            # first start of this profile: its own numbers
         data.update(stats_total={"seconds": 0.0, "attacks": 0, "walls": 0}, stats_last_run=None)
         if main.get("active_attack"):
@@ -239,4 +245,13 @@ def update(**changes):
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, SETTINGS_PATH)
+        return copy.deepcopy(_data)
+
+
+def runtime_update(**changes):
+    """Change live geometry/state without writing on every window resize tick."""
+    global _data
+    load()
+    with _lock:
+        _data.update(copy.deepcopy(changes))
         return copy.deepcopy(_data)

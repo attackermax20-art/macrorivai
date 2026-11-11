@@ -87,10 +87,37 @@ def _number_from_mask(mask):
     return _read_number(_prep(mask))
 
 
+def _read_number_raw(crop):
+    """OCR a number directly when the colour/shape filter found no usable digits."""
+    if crop is None or crop.size == 0:
+        return None
+    big = cv2.resize(crop, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+    res = vision.reader().readtext(big, detail=1, paragraph=False, allowlist="0123456789 ",
+                                   text_threshold=0.5, low_text=0.3)
+    res.sort(key=lambda r: min(p[0] for p in r[0]))
+    value = re.sub(r"\D", "", "".join(r[1] for r in res))
+    return int(value) if value else None
+
+
 def read_number_area(bgr):
     """A single number in its own snip area (e.g. your home Gold) -> int or None."""
     mask, pos = _digit_mask(bgr)
-    return _number_from_mask(mask) if pos else None
+    if not pos:
+        return _read_number_raw(bgr)
+    value = _number_from_mask(mask)
+    # A nearly vertical highlight at the left edge of a partly empty storage bar
+    # can look exactly like a leading 1 (102 345 -> 1 102 345).  Cross-check only
+    # this suspicious seven-plus-digit shape against OCR of the unmasked pixels.
+    # Requiring the OCR value to be the exact suffix makes this correction narrow:
+    # genuine values such as 1 102 345 remain untouched when both readers agree.
+    text = str(value) if value is not None else ""
+    if len(text) >= 7 and text.startswith("1"):
+        raw = _read_number_raw(bgr)
+        raw_text = str(raw) if raw is not None else ""
+        extra = len(text) - len(raw_text)
+        if 1 <= extra <= 2 and text.endswith(raw_text):
+            return raw
+    return value
 
 
 def read_percent(bgr):
@@ -129,7 +156,7 @@ def read_loot(bgr, layout=None):
     rh = bgr.shape[0] / 3
     for i, (name, crop) in enumerate(zip(ROWS, _row_crops(bgr))):
         mask, pos = _digit_mask(crop)
-        out[name] = _number_from_mask(mask) if pos else None
+        out[name] = _number_from_mask(mask) if pos else _read_number_raw(crop)
         if layout is not None and pos:
             layout[name] = (i * rh + pos[0], pos[1])
     return out

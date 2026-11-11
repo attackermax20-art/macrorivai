@@ -8,6 +8,7 @@ from . import config, launcher, log
 DEFAULT_FOLDERS = [
     r"C:\LDPlayer\LDPlayer9", r"C:\Program Files\LDPlayer\LDPlayer9", r"C:\Program Files (x86)\LDPlayer\LDPlayer9",
     r"D:\LDPlayer\LDPlayer9", r"E:\LDPlayer\LDPlayer9", r"C:\LDPlayer\LDPlayer4", r"D:\LDPlayer\LDPlayer4",
+    r"C:\leidian\LDPlayer9", r"D:\leidian\LDPlayer9", r"E:\leidian\LDPlayer9",
 ]
 
 

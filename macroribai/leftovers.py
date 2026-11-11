@@ -1,20 +1,35 @@
-"""Deploy leftover troops after the recorded attack (event helper, Settings > Update).
+"""Count and deploy troop/spell leftovers after a recorded attack.
 
-Reward troops are added at the FRONT of the troop bar, which shifts every card and makes the
-recording tap the wrong slots. So after the recording, look at the bar: a coloured card still has
-something to deploy, a grey card is used up, a green (map) slot is empty. Each coloured card is
-tapped and then held down on the deploy spot the recording used first.
+Only the white ``xN`` labels at the TOP of troop and spell cards are numeric counts. Hero level
+badges live at the bottom of their cards and must never be added to the remaining-unit total.
+Heroes are checked separately by card state; this helper does not treat a hero level as a troop.
 """
+import re
+import random
+import threading
 import time
 
 import cv2
 import numpy as np
-from . import attacks, config, device, log, mouse, snips
+from . import attacks, config, device, digits, log, loot, mouse, snips, vision
 
 BAR_SNIP = "troop_bar"
 SLOTS = 11            # card slots across the bar
 HOLD = 2.0            # seconds to hold on the deploy spot per try
 TRIES = 3             # holds per card before giving up on it
+DEPLOY_BATCH = 4      # four rapid independent placements before the next batch
+COUNT_TOP = 0.30      # xN labels are in this top band; hero levels are below it
+COUNT_GAP = 0.018     # horizontal gap (fraction of bar width) separating two card labels
+EVENT_COUNT = 24
+EVENT_LEFT_LIMIT = 0.38
+_event_card = [None]  # {count, rel_x}; remembered from the first skipped enemy base
+_deploying = threading.Event()
+_deploy_lock = threading.Lock()
+
+
+def is_deploying():
+    """True while normal or Debug leftover deployment still owns the input path."""
+    return _deploying.is_set()
 
 
 def bar_box():
@@ -46,6 +61,308 @@ def scan(box=None):
         crop = img[int(h * 0.1):int(h * 0.9), max(0, cx - half):cx + half]
         out.append((i, (x + cx, y + h // 2), slot_state(crop)))
     return out
+
+
+def _number_groups(mask, gap):
+    """Return component groups separated by a card-sized horizontal gap."""
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
+    components = []
+    for i in range(1, n):
+        x, y, w, h, area = stats[i]
+        if area >= 3:
+            components.append((x, y, w, h, i))
+    components.sort(key=lambda item: item[0])
+    groups = []
+    for component in components:
+        x, _y, w, _h, _i = component
+        if not groups or x - (groups[-1][-1][0] + groups[-1][-1][2]) > gap:
+            groups.append([component])
+        else:
+            groups[-1].append(component)
+    return groups, labels
+
+
+def counted_cards_from_image(bgr, screen_box=(0, 0, 1, 1)):
+    """Read positive top ``xN`` labels as [{count, centre, rel_x}].
+
+    The cropped top band deliberately excludes bottom hero/spell/troop level badges. ``grouped=False``
+    is correct here because compact card counts have no thousands separators.
+    """
+    if bgr is None or not getattr(bgr, "size", 0):
+        return []
+    h, w = bgr.shape[:2]
+    top_h = max(12, min(h, int(round(h * COUNT_TOP))))
+    mask, _position = loot._digit_mask(bgr[:top_h])
+    groups, labels = _number_groups(mask, max(8, int(round(w * COUNT_GAP))))
+    sx, sy, sw, sh = screen_box
+    cards = []
+    for group in groups:
+        x0 = min(c[0] for c in group)
+        y0 = min(c[1] for c in group)
+        x1 = max(c[0] + c[2] for c in group)
+        y1 = max(c[1] + c[3] for c in group)
+        group_mask = np.zeros((y1 - y0, x1 - x0), dtype=np.uint8)
+        for _x, _y, _cw, _ch, label in group:
+            group_mask[labels[y0:y1, x0:x1] == label] = 255
+        cleaned = digits.trim_junk(group_mask)
+        # The troop-bar snip can clip the very top row of an outlined digit by one pixel. The
+        # second independent event read plus exact x24/left-position check guards that case.
+        value, confident = digits.read(cleaned, min_score=0.48, grouped=False)
+        if not confident or value is None or not 0 < value <= 999:
+            continue
+        rel_x = ((x0 + x1) / 2) / max(1, w)
+        cards.append({
+            "count": value,
+            # The label sits inside the upper part of its own card; its x is a safe selection x.
+            "centre": (int(sx + rel_x * sw), int(sy + sh * 0.55)),
+            "rel_x": float(rel_x),
+        })
+    return sorted(cards, key=lambda card: card["rel_x"])
+
+
+def scan_counts(box=None, fresh=False):
+    """Read remaining numeric troop/spell counts. Hero levels are outside the sampled band."""
+    box = box or bar_box()
+    if not box:
+        return []
+    x, y, w, h = box
+    img = cv2.cvtColor(np.array(device.grab((x, y, x + w, y + h), fresh=fresh)), cv2.COLOR_RGB2BGR)
+    return counted_cards_from_image(img, box)
+
+
+def counts_for_boxes(cards, boxes):
+    """Return one top ``xN`` count per screen-space box, or ``None``.
+
+    ``counted_cards_from_image`` already excludes bottom hero/level badges. Matching
+    by the detected label's screen x keeps this independent of fixed slot spacing.
+    """
+    out = []
+    for x, _y, w, _h in boxes:
+        centre = x + w / 2
+        inside = [card for card in cards if x <= card["centre"][0] <= x + w]
+        chosen = min(inside, key=lambda card: abs(card["centre"][0] - centre)) if inside else None
+        out.append(chosen["count"] if chosen else None)
+    return out
+
+
+def card_boxes_from_image(bgr, screen_box=(0, 0, 1, 1)):
+    """Detect occupied card rectangles from the full troop bar.
+
+    The strong near-vertical card borders determine each left/right edge. The
+    saved troop-bar snip already spans the common card height, while a real
+    card's lower frame is continuous and an empty battlefield slot is dashed.
+    No fixed slot index, gap, or scenery colour is used.
+    """
+    if bgr is None or not getattr(bgr, "size", 0):
+        return []
+    h, w = bgr.shape[:2]
+    if h < 40 or w < 100:
+        return []
+    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    edges = cv2.Canny(gray, 60, 160)
+    projection = (edges > 0).sum(axis=0)
+    strong = np.flatnonzero(projection >= max(18, int(round(h * 0.30))))
+    clusters = []
+    for x in strong.tolist():
+        if not clusters or x - clusters[-1][-1] > 3:
+            clusters.append([x])
+        else:
+            clusters[-1].append(x)
+    lines = [max(group, key=lambda x: int(projection[x])) for group in clusters]
+
+    expected = max(36.0, (w / SLOTS) * 0.90)
+    min_width, max_width = expected * 0.72, expected * 1.23
+    candidates = []
+    for i, x0 in enumerate(lines):
+        for x1 in lines[i + 1:]:
+            width = x1 - x0 + 1
+            if width < min_width:
+                continue
+            if width > max_width:
+                break
+            score = float(projection[x0] + projection[x1] - abs(width - expected) * 2.0)
+            candidates.append((score, x0, x1))
+    pairs = []
+    for _score, x0, x1 in sorted(candidates, reverse=True):
+        # Neighbouring cards may share one detected border pixel.
+        if any(not (x1 <= left or x0 >= right) for left, right in pairs):
+            continue
+        pairs.append((x0, x1))
+    pairs.sort()
+    if not pairs:
+        return []
+
+    # The first pass reliably finds card starts, but an artwork edge inside a
+    # wide spell card can look like its right border. Refine every right edge
+    # to the last strong boundary before the next card starts. For the final
+    # occupied card, allow a wider card and stop at its last solid boundary;
+    # dashed empty-slot borders are weaker and do not qualify.
+    starts = [left for left, _right in pairs]
+    solid_lines = [x for x in lines if projection[x] >= h * 0.40]
+    refined = []
+    for index, left in enumerate(starts):
+        limit = starts[index + 1] - 4 if index + 1 < len(starts) else left + expected * 1.75
+        rights = [x for x in solid_lines if left + min_width <= x <= limit]
+        refined.append((left, max(rights) if rights else pairs[index][1]))
+    pairs = refined
+
+    common_top = 0
+    common_bottom = h - 1
+
+    def longest_run_with_small_gaps(values, max_gap=2):
+        indices = np.flatnonzero(values)
+        if not indices.size:
+            return 0
+        current_start = previous = int(indices[0])
+        best = 1
+        for value in indices[1:]:
+            value = int(value)
+            if value - previous > max_gap + 1:
+                current_start = value
+            previous = value
+            best = max(best, previous - current_start + 1)
+        return best
+    sx, sy, _sw, _sh = screen_box
+    found = []
+    for x0, x1 in pairs:
+        x, width = x0, x1 - x0 + 1
+        crop = bgr[common_top:common_bottom + 1, x:x + width]
+        crop_edges = edges[common_top:common_bottom + 1, x:x + width]
+        bottom_band = crop_edges[max(0, crop_edges.shape[0] - 15):]
+        bottom_columns = (bottom_band > 0).any(axis=0)
+        solid_bottom = longest_run_with_small_gaps(bottom_columns)
+        # Real troop, siege, hero, and spell cards all have a solid lower
+        # frame. Empty deployment slots deliberately use a dashed outline.
+        # This remains stable across forest, snow, stadium, and other scenery.
+        occupied = solid_bottom >= width * 0.68
+        if crop.size and occupied:
+            found.append((int(sx + x), int(sy + common_top), int(width),
+                          int(common_bottom - common_top + 1)))
+    return found
+
+
+def _explicit_x_count(crop):
+    """Read only a literal top ``xN`` label; plain hero/upgrade levels are rejected.
+
+    EasyOCR is used only to prove that an ``x`` prefix is present. The existing
+    fast digit templates then supply the value, preserving repeated narrow
+    digits such as ``x11`` that general OCR can collapse to ``x1``.
+    """
+    if crop is None or not getattr(crop, "size", 0):
+        return None
+    h = crop.shape[0]
+    candidates = []
+    prefix_seen = False
+    # The shallow first crop keeps bottom level badges out and preserves narrow
+    # repeated digits such as x11. The second pass is a fallback for clipped text.
+    for fraction, scale in ((0.22, 3), (0.30, 2)):
+        top = crop[:max(12, int(round(h * fraction)))]
+        big = cv2.resize(top, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+        for _quad, text, confidence in vision.reader().readtext(
+                big, detail=1, paragraph=False, allowlist="xX0123456789"):
+            match = re.search(r"[xX]\s*(\d{1,3})", text or "")
+            # General OCR can score the narrow game-font x11 quite low even
+            # when the literal prefix is correct. The independent fast digit
+            # templates below must also recognize the number, so this prefix
+            # gate can safely be permissive without accepting hero levels.
+            if match and float(confidence) >= 0.15:
+                prefix_seen = True
+                digits_text = match.group(1)
+                value = int(digits_text)
+                if 0 < value <= 999:
+                    candidates.append((len(digits_text), float(confidence), value))
+        if candidates:
+            break
+    if not prefix_seen:
+        return None
+    fast = counted_cards_from_image(crop, (0, 0, crop.shape[1], crop.shape[0]))
+    if fast:
+        # The top label is normally the only accepted group. If edge artwork
+        # survives the mask, the rightmost group is the real top-right count.
+        return fast[-1]["count"]
+    return max(candidates)[2] if candidates else None
+
+
+def scan_card_boxes(box=None, fresh=False):
+    """Detect all occupied troop-bar cards and their explicit top xN counts."""
+    box = box or bar_box()
+    if not box:
+        return []
+    x, y, w, h = box
+    bgr = cv2.cvtColor(np.array(device.grab((x, y, x + w, y + h), fresh=fresh)), cv2.COLOR_RGB2BGR)
+    boxes = card_boxes_from_image(bgr, box)
+    out = []
+    for card_box in boxes:
+        bx, by, bw, bh = card_box
+        crop = bgr[by - y:by - y + bh, bx - x:bx - x + bw]
+        out.append({"box": card_box, "count": _explicit_x_count(crop)})
+    return out
+
+
+def troop_cards_before_heroes(cards):
+    """Return numbered troop cards to the left of the hero block.
+
+    A siege card plus the heroes form a run of cards without a top ``xN``.
+    A later numbered run is spells, so it and everything after the hero block
+    must remain untouched. If no later numbered card exists, every visible
+    top count is necessarily still on the troop side and is safe to deploy.
+    """
+    boundary = len(cards)
+    index = 0
+    while index < len(cards):
+        if cards[index].get("count") is not None:
+            index += 1
+            continue
+        end = index
+        while end < len(cards) and cards[end].get("count") is None:
+            end += 1
+        has_number_after = any(card.get("count") is not None for card in cards[end:])
+        if end - index >= 2 and has_number_after:
+            boundary = index
+            break
+        index = end
+    return [card for card in cards[:boundary] if card.get("count") is not None]
+
+
+def scan_troop_counts(box=None, fresh=False):
+    """Numbered leftover troop cards only; heroes and everything right of them are excluded."""
+    box = box or bar_box()
+    if not box:
+        return []
+    x, _y, w, _h = box
+    cards = scan_card_boxes(box, fresh=fresh)
+    for card in cards:
+        bx, by, bw, bh = card["box"]
+        centre_x = bx + bw // 2
+        card["centre"] = (centre_x, by + bh // 2)
+        card["rel_x"] = (centre_x - x) / max(1, w)
+    return troop_cards_before_heroes(cards)
+
+
+def clear_event():
+    _event_card[0] = None
+
+
+def event_seen():
+    return _event_card[0] is not None
+
+
+def detect_event_troop(expected=EVENT_COUNT, check=None):
+    """Confirm the left-side event ``x24`` twice and remember its relative card position."""
+    check = check or (lambda: None)
+    reads = []
+    for attempt in range(2):
+        check()
+        cards = [card for card in scan_counts(fresh=True)
+                 if card["count"] == expected and card["rel_x"] <= EVENT_LEFT_LIMIT]
+        reads.append(cards[0] if cards else None)
+        if attempt == 0:
+            time.sleep(0.15)
+    first, second = reads
+    if not first or not second or abs(first["rel_x"] - second["rel_x"]) > 0.035:
+        return None
+    _event_card[0] = {"count": expected, "rel_x": (first["rel_x"] + second["rel_x"]) / 2}
+    return dict(_event_card[0])
 
 
 def deploy_spot(folder):
@@ -81,7 +398,7 @@ def _hold(x, y, seconds, check):
 
 
 def path_screen():
-    """The recorded deploy path (Settings > Update) as screen points, or None."""
+    """The recorded deploy path (Settings > Automation) as screen points, or None."""
     rel = config.get("leftovers_path")
     region = config.get("game_region")
     if not rel or not region or len(rel) < 2:
@@ -105,6 +422,151 @@ def _drag_path(pts, seconds, check):
                 time.sleep(dur / steps)
     finally:
         mouse.release()                         # always let go
+
+
+def _sample_path(points, count):
+    """Spread exactly ``count`` independent deployment taps over the full saved route by distance."""
+    if count <= 0 or not points:
+        return []
+    if len(points) == 1:
+        return [points[0]] * count
+    segments = []
+    total = 0.0
+    for (ax, ay), (bx, by) in zip(points, points[1:]):
+        length = float(np.hypot(bx - ax, by - ay))
+        if length > 0:
+            segments.append((total, total + length, (ax, ay), (bx, by)))
+            total += length
+    if not segments:
+        return [points[0]] * count
+
+    sampled = []
+    for i in range(count):
+        target = total * i / max(1, count - 1)
+        start, end, (ax, ay), (bx, by) = next(
+            (segment for segment in segments if target <= segment[1]), segments[-1])
+        ratio = 0.0 if end == start else (target - start) / (end - start)
+        sampled.append((int(round(ax + (bx - ax) * ratio)), int(round(ay + (by - ay) * ratio))))
+    return sampled
+
+
+def _spread_near_spot(spot, count, region):
+    """Fallback scatter along the nearest battlefield edge instead of stacking every tap on one point."""
+    if count <= 0:
+        return []
+    if count == 1 or not region:
+        return [spot] * count
+    gx, gy, gw, gh = region
+    x, y = spot
+    # A recorded troop drop is normally beside one edge of the deployable base.
+    # Spread parallel to that nearest edge so taps remain near the known-valid
+    # deployment line rather than wandering into the protected centre.
+    horizontal = min(y - gy, gy + gh - y) <= min(x - gx, gx + gw - x)
+    half_span = max(55, min(150, int(min(gw, gh) * 0.11)))
+    pad = 12
+    if horizontal:
+        start = (max(gx + pad, x - half_span), y)
+        end = (min(gx + gw - pad, x + half_span), y)
+    else:
+        start = (x, max(gy + pad, y - half_span))
+        end = (x, min(gy + gh - pad, y + half_span))
+    return _sample_path([start, end], count)
+
+
+def _random_saved_spots(points, count, rng=None):
+    """Choose exactly ``count`` saved click spots in shuffled cycles without inventing coordinates."""
+    if count <= 0 or not points:
+        return []
+    rng = rng or random.SystemRandom()
+    unique = list(dict.fromkeys((int(x), int(y)) for x, y in points))
+    chosen = []
+    while len(chosen) < count:
+        cycle = list(unique)
+        rng.shuffle(cycle)
+        chosen.extend(cycle[:count - len(chosen)])
+    return chosen
+
+
+def _reliable_taps(points, check):
+    """Send rapid four-placement batches in both modes, preserving independent taps."""
+    if not points:
+        return
+    for start in range(0, len(points), DEPLOY_BATCH):
+        check()
+        batch = points[start:start + DEPLOY_BATCH]
+        if device.on():
+            device.tap_path(batch)
+        else:
+            for point in batch:
+                check()
+                mouse.click_xy(*point, hold=0.035)
+        # Keep batches visually near-simultaneous while giving the game one
+        # render/input slice before the next four placements.
+        time.sleep(0.06)
+
+
+def _same_card(cards, rel_x, expected=None, tolerance=0.055):
+    if not cards:
+        return None
+    # Emptying an event card can shift every later card one slot left. Prefer the
+    # original visible count wherever it moved before considering a nearby label.
+    if expected is not None:
+        # One emptied event card can move later cards about one slot left, but
+        # an equally numbered spell far to the right must never be selected.
+        exact = [card for card in cards if card["count"] == expected
+                 and abs(card["rel_x"] - rel_x) <= max(tolerance, 0.12)]
+        if exact:
+            return min(exact, key=lambda card: abs(card["rel_x"] - rel_x))
+    nearest = min(cards, key=lambda card: abs(card["rel_x"] - rel_x))
+    if abs(nearest["rel_x"] - rel_x) <= tolerance and (expected is None or nearest["count"] <= expected):
+        return nearest
+    return None
+
+
+def hero_status(box=None):
+    """Conservative hero deployment status, kept separate from numeric xN counts.
+
+    Grey middle cards have already been used/deployed. A coloured middle card with a bright ability
+    badge is an active deployed hero. Anything else is reported as unconfirmed; this function never
+    turns a hero level into a unit count and never clicks a hero based on an uncertain visual state.
+    """
+    box = box or bar_box()
+    if not box:
+        return {"deployed": 0, "unconfirmed": 0}
+    x, y, w, h = box
+    img = cv2.cvtColor(np.array(device.grab((x, y, x + w, y + h), fresh=True)), cv2.COLOR_RGB2BGR)
+    counted = counted_cards_from_image(img, box)
+    left = next((card for card in counted if card["rel_x"] <= EVENT_LEFT_LIMIT), None)
+    right = next((card for card in counted if card["rel_x"] > 0.55), None)
+    if not left or not right:
+        return {"deployed": 0, "unconfirmed": 0}
+
+    # In the event layout: event troop, siege, then heroes, then the first counted spell.
+    start = min(0.82, left["rel_x"] + 1.5 / SLOTS)   # skip the siege card after the event troop
+    end = max(start, right["rel_x"] - 0.50 / SLOTS)  # stop before the first counted spell card
+    deployed = unconfirmed = 0
+    for i in range(SLOTS):
+        rel = (i + 0.5) / SLOTS
+        if not start <= rel <= end:
+            continue
+        x0, x1 = int(i * w / SLOTS), int((i + 1) * w / SLOTS)
+        crop = img[:int(h * 0.82), x0:x1]
+        if crop.size == 0:
+            continue
+        state = slot_state(crop)
+        if state == "empty":
+            continue
+        if state == "used":
+            deployed += 1
+            continue
+        hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+        badge = ((hsv[:max(1, int(hsv.shape[0] * 0.55)), :max(1, int(hsv.shape[1] * 0.55)), 1] < 55) &
+                 (hsv[:max(1, int(hsv.shape[0] * 0.55)), :max(1, int(hsv.shape[1] * 0.55)), 2] > 205)).mean()
+        if badge >= 0.06:
+            deployed += 1
+        else:
+            unconfirmed += 1
+    return {"deployed": deployed, "unconfirmed": unconfirmed}
 
 
 def deploy_slots(slots, folder, check=None):
@@ -131,35 +593,69 @@ def deploy_slots(slots, folder, check=None):
     return done
 
 
-def deploy(folder, check=None):
-    """Deploy whatever is left in the troop bar. check() raises to stop / waits while paused.
-    Returns the number of cards deployed."""
+def _deploy(folder, check=None):
+    """Deploy positive xN troop cards before the hero block and verify each batch.
+
+    Siege, heroes, spells, and every card to the right of the heroes are deliberately untouched.
+    Returns the number of troop units removed from the bar.
+    """
     check = check or (lambda: None)
     box = bar_box()
-    path = path_screen()                 # your recorded drag path (fast for big troop counts)
+    path = path_screen()
     spot = None if path else deploy_spot(folder)
     if not box or not (path or spot):
         log.log("Leftovers: need the 'troop_bar' snip and a deploy path or recorded attack")
         return 0
-    tries = int(config.get("leftovers_repeats") or TRIES) if path else TRIES
-    ready = [s for s in scan(box) if s[2] == "ready"]
-    if not ready:
-        log.log("Leftovers: nothing left to deploy")
-        return 0
-    log.log(f"Leftovers: {len(ready)} card(s) still have troops - deploying")
-    done = 0
-    for i, centre, _ in ready:
-        for _try in range(tries):
+    cards = scan_troop_counts(box, fresh=True)
+    total_before = sum(card["count"] for card in cards)
+    if not cards:
+        log.log("Leftovers: no numbered troop units remain before the heroes")
+    else:
+        log.log(f"Leftovers: {total_before} troop unit(s) remain before the heroes across {len(cards)} card(s)")
+
+    for original in cards:
+        rel_x = original["rel_x"]
+        expected = original["count"]
+        for attempt in range(TRIES):
             check()
-            if scan(box)[i][2] != "ready":      # verify the card right before tapping it
+            current = _same_card(scan_counts(box, fresh=True), rel_x, expected=expected)
+            if not current:
                 break
-            mouse.click_xy(*centre)
-            time.sleep(0.2)
-            if path:
-                _drag_path(path, float(config.get("leftovers_drag_sec") or 1.5), check)
+            remaining = current["count"]
+            log.log(f"Leftovers: card {rel_x:.3f} has {remaining} remaining"
+                    + (f" (retry {attempt + 1}/{TRIES})" if attempt else ""))
+            mouse.click_xy(*current["centre"])
+            time.sleep(0.12)
+            if path and config.get("leftovers_points_mode"):
+                route = _random_saved_spots(path, remaining)
+            elif path:
+                route = _sample_path(path, remaining)
+                random.SystemRandom().shuffle(route)
             else:
-                _hold(*spot, HOLD, check)
-        if scan(box)[i][2] != "ready":
-            done += 1
-    log.log(f"Leftovers: deployed {done} card(s)")
-    return done
+                route = _spread_near_spot(spot, remaining, config.get("game_region"))
+                random.SystemRandom().shuffle(route)
+            log.log(f"Leftovers: deploying {remaining} in random batches of up to {DEPLOY_BATCH}")
+            _reliable_taps(route, check)
+            time.sleep(0.35)
+
+    remaining_cards = scan_troop_counts(box, fresh=True)
+    total_after = sum(card["count"] for card in remaining_cards)
+    deployed = max(0, total_before - total_after)
+    if total_after:
+        log.log(f"Leftovers: deployed {deployed}; {total_after} troop unit(s) still remain before the heroes")
+    else:
+        log.log(f"Leftovers: deployed {deployed}; numbered troop count before the heroes is now 0")
+    return deployed
+
+
+def deploy(folder, check=None):
+    """Serialize leftover deployment and expose its lifetime to the battle auto-ender."""
+    with _deploy_lock:
+        _deploying.set()
+        try:
+            return _deploy(folder, check)
+        finally:
+            # Let the final input/render frame settle before auto-end is allowed
+            # to click Surrender / End Battle.
+            time.sleep(0.6)
+            _deploying.clear()

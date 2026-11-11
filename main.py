@@ -3,9 +3,11 @@ import ctypes
 import os
 import queue
 import subprocess
+import sys
 import threading
 import time
 import winsound
+from tkinter import messagebox
 
 try:  # keep tkinter pixels == real pixels on scaled displays
     ctypes.windll.shcore.SetProcessDpiAwareness(2)
@@ -15,7 +17,7 @@ except (AttributeError, OSError):
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
-from macroribai import attacks, config, detect, device, firstrun, history, launcher, log, screen, reward, snips, stats, vision, walls  # noqa: E402
+from macroribai import app_update, attacks, config, detect, device, firstrun, history, launcher, leftovers, log, replay, screen, snips, stats, vision, walls  # noqa: E402
 from macroribai.bot import flow  # noqa: E402
 from macroribai.recorder import Recorder  # noqa: E402
 from macroribai import os_popups  # noqa: E402
@@ -23,12 +25,16 @@ from macroribai.loot import read_loot, read_number_area, read_percent  # noqa: E
 from macroribai.ui.chathead import ChatHead  # noqa: E402
 from macroribai.ui.loot_hud import HomeLootHud, LootHud  # noqa: E402
 from macroribai.ui.monitor import SystemMonitor  # noqa: E402
-from macroribai.ui.settings import FlashBox, SettingsWindow  # noqa: E402
+from macroribai.ui.settings import AreaConfirmOverlay, FlashBox, RecordedSlotsOverlay, SettingsWindow  # noqa: E402
+from macroribai.ui.snip import MultiPointOverlay  # noqa: E402
 from macroribai.ui.start_dialog import StartDialog  # noqa: E402
 
 LOOT_SNIP = "Attack_Loot"
 PERCENT_SNIP = "percent"
-MY_LOOT_MAX = {"gold": 40_000_000, "elixir": 40_000_000, "dark": 600_000}   # above any storage
+# Gold Pass / Season Bank payouts can temporarily overflow normal storage capacity.
+# Keep a generous ceiling so those legitimate balances are accepted while still
+# rejecting obviously corrupted OCR values.
+MY_LOOT_MAX = {"gold": 100_000_000, "elixir": 100_000_000, "dark": 1_000_000}
 HOME_LOOT_SNIPS = {"gold": "home_gold", "elixir": "home_elixir", "dark": "home_dark_elixir"}
 # what it means when a snip is visible (snips not listed here are just reported by name)
 SCREEN_OF_SNIP = {
@@ -127,9 +133,47 @@ if __name__ == "__main__":
         # Settings must not cover the game while the bot runs
         if settings_win is not None and settings_win.winfo_exists():
             settings_win.destroy()
-        start_dialog = StartDialog(app, run_bot)
+        start_dialog = StartDialog(app, start_from_dialog)
 
-    def run_bot(mins, mode, attack, end_pct, stop_at, wall_gold, no_end=None, shutdown=None):
+    def start_from_dialog(adb_mode, *run_args):
+        """Apply the Play input mode; Screen + Mouse must confirm its live game area first."""
+        if adb_mode:
+            config.update(adb_mode=True)
+            device.end()
+            run_bot(*run_args)
+            return
+
+        # An extra chathead owns exactly one LDPlayer.  The main chathead may
+        # instead follow the selected/foreground (or sole visible) LDPlayer.
+        if config.INSTANCE:
+            region = launcher.live_region(config.get("device"))
+            target = {"serial": config.get("device"), "region": region} if region else None
+        else:
+            target = launcher.screen_target(config.get("device"))
+            region = target["region"] if target else None
+        if not target or not region:
+            messagebox.showwarning(
+                "Screen + Mouse",
+                "Clash of Clans was not found on a visible LDPlayer.\n\n"
+                "Open the correct LDPlayer (not minimized), then press Start again.",
+                parent=app)
+            return
+
+        launcher.focus_instance(target["serial"])
+
+        def confirmed(detected):
+            # Persist the exact window the user approved.  This also makes the
+            # following device.begin() target the same LDPlayer after the
+            # confirmation overlay closes.
+            config.update(adb_mode=False, device=target["serial"], device_chosen=True,
+                          game_region=list(detected))
+            device.end()
+            app.after(100, lambda: run_bot(*run_args))
+
+        AreaConfirmOverlay(app, region, confirmed)
+
+    def run_bot(mins, mode, attack, end_pct, stop_at, wall_gold, no_end=None, shutdown=None,
+                event_extra_troops=False):
         if bot_running.is_set():
             return
         bot_stop.clear()
@@ -160,8 +204,10 @@ if __name__ == "__main__":
                 bot_pause.clear()
 
         def work():
+            input_ready = False
             try:
                 device.begin()      # background mode (ADB) or screen + mouse: fixed for this whole run
+                input_ready = True
                 device.start_stream()   # background mode: keep frames coming for the recording
                 extra = [f"🖥️ Mode         {'Background (ADB)' if device.on() else 'Screen + mouse'}"]
                 if end_pct:
@@ -173,6 +219,8 @@ if __name__ == "__main__":
                                                                 if wall_gold.get(k)) + f" ({wall_gold.get('mode', 'any')})")
                 if shutdown:
                     extra.append(f"⏱️ Time limit   {shutdown[0]:g} h" + ("  ·  then the PC turns off" if shutdown[1] else ""))
+                if event_extra_troops:
+                    extra.append("🎁 Event troops  skip first base · deploy numbered leftovers before heroes")
                 folder = next((a for a in attacks.list_all() if a["folder"] == attack), None)
                 history.session_start({"looking": f"{flow.fmt_loot(mins)} ({mode})", "extra": extra,
                                        "attack": f"{attack} ({folder['count']} recording{'s' if folder['count'] != 1 else ''}"
@@ -181,8 +229,7 @@ if __name__ == "__main__":
                               read_battle_percent, on_target=lambda: beep(winsound.MB_ICONASTERISK),
                               read_home_loot=read_home_loot, show_home_loot=show_home_loot, stop_at=stop_at,
                               wall_gold=wall_gold, show_walls=show_walls,
-                              event=reward.make_hook(bot_stop, attack),   # None when the event is OFF
-                              no_end=no_end)
+                              no_end=no_end, event_extra_troops=event_extra_troops)
             except Exception as e:  # show the problem instead of failing silently
                 log.log(f"Error: {e}")
             finally:
@@ -192,7 +239,7 @@ if __name__ == "__main__":
                     device.release_all()    # never leave a finger down
                 adb_run = device.on()                    # (read before anything else can change it)
                 errored = not bot_stop.is_set()          # stopped by an error (nobody pressed Stop, no auto stop)
-                if errored or (config.get("save_video_any_stop") and not user_stopped.is_set()):
+                if input_ready and (errored or (config.get("save_video_any_stop") and not user_stopped.is_set())):
                     save_recording()                     # keep the last 5 minutes (also on auto stop when switched on)
                 stats.stop()       # saves the run, so it still shows after the PC restarts
                 # by itself = an error (stop never pressed) or auto stop (loot reached / no walls)
@@ -240,6 +287,26 @@ if __name__ == "__main__":
         if shutdown:
             threading.Thread(target=shutdown_timer, daemon=True).start()
 
+    def start_saved():
+        """Start this chathead with the values already saved in its Play window."""
+        mins = {key: int(config.get(f"min_{key}") or 0) for key in ("gold", "elixir", "dark")}
+        stop_vals = {key: int(config.get(f"auto_stop_{key}") or 0) for key in ("gold", "elixir", "dark")}
+        max_flags = {key: bool(config.get(f"auto_stop_full_{key}")) for key in ("gold", "elixir", "dark")}
+        stop_at = ((stop_vals, config.get("auto_stop_mode") or "all", max_flags)
+                   if config.get("auto_stop_enabled") and (any(stop_vals.values()) or any(max_flags.values())) else None)
+        wall_vals = {key: int(config.get(f"wall_min_{key}") or 0) for key in ("gold", "elixir")}
+        wall_gold = (dict(wall_vals, mode=config.get("wall_mode") or "any")
+                     if config.get("wall_upgrade_enabled") and any(wall_vals.values()) else None)
+        no_end = {key: int(config.get(f"no_end_{key}") or 0) for key in ("gold", "elixir", "dark")}
+        end_pct = int(config.get("auto_end_percent") or 50) if config.get("auto_end_enabled") else None
+        shutdown = ((max(0.1, float(config.get("auto_shutdown_hours") or 5.0)),
+                     bool(config.get("auto_shutdown_pc"))) if config.get("auto_shutdown_enabled") else None)
+        log.log("Auto-starting with the saved Play settings")
+        start_from_dialog(bool(config.get("adb_mode")), mins, config.get("loot_mode") or "all",
+                          config.get("active_attack"), end_pct, stop_at, wall_gold,
+                          no_end if end_pct and any(no_end.values()) else None, shutdown,
+                          bool(config.get("event_extra_troops_enabled")))
+
     def read_enemy_loot():
         """Worker thread: OCR the loot area -> {"gold", "elixir", "dark"}."""
         area = loot_area()
@@ -277,11 +344,16 @@ if __name__ == "__main__":
         region = config.get("game_region")
         all_snips = snips.load_all()
         shots = {}
-        for key, name in HOME_LOOT_SNIPS.items():
-            info = all_snips.get(name)
-            if region and info:
-                x, y, w, h = snips.to_screen(info["images"][0]["rel"], region)
-                shots[key] = cv2.cvtColor(np.array(device.grab((x, y, x + w, y + h), fresh=fresh)), cv2.COLOR_RGB2BGR)
+        # Gold, Elixir and Dark must come from the same screenshot.  In ADB
+        # mode passing fresh=True to each crop separately used to transfer
+        # three 1920x1080 frames per stability read (six for the usual pair).
+        # Pin one fresh frame and cut all three areas from it instead.
+        with device.look(fresh=fresh):
+            for key, name in HOME_LOOT_SNIPS.items():
+                info = all_snips.get(name)
+                if region and info:
+                    x, y, w, h = snips.to_screen(info["images"][0]["rel"], region)
+                    shots[key] = cv2.cvtColor(np.array(device.grab((x, y, x + w, y + h))), cv2.COLOR_RGB2BGR)
         return {key: read_number_area(shots[key]) if key in shots else None for key in HOME_LOOT_SNIPS}
 
     def home_loot_boxes():
@@ -338,15 +410,21 @@ if __name__ == "__main__":
 
         threading.Thread(target=work, daemon=True).start()
 
+    def launch_tutorial():
+        from macroribai.ui.tutorial import start_tutorial
+        start_tutorial(app, force=True, on_run_bot=start_from_dialog)
+
     def hotkey_watcher():
         """Global hotkeys (work even while the game has focus):
-        Shift+Esc = force-stop the bot, Ctrl+Shift+R = save the last 5 minutes of the screen."""
+        Shift+Esc = force-stop the bot, Ctrl+Shift+R = save the last 5 minutes of the screen,
+        Ctrl+Shift+T or F1 = launch tutorial guide walkthrough."""
         key_down = ctypes.windll.user32.GetAsyncKeyState
         held = lambda vk: bool(key_down(vk) & 0x8000)  # noqa: E731
-        stop_was = rec_was = False
+        stop_was = rec_was = tut_was = False
         while True:
             stop_now = held(0x10) and held(0x1B)                       # Shift + Esc
             rec_now = held(0x11) and held(0x10) and held(0x52)         # Ctrl + Shift + R
+            tut_now = (held(0x11) and held(0x10) and held(0x54)) or held(0x70)  # Ctrl + Shift + T or F1
             if stop_now and not stop_was and (bot_running.is_set() or scanning.is_set()):
                 user_stopped.set()
                 bot_stop.set()
@@ -356,9 +434,12 @@ if __name__ == "__main__":
                 beep(winsound.MB_ICONHAND)
             if rec_now and not rec_was:
                 save_recording()
-            stop_was, rec_was = stop_now, rec_now
+            if tut_now and not tut_was:
+                log.log("Tutorial hotkey triggered (Ctrl+Shift+T / F1)")
+                if app is not None:
+                    app.after(0, launch_tutorial)
+            stop_was, rec_was, tut_was = stop_now, rec_now, tut_now
             time.sleep(0.03)
-
     def toggle_pause():
         if not bot_running.is_set():
             log.log("Not running")
@@ -383,7 +464,32 @@ if __name__ == "__main__":
             return
         log.log("Debug: no loot on screen (not home, not searching)")
 
-    def show_walls(found, best):
+    def debug_record_leftover_points():
+        """Record many independent scatter points without sending clicks into the live game."""
+        region = overlay_region()
+        if not region:
+            log.log("Debug deploy points: the LDPlayer game window must be visible")
+            return
+        auto_paused = bot_running.is_set() and not bot_pause.is_set()
+        if auto_paused:
+            bot_pause.set()
+            log.log("Paused automation while recording leftover deploy points")
+
+        gx, gy, gw, gh = region
+
+        def done(points):
+            rel = [[round((x - gx) / gw, 5), round((y - gy) / gh, 5)] for x, y in points]
+            config.update(leftovers_path=rel, leftovers_points_mode=True)
+            log.log(f"Saved {len(points)} leftover deployment point(s)")
+
+        def closed():
+            if auto_paused:
+                bot_pause.clear()
+                log.log("Resumed automation after deploy-point recording")
+
+        MultiPointOverlay(app, region, done, on_close=closed)
+
+    def show_walls(found, best, details=None):
         """Green boxes: name label over each wall name, price label over each price."""
         log.log(f"Found {len(found)} wall row(s): " + " | ".join(
             f"{w['label']} {w['price']:,}" if w["price"] is not None else f"{w['label']} ?" for w in found))
@@ -443,7 +549,7 @@ if __name__ == "__main__":
                 if not bot_running.is_set():    # while the bot runs its mode is already decided
                     device.begin()
                 fn()
-            except walls.WallStopped:
+            except (walls.WallStopped, flow.Stopped):
                 log.log("Stopped")
             except Exception as e:  # show the problem instead of failing silently
                 log.log(f"Error: {e}")
@@ -461,6 +567,8 @@ if __name__ == "__main__":
                 if kind == "flash":
                     for box, text in data:
                         FlashBox(app, box, text, ms=4000, over_game=True)
+                elif kind == "attack_slots":
+                    RecordedSlotsOverlay(app, area, data)
                 elif kind == "homehud":
                     home_hud.show(*data)
                 elif kind == "hud":
@@ -487,7 +595,8 @@ if __name__ == "__main__":
         ("▶", "Start / Stop", start),
         ("⏸", "Pause / Resume", toggle_pause),
         ("🔍", "Scan screen", lambda: run_in_background(scan_screen)),
-        *([] if config.get("hide_snips") else [("🐞", "Debug: wall upgrade", lambda: run_in_background(debug_wall_upgrade))]),
+        *([] if config.get("hide_snips") else [("🐞", "Debug: record leftover deploy points",
+                                                 debug_record_leftover_points)]),
         ("⚙", "Settings", open_settings),
         ("⏻", "Exit", lambda: app.destroy()),
     ])
@@ -496,7 +605,7 @@ if __name__ == "__main__":
     monitor = None if config.INSTANCE else SystemMonitor(app)      # one monitor for the whole PC
     if not config.INSTANCE:
         threading.Thread(target=launcher.ensure_recording_folders, daemon=True).start()   # recordings/Old + one per LDPlayer
-    screen.own_top = lambda: launcher.own_top(config.get("device")) if device.on() else None   # this bot's LDPlayer
+    screen.own_top = lambda: launcher.own_top(device.active_serial())   # this bot's exact LDPlayer in either mode
     app.after(100, poll_results)
     # load the OCR model in the background so the first scan is not slow
     threading.Thread(target=vision.reader, daemon=True).start()
@@ -513,4 +622,11 @@ if __name__ == "__main__":
     if config.INSTANCE:
         app.set_tag((config.LABEL.split("|")[0].strip() or config.INSTANCE), config.SLOT)
     log.log("Macroribai ready · Shift+Esc = stop · Ctrl+Shift+R = save last 5 min")
+    if "--autostart" in sys.argv:
+        app.after(700, start_saved)
+    if not config.INSTANCE and not config.get("tutorial_completed"):
+        from macroribai.ui.tutorial import start_tutorial
+        app.after(600, lambda: start_tutorial(app, on_run_bot=start_from_dialog))
+    if not config.INSTANCE:
+        app_update.schedule_startup_check(app, is_running=bot_running.is_set)
     app.mainloop()

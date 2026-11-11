@@ -7,7 +7,7 @@ import time
 
 from . import config, detect, log, mouse
 
-POLL = 0.3
+POLL = 0.15
 
 
 def snip_of(point):
@@ -37,10 +37,15 @@ def click(point, check=None, timeout=10.0, label=None, snip=None):
         best = max(best, score)
         if found:
             if check:
-                check()                # a pause right now? check again after it
-                found, score = detect.find_snip(snip)
-                if not found:
-                    continue
+                # checkpoint returns True only when it actually waited through
+                # Pause.  Re-scan after that wait because the screen may have
+                # changed; otherwise the just-seen frame is still authoritative
+                # and a second full ADB screenshot only delays every click.
+                waited = bool(check())
+                if waited:
+                    found, score = detect.find_snip(snip)
+                    if not found:
+                        continue
             mouse.click_point(point)
             return True
         time.sleep(POLL)

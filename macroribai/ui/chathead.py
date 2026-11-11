@@ -143,6 +143,14 @@ def _draw_icon(c, icon, x, y, bg, color="white"):
     elif icon == "⏻":
         c.create_arc(x - 8, y - 8, x + 8, y + 8, start=120, extent=300, style="arc", outline=color, width=2)
         c.create_line(x, y - 9, x, y - 1, fill=color, width=2, capstyle="round")
+    elif icon == "+":
+        c.create_line(x - 7, y, x + 7, y, fill=color, width=3, capstyle="round")
+        c.create_line(x, y - 7, x, y + 7, fill=color, width=3, capstyle="round")
+    elif icon == "💡":
+        # Lightbulb icon for tutorial guide
+        c.create_oval(x - 6, y - 8, x + 6, y + 2, fill="#facc15", outline="#fef08a", width=1)
+        c.create_rectangle(x - 3, y + 2, x + 3, y + 6, fill="#cbd5e1", outline="#94a3b8", width=1)
+        c.create_line(x - 2, y + 7, x + 2, y + 7, fill="#94a3b8", width=1)
     else:
         c.create_text(x, y, text=icon, fill=color, font=("Segoe UI Symbol", 12))
 
@@ -161,6 +169,7 @@ class ChatHead(tk.Tk):
         self._pill_rect = None
         self._font = tkfont.Font(family="Segoe UI", size=9, weight="bold")
         self._status_font = tkfont.Font(family="Segoe UI", size=8, weight="bold")
+        self.device_statuses = []        # [(LDPlayer name, current action, uses_adb)] from the one main controller
         self._press = None
 
         self.overrideredirect(True)
@@ -228,8 +237,9 @@ class ChatHead(tk.Tk):
         self._status = ""
 
     def _status_row(self):
-        """Height of the status text row under the buttons (only while the buttons are open)."""
-        return STATUS_H + 2 if (self.expanded and self._status) else 0
+        """Height of the live device rows below the one chathead."""
+        count = len(self.device_statuses) or (1 if self.expanded and self._status else 0)
+        return count * (STATUS_H + 2)
 
     def _total_h(self):
         return self.h + self._status_row()
@@ -272,6 +282,9 @@ class ChatHead(tk.Tk):
         return self._cx > self.winfo_screenwidth() / 2
 
     def _shown_text(self):
+        if self.device_statuses:
+            n = len(self.device_statuses)
+            return f"{n} bot{'s' if n != 1 else ''} running"
         return f"{self.tag} · {self._pill_text}" if self.tag else self._pill_text
 
     def _pill_len(self):
@@ -279,9 +292,15 @@ class ChatHead(tk.Tk):
 
     def _width(self):
         if self._compact_view():
-            return 2 * PAD + COMPACT_LOGO + 6 + self._pill_len()
-        n = len(self.buttons) if self.expanded else 0
-        return BUBBLE + 2 * PAD + n * (BTN + GAP)
+            base = 2 * PAD + COMPACT_LOGO + 6 + self._pill_len()
+        else:
+            n = len(self.buttons) if self.expanded else 0
+            base = BUBBLE + 2 * PAD + n * (BTN + GAP)
+        if self.device_statuses:
+            needed = max(self._status_font.measure(f"{name} · {message}") + 34
+                         for name, message, _adb in self.device_statuses)
+            base = max(base, min(430, needed))
+        return base
 
     def _other_heads(self):
         """Screen rects (l, t, r, b) of the heads of the OTHER bots (other LDPlayers) that are showing."""
@@ -398,6 +417,22 @@ class ChatHead(tk.Tk):
             if self._compact_view():
                 self._draw()
 
+    def show_controls(self):
+        """Bring this bot's head forward and open its buttons."""
+        self.deiconify()
+        self.lift()
+        if not self.expanded:
+            self.expanded = True
+            self._open_left = self._cx > self.winfo_screenwidth() / 2
+            self._render()
+
+    def set_device_statuses(self, rows):
+        """Show every active LDPlayer as its own line below the single visible chathead."""
+        rows = list(rows or [])
+        if rows != self.device_statuses:
+            self.device_statuses = rows
+            self._render("none")
+
     def set_button(self, index, icon=None, active=False):
         """Change a button's icon / highlight (UI thread only). Redraws only if something changed."""
         state = (icon or self.buttons[index][0], active)
@@ -433,14 +468,16 @@ class ChatHead(tk.Tk):
     def _draw_status_text(self, c):
         """What the bot is doing, under the buttons: white with a dark outline so it reads on any background."""
         w = self._width()
-        text = self._status
-        while len(text) > 4 and self._status_font.measure(text) > w - 8:
-            text = text[:-2] + "…" if not text.endswith("…") else text[:-2] + "…"
-        y = self.h + STATUS_H / 2
-        x, anchor = (w - 4, "e") if self._open_left else (4, "w")
-        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-            c.create_text(x + dx, y + dy, text=text, anchor=anchor, font=STATUS_FONT, fill="#111111")
-        c.create_text(x, y, text=text, anchor=anchor, font=STATUS_FONT, fill="white")
+        rows = self.device_statuses or [("", self._status, False)]
+        for i, (name, message, adb) in enumerate(rows):
+            text = f"{name} · {message}" if name else message
+            while len(text) > 4 and self._status_font.measure(text) > w - 26:
+                text = text[:-2] + "…" if not text.endswith("…") else text[:-2] + "…"
+            y0 = self.h + i * (STATUS_H + 2)
+            y = y0 + STATUS_H / 2
+            c.create_rectangle(2, y0, w - 2, y0 + STATUS_H, fill=PILL_BG, outline="#454b58")
+            c.create_oval(8, y - 3, 14, y + 3, fill="#42d392" if adb else "#f5c451", outline="")
+            c.create_text(20, y, text=text, anchor="w", font=STATUS_FONT, fill="white")
 
     def _draw_pill(self, c, bx, by, r):
         """Rounded dark pill behind the logo with a state dot and the short status text."""

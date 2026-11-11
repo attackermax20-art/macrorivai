@@ -7,3 +7,8 @@ debug/*
 recordings/
 logs/
 release/
+profiles/
+reports/
+start_presets.json
+/*.png
+/*.jpg

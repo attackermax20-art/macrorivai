@@ -11,9 +11,9 @@ import tkinter.font as tkfont
 from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
-from PIL import Image, ImageDraw, ImageGrab
+from PIL import Image, ImageDraw, ImageGrab, ImageTk
 
-from .. import attacks, config, device, launcher, points, screen, snips
+from .. import app_update, attacks, config, device, launcher, points, screen, snips
 from .overlay import GameOnly
 from .record_bar import RecordBar
 from .snip import FlashPath, PathOverlay, PointOverlay, SnipOverlay
@@ -119,8 +119,117 @@ class FlashBox(GameOnly, tk.Toplevel):
         self.destroy()
 
 
+class RecordedSlotsOverlay(tk.Toplevel):
+    """Editable troop-slot map saved as relative boxes for later inspection."""
+
+    HANDLE = 12
+    MIN_SIZE = 28
+
+    def __init__(self, master, region, items):
+        super().__init__(master)
+        self.region = region
+        self.items = []
+        self.active = None
+        self.action = None
+        self.start = None
+        self.original = None
+        self.overrideredirect(True)
+        self.attributes("-topmost", True)
+        gx, gy, gw, gh = region
+        self.geometry(f"{gw}x{gh}+{gx}+{gy}")
+        shot = ImageGrab.grab(bbox=(gx, gy, gx + gw, gy + gh))
+        self._background = ImageTk.PhotoImage(shot)
+        c = self.c = tk.Canvas(self, highlightthickness=0, width=gw, height=gh, cursor="arrow")
+        c.pack()
+        c.create_image(0, 0, image=self._background, anchor="nw")
+        for raw in items:
+            box, label, point = raw[:3]
+            key = raw[3] if len(raw) > 3 else label
+            x, y, w, h = box
+            local_point = [point[0] - gx, point[1] - gy] if point is not None else None
+            self.items.append({"box": [x - gx, y - gy, w, h], "label": label,
+                               "point": local_point, "key": key})
+
+        self._draw()
+        bar = tk.Frame(c, bg="#17231d", padx=9, pady=7)
+        tk.Label(bar, text="Drag a box to move · drag □ to resize", fg="white", bg="#17231d",
+                 font=("Segoe UI", 10, "bold")).pack(side="left", padx=(0, 10))
+        tk.Button(bar, text="Save boxes", bg=GREEN, activebackground=GREEN,
+                  font=("Segoe UI", 10, "bold"), command=self._save).pack(side="left", padx=3)
+        tk.Button(bar, text="Cancel", command=self.destroy).pack(side="left", padx=3)
+        c.create_window(gw // 2, 30, window=bar, tags="toolbar")
+        c.bind("<ButtonPress-1>", self._press)
+        c.bind("<B1-Motion>", self._drag)
+        c.bind("<ButtonRelease-1>", self._release)
+        self.bind("<Escape>", lambda _e: self.destroy())
+        self.focus_force()
+
+    def _draw(self):
+        self.c.delete("boxes")
+        for i, item in enumerate(self.items):
+            x, y, w, h = item["box"]
+            tag = f"box_{i}"
+            self.c.create_rectangle(x, y, x + w, y + h, outline=GREEN, width=3,
+                                    tags=("boxes", tag))
+            if item["label"]:
+                self.c.create_rectangle(x + 5, y + 5, x + 55, y + 29, fill="#17231d",
+                                        outline=GREEN, width=2, tags=("boxes", tag))
+                self.c.create_text(x + 30, y + 17, text=item["label"], fill=GREEN,
+                                   font=("Segoe UI", 11, "bold"), anchor="center", tags=("boxes", tag))
+            if item["point"] is not None:
+                px, py = item["point"]
+                self.c.create_oval(px - 6, py - 6, px + 6, py + 6, fill=GREEN,
+                                   outline="#062f18", width=2, tags=("boxes", "points"))
+            self.c.create_rectangle(x + w - self.HANDLE, y + h - self.HANDLE, x + w, y + h,
+                                    fill=GREEN, outline="#062f18", width=2, tags=("boxes", tag))
+
+    def _hit(self, x, y):
+        for i in range(len(self.items) - 1, -1, -1):
+            bx, by, bw, bh = self.items[i]["box"]
+            if bx <= x <= bx + bw and by <= y <= by + bh:
+                resize = x >= bx + bw - self.HANDLE and y >= by + bh - self.HANDLE
+                return i, "resize" if resize else "move"
+        return None, None
+
+    def _press(self, event):
+        self.active, self.action = self._hit(event.x, event.y)
+        if self.active is None:
+            return
+        self.start = (event.x, event.y)
+        self.original = list(self.items[self.active]["box"])
+        self.c.config(cursor="sizing" if self.action == "resize" else "fleur")
+
+    def _drag(self, event):
+        if self.active is None:
+            return
+        _gx, _gy, gw, gh = self.region
+        x, y, w, h = self.original
+        dx, dy = event.x - self.start[0], event.y - self.start[1]
+        if self.action == "move":
+            x = min(max(0, x + dx), max(0, gw - w))
+            y = min(max(0, y + dy), max(0, gh - h))
+        else:
+            w = min(max(self.MIN_SIZE, w + dx), max(self.MIN_SIZE, gw - x))
+            h = min(max(self.MIN_SIZE, h + dy), max(self.MIN_SIZE, gh - y))
+        self.items[self.active]["box"] = [x, y, w, h]
+        self._draw()
+
+    def _release(self, _event):
+        self.active = self.action = self.start = self.original = None
+        self.c.config(cursor="arrow")
+
+    def _save(self):
+        _gx, _gy, gw, gh = self.region
+        saved = dict(config.get("attack_slot_box_overrides") or {})
+        for item in self.items:
+            x, y, w, h = item["box"]
+            saved[item["key"]] = [x / gw, y / gh, w / gw, h / gh]
+        config.update(attack_slot_box_overrides=saved)
+        self.destroy()
+
+
 class SettingsWindow(ctk.CTkToplevel):
-    PAGES = ("Game Screen", "ADB", "Snips", "Click Points", "Attacks", "Halloween Event", "History")
+    PAGES = ("Game Screen", "ADB", "Snips", "Click Points", "Attacks", "Automation", "History", "About")
 
     def __init__(self, master):
         super().__init__(master)
@@ -136,6 +245,7 @@ class SettingsWindow(ctk.CTkToplevel):
         self.bind("<Escape>", lambda e: self.destroy())
         self._logo = None
         self._thumbs = []  # keep CTkImage refs alive
+        self._drag = None
 
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
@@ -149,13 +259,46 @@ class SettingsWindow(ctk.CTkToplevel):
                       hover_color=DANGER_HOVER, text_color=MUTED, font=ctk.CTkFont("Segoe UI", 14),
                       command=self.destroy).place(relx=1.0, x=-8, y=6, anchor="ne")
 
-    # ---------- window move (no title bar: drag the sidebar) ----------
+        # A borderless window has no native title bar. Bind the toplevel so
+        # clicks from every descendant reach the same drag handler; controls
+        # remain interactive because their widget ancestry is filtered below.
+        self.bind("<ButtonPress-1>", self._drag_start, add="+")
+        self.bind("<B1-Motion>", self._drag_move, add="+")
+        self.bind("<ButtonRelease-1>", self._drag_stop, add="+")
+
+    # ---------- window move (no title bar: drag any non-control surface) ----------
+    _DRAG_BLOCKED_WIDGETS = frozenset({
+        "Button", "Checkbutton", "Entry", "Listbox", "Menubutton", "OptionMenu",
+        "Radiobutton", "Scale", "Scrollbar", "Spinbox", "Text",
+        "CTkButton", "CTkCheckBox", "CTkComboBox", "CTkEntry", "CTkOptionMenu",
+        "CTkRadioButton", "CTkScrollbar", "CTkSegmentedButton", "CTkSlider",
+        "CTkSwitch", "CTkTabview", "CTkTextbox",
+    })
+
+    @classmethod
+    def _can_drag_from(cls, widget):
+        """Labels and blank surfaces move the window; real controls keep their normal drag/click behavior."""
+        current = widget
+        while current is not None:
+            if type(current).__name__ in cls._DRAG_BLOCKED_WIDGETS:
+                return False
+            current = getattr(current, "master", None)
+        return True
+
     def _drag_start(self, e):
+        self._drag = None
+        if not self._can_drag_from(e.widget):
+            return
         self._drag = (e.x_root - self.winfo_x(), e.y_root - self.winfo_y())
 
     def _drag_move(self, e):
+        if self._drag is None:
+            return
         dx, dy = self._drag
         self.geometry(f"+{e.x_root - dx}+{e.y_root - dy}")
+
+    def _drag_stop(self, _e):
+        self._drag = None
 
     # ---------- layout ----------
     def _build_sidebar(self):
@@ -182,12 +325,9 @@ class SettingsWindow(ctk.CTkToplevel):
                               command=lambda n=name: self.show_page(n, cached=True))
             b.pack(fill="x", padx=12, pady=2)
             self.nav[name] = b
-        foot = ctk.CTkLabel(bar, text="Auto-saved  ·  drag here to move", text_color=MUTED,
+        foot = ctk.CTkLabel(bar, text="Auto-saved", text_color=MUTED,
                             font=ctk.CTkFont("Segoe UI", 10))
-        foot.pack(side="bottom", pady=(4, 14))
-        for w in (bar, head, foot, *head.winfo_children()):
-            w.bind("<ButtonPress-1>", self._drag_start)
-            w.bind("<B1-Motion>", self._drag_move)
+        foot.pack(side="bottom", pady=(4, 10))
 
     KEEP_PAGES = ("Snips", "Click Points")        # heavy pages: built once, then only hidden / shown
 
@@ -220,7 +360,8 @@ class SettingsWindow(ctk.CTkToplevel):
             self.content = root
         {"Game Screen": self._page_game_screen, "ADB": self._page_adb, "Snips": self._page_snips,
          "Click Points": self._page_points, "Attacks": self._page_attacks,
-         "Halloween Event": self._page_update, "History": self._page_history}[name]()
+         "Automation": self._page_automation, "History": self._page_history,
+         "About": self._page_about}[name]()
 
     def _rows_in_chunks(self, items, make_row, key, size=3):
         """Build list rows a few at a time, so the window keeps answering while a long list is built."""
@@ -258,6 +399,53 @@ class SettingsWindow(ctk.CTkToplevel):
         return ctk.CTkButton(parent, text=text, fg_color="transparent", border_width=1, border_color=DANGER,
                              text_color=DANGER_TEXT, hover_color=DANGER_HOVER, command=command, **kw)
 
+    # ---------- page: About ----------
+    def _page_about(self):
+        self._header("About Macroribai", "Version, creator and update information.")
+
+        card = self._card()
+        card.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(card, text="Macroribai", text_color=TEXT,
+                     font=ctk.CTkFont("Segoe UI", 22, "bold")).grid(
+            row=0, column=0, sticky="w", padx=18, pady=(18, 2))
+        ctk.CTkLabel(card, text="Macro automation with Real-time Intelligence, Battle Automation & Insights",
+                     text_color=MUTED, wraplength=520, justify="left",
+                     font=ctk.CTkFont("Segoe UI", 12)).grid(
+            row=1, column=0, columnspan=2, sticky="w", padx=18, pady=(0, 16))
+
+        ctk.CTkLabel(card, text="Installed version", text_color=MUTED,
+                     font=ctk.CTkFont("Segoe UI", 11)).grid(row=2, column=0, sticky="w", padx=18)
+        ctk.CTkLabel(card, text=f"v{app_update.current_version()}", text_color=TEXT,
+                     font=ctk.CTkFont("Consolas", 15, "bold")).grid(
+            row=3, column=0, sticky="w", padx=18, pady=(0, 14))
+
+        ctk.CTkLabel(card, text="Created by", text_color=MUTED,
+                     font=ctk.CTkFont("Segoe UI", 11)).grid(row=4, column=0, sticky="w", padx=18)
+        ctk.CTkLabel(card, text="Darwin V.", text_color=TEXT,
+                     font=ctk.CTkFont("Segoe UI", 14, "bold")).grid(
+            row=5, column=0, sticky="w", padx=18, pady=(0, 18))
+
+        ctk.CTkButton(card, text="Check for updates", width=150, fg_color=ACCENT,
+                      hover_color=ACCENT_HOVER, command=self._check_for_updates).grid(
+            row=2, column=1, rowspan=4, sticky="e", padx=18)
+
+        info = self._card()
+        ctk.CTkLabel(info, text="Updates are optional", text_color=TEXT,
+                     font=ctk.CTkFont("Segoe UI", 14, "bold")).pack(anchor="w", padx=18, pady=(14, 2))
+        ctk.CTkLabel(info,
+                     text="Macroribai checks in the background after opening. It asks before downloading and "
+                          "again before installing. Downloaded installers are verified using their size and SHA-256.",
+                     text_color=MUTED, wraplength=570, justify="left",
+                     font=ctk.CTkFont("Segoe UI", 11)).pack(anchor="w", padx=18, pady=(0, 14))
+
+    def _check_for_updates(self):
+        manager = getattr(self.master, "_update_manager", None)
+        if manager is None:
+            messagebox.showinfo("Macroribai update", "Update checks are handled by the main Macroribai chathead.",
+                                parent=self)
+            return
+        manager.check_async(manual=True)
+
     # ---------- page: Game Screen ----------
     def _page_game_screen(self):
         self._header("Game Screen", "Where the LDPlayer game sits on your screen.")
@@ -294,6 +482,10 @@ class SettingsWindow(ctk.CTkToplevel):
                           "close_ld_on_stop", sf)
         self._switch_card("Fast forward", "Taps the 1x speed button once in every battle, so it plays at 2x.",
                           "fast_forward", sf)
+        self._switch_card("End stalled battle (20s)",
+                          "Automatically surrenders when a valid destruction percentage does not change for "
+                          "20 seconds. A failed percentage scan does not trigger it.",
+                          "end_stalled_battle", sf)
         self._sounds_card(sf)
 
     def _switch_card(self, title, text, key, parent=None):
@@ -329,7 +521,7 @@ class SettingsWindow(ctk.CTkToplevel):
                       command=lambda: config.update(sounds=bool(on.get()))).grid(row=0, column=1, rowspan=2, padx=14)
 
     def _multi_card(self, parent=None):
-        """More LDPlayers at once: one bot (a copy of the app) per LDPlayer, all through ADB."""
+        """More LDPlayers at once: one isolated bot process per LDPlayer."""
         card = self._card(parent)
         card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(card, text="More LDPlayers at the same time", text_color=TEXT,
@@ -338,7 +530,8 @@ class SettingsWindow(ctk.CTkToplevel):
                       command=lambda: self.show_page("ADB")).grid(row=0, column=1, padx=14, pady=(14, 0))
         ctk.CTkLabel(card, text="Every LDPlayer gets its own bot with its own settings, loot targets, log and history. "
                                 "Open the LDPlayer first, then press Open bot. Snips and click points are shared with "
-                                "this app. Each bot uses ADB, so none needs the screen or the mouse.",
+                                "this app. Use the device menu at the top of Start to choose ADB or Screen + Mouse; concurrent bots "
+                                "should use ADB.",
                      text_color=MUTED, wraplength=520, justify="left",
                      font=ctk.CTkFont("Segoe UI", 11)).grid(row=1, column=0, columnspan=2, sticky="w", padx=16)
         rows = ctk.CTkFrame(card, fg_color="transparent")
@@ -632,62 +825,14 @@ class SettingsWindow(ctk.CTkToplevel):
         self.withdraw()
         root.withdraw()
 
-    # ---------- page: Update (game events, each can be switched off) ----------
-    def _page_update(self):
-        self._header("Halloween Event", "Features for game events. Turn one off and the bot works exactly as before.")
+    # ---------- page: Automation (optional helpers outside the recorded attack) ----------
+    def _page_automation(self):
+        self._header("Automation", "Optional helpers that run after deployments and battles.")
         sf = ctk.CTkScrollableFrame(self.content, fg_color="transparent",
                                     scrollbar_button_color="#d1d5db", scrollbar_button_hover_color="#b8bec6")
         sf.pack(fill="both", expand=True)
-        card = self._card(sf)
-        card.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(card, text="Pick a Reward", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 14, "bold")).grid(
-            row=0, column=0, sticky="w", padx=14, pady=(12, 0))
-        ctk.CTkLabel(card, text="3 cards during battle (troops or loot): pauses the attack, picks one, continues.",
-                     text_color=MUTED, font=ctk.CTkFont("Segoe UI", 11)).grid(row=1, column=0, sticky="w", padx=14)
-        on = tk.BooleanVar(value=bool(config.get("reward_enabled")))
-        ctk.CTkSwitch(card, text="", variable=on, progress_color=ACCENT, width=46,
-                      command=lambda: config.update(reward_enabled=bool(on.get()))).grid(
-            row=0, column=1, rowspan=2, padx=14)
-
-        opts = ctk.CTkFrame(card, fg_color="transparent")
-        opts.grid(row=2, column=0, columnspan=2, sticky="ew", padx=14, pady=(10, 12))
-        opts.grid_columnconfigure(1, weight=1)
-        seg = {"selected_color": ACCENT, "selected_hover_color": ACCENT_HOVER, "unselected_color": "#e6eaee",
-               "unselected_hover_color": "#dde2e7", "fg_color": "#e6eaee", "text_color": TEXT,
-               "font": ctk.CTkFont("Segoe UI", 11, "bold"), "height": 28}
-        lab = {"text_color": TEXT, "font": ctk.CTkFont("Segoe UI", 12)}
-
-        ctk.CTkLabel(opts, text="Take first", **lab).grid(row=0, column=0, sticky="w", pady=4)
-        prefer = {"loot": "Loot", "troops": "Troops"}
-        ctk.CTkSegmentedButton(opts, values=list(prefer.values()), width=160,
-                               variable=tk.StringVar(value=prefer[config.get("reward_prefer") or "loot"]),
-                               command=lambda v: config.update(
-                                   reward_prefer=next(k for k, t in prefer.items() if t == v)), **seg).grid(
-            row=0, column=1, sticky="w", padx=10, pady=4)
-
-        ctk.CTkLabel(opts, text="Favourite troops", **lab).grid(row=1, column=0, sticky="w", pady=4)
-        troops = ctk.CTkEntry(opts, height=30, placeholder_text="e.g. Lavaloon, Hog Wizard (best first)",
-                              fg_color="white", border_color="#d1d5db", text_color=TEXT)
-        if config.get("reward_troops"):
-            troops.insert(0, config.get("reward_troops"))
-        troops.grid(row=1, column=1, sticky="ew", padx=10, pady=4)
-        troops.bind("<KeyRelease>", lambda e: config.update(reward_troops=troops.get()))
-
-        ctk.CTkLabel(opts, text="Otherwise take", **lab).grid(row=2, column=0, sticky="w", pady=4)
-        fallback = {"most": "Most troops", "first": "First card"}
-        ctk.CTkSegmentedButton(opts, values=list(fallback.values()), width=200,
-                               variable=tk.StringVar(value=fallback[config.get("reward_fallback") or "most"]),
-                               command=lambda v: config.update(
-                                   reward_fallback=next(k for k, t in fallback.items() if t == v)), **seg).grid(
-            row=2, column=1, sticky="w", padx=10, pady=4)
-
         self._leftovers_card(sf)
         self._treasure_card(sf)
-
-        ctk.CTkLabel(card, text="Loot: only Gold or Elixir, never a card marked Full! · cards are found "
-                                "automatically (in battle and after the battle)", text_color=MUTED, wraplength=430,
-                     justify="left", font=ctk.CTkFont("Segoe UI", 11)).grid(
-            row=3, column=0, columnspan=2, sticky="w", padx=14, pady=(0, 12))
 
     def _treasure_card(self, parent=None):
         card = self._card(parent)
@@ -711,15 +856,13 @@ class SettingsWindow(ctk.CTkToplevel):
     def _leftovers_card(self, parent=None):
         card = self._card(parent)
         card.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(card, text="Deploy leftover troops", text_color=TEXT,
+        ctk.CTkLabel(card, text="Leftover troop deployment", text_color=TEXT,
                      font=ctk.CTkFont("Segoe UI", 14, "bold")).grid(row=0, column=0, sticky="w", padx=14, pady=(12, 0))
-        ctk.CTkLabel(card, text="After the recording: any card still in colour is tapped and deployed "
-                                "where the recording first deployed.", text_color=MUTED, wraplength=430,
+        ctk.CTkLabel(card, text="Controlled by 'Event troops / Deploy leftover troops' in Play. After the recording, "
+                                "only remaining top xN troop cards before the heroes are deployed. Siege, heroes, "
+                                "spells, and everything to their right stay untouched.",
+                     text_color=MUTED, wraplength=430,
                      justify="left", font=ctk.CTkFont("Segoe UI", 11)).grid(row=1, column=0, sticky="w", padx=14)
-        on = tk.BooleanVar(value=bool(config.get("leftovers_enabled")))
-        ctk.CTkSwitch(card, text="", variable=on, progress_color=ACCENT, width=46,
-                      command=lambda: config.update(leftovers_enabled=bool(on.get()))).grid(
-            row=0, column=1, rowspan=2, padx=14)
         ok = "troop_bar" in snips.load_all()
         ctk.CTkLabel(card, text="✓ troop_bar snip found" if ok else "Missing snip: troop_bar (the whole troop bar)",
                      text_color=ACCENT if ok else DANGER_TEXT, font=ctk.CTkFont("Segoe UI", 11)).grid(
@@ -769,8 +912,8 @@ class SettingsWindow(ctk.CTkToplevel):
 
         def done(pts):
             rel = [[round((x - gx) / gw, 5), round((y - gy) / gh, 5)] for x, y in pts]
-            config.update(leftovers_path=rel)
-            self.show_page("Halloween Event")
+            config.update(leftovers_path=rel, leftovers_points_mode=False)
+            self.show_page("Automation")
 
         self.after(250, lambda: PathOverlay(self, region, done, on_close=self._restore_windows))
 
@@ -783,7 +926,7 @@ class SettingsWindow(ctk.CTkToplevel):
     def clear_deploy_path(self):
         if messagebox.askyesno("Deploy path", "Remove the recorded deploy path?", parent=self):
             config.update(leftovers_path=None)
-            self.show_page("Halloween Event")
+            self.show_page("Automation")
 
     # ---------- page: History (live numbers on top, the story of every session below) ----------
     TILES = (("Running time", "⏱"), ("Attacks", "⚔"), ("Walls upgraded", "▦"), ("Spent on walls", "◎"))
@@ -1054,8 +1197,10 @@ class SettingsWindow(ctk.CTkToplevel):
         ctk.CTkLabel(left, text="One folder = one attack. Put several recordings in a folder and the bot plays "
                                 "one at random each time.", text_color=MUTED, wraplength=380, justify="left",
                      font=ctk.CTkFont("Segoe UI", 12)).pack(anchor="w", pady=(2, 0))
-        ctk.CTkButton(top, text="+  New folder", width=120, height=36, fg_color=ACCENT, hover_color=ACCENT_HOVER,
-                      font=ctk.CTkFont("Segoe UI", 13, "bold"), command=self.new_attack_folder).pack(side="right")
+        self.tutorial_attack_target = ctk.CTkButton(
+            top, text="+  New folder", width=120, height=36, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+            font=ctk.CTkFont("Segoe UI", 13, "bold"), command=self.new_attack_folder)
+        self.tutorial_attack_target.pack(side="right")
 
         foot = ctk.CTkFrame(self.content, fg_color="transparent")
         foot.pack(side="bottom", fill="x", pady=(6, 0))
@@ -1135,9 +1280,11 @@ class SettingsWindow(ctk.CTkToplevel):
                              **small).grid(row=0, column=2, padx=8)
         acts = ctk.CTkFrame(body, fg_color="transparent")
         acts.pack(fill="x", pady=(6, 0))
-        ctk.CTkButton(acts, text="●  Record new attack", width=150, height=30, fg_color=ACCENT,
-                      hover_color=ACCENT_HOVER, font=ctk.CTkFont("Segoe UI", 12, "bold"),
-                      command=lambda f=f: self.record_attack(f)).pack(side="left")
+        record_btn = ctk.CTkButton(acts, text="●  Record new attack", width=150, height=30, fg_color=ACCENT,
+                                   hover_color=ACCENT_HOVER, font=ctk.CTkFont("Segoe UI", 12, "bold"),
+                                   command=lambda f=f: self.record_attack(f))
+        record_btn.pack(side="left")
+        self.tutorial_attack_target = record_btn
         ctk.CTkButton(acts, text="Open folder", command=lambda f=f: attacks.open_folder(f), **small,
                       **GHOST).pack(side="left", padx=8)
 
@@ -1160,10 +1307,10 @@ class SettingsWindow(ctk.CTkToplevel):
         self.show_page("Attacks")
 
     def record_attack(self, folder):
-        region = config.get("game_region")
-        if not region:
-            messagebox.showwarning("Record attack", "Detect the Area Screen first (Game Screen page).", parent=self)
-            return
+        # Do not reuse the saved Area Screen here.  It can belong to another
+        # LDPlayer, or to this window before it was moved/resized.  Recording
+        # global mouse positions against that stale rectangle permanently
+        # shifts every normalized point in the saved attack.
         self._hide_for_capture()
 
         def done(events):
@@ -1177,7 +1324,32 @@ class SettingsWindow(ctk.CTkToplevel):
             self._open_folder = folder
             self.show_page("Attacks")
 
-        self.after(250, lambda: RecordBar(self, region, done))
+        def begin_recording():
+            if config.INSTANCE:
+                serial = config.get("device")
+                region = launcher.live_region(serial)
+                target = {"serial": serial, "region": region} if region else None
+            else:
+                target = launcher.screen_target(config.get("device"))
+                region = target.get("region") if target else None
+            if not target or not region:
+                self._restore_windows()
+                messagebox.showwarning(
+                    "Record attack",
+                    "A visible LDPlayer game screen could not be identified.\n\n"
+                    "Open the LDPlayer you want to record (minimize other LDPlayers if needed), then try again.",
+                    parent=self)
+                return
+            # Keep Screen + Mouse playback and later recording sessions on the
+            # same freshly measured render surface.  The attack itself remains
+            # portable because MouseRecorder stores normalized coordinates.
+            region = list(region)
+            config.update(game_region=region)
+            RecordBar(self, region, done)
+
+        # Once Settings is hidden, the LDPlayer underneath can become the
+        # foreground window and screen_target() can identify it reliably.
+        self.after(250, begin_recording)
 
     def change_attacks_dir(self):
         path = filedialog.askdirectory(parent=self, initialdir=attacks.attacks_dir() or "",

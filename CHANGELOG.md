@@ -1,0 +1,430 @@
+# Macroribai Change Log
+
+This file records every meaningful change made after the first build shared with another user.
+New entries are added under **Unreleased** as soon as the code is changed. When an update installer or
+full package is released, those entries are moved under that version and release date.
+
+## Unreleased
+
+### 2026-11-11
+
+#### Added
+- Added an interactive 6-step onboarding tutorial (`macroribai/ui/tutorial.py`) for first-time users, featuring glowing neon spotlight rings, directional arrows pointing to active UI controls, concise English instructions, and automatic window progression across the Floating Controller, Start Dialog, and Settings.
+- Added an in-app auto-update notification and background updater (`macroribai/app_update.py`) that checks GitHub and Dropbox manifest feeds, verifies SHA-256 integrity, defers prompts while an attack is active, and downloads updates without interrupting gameplay.
+- Added a dedicated debug tutorial button (`💡`) in the Floating Controller and global shortcuts (`Ctrl+Shift+T` / `F1`) to trigger the tutorial guide on demand.
+- Added standalone `debug_tutorial.py` and `debug_tutorial.bat` launchers to test and preview the onboarding tutorial without starting a bot instance.
+
+#### Changed
+- Rebranded all user-facing occurrences of "chathead" to "Floating Controller".
+- Enhanced `Setup.bat` with robust synchronous Python 3.10 installer execution (`start /wait`) and comprehensive path detection across local, system, and custom Leidian/LDPlayer directories.
+- Updated `.gitignore` to prevent committing generated runtime profiles, reports, and temporary test artifacts.
+
+## Macroribai v1.1.3 — 2026-11-09
+
+- Release artifact: `Macroribai-Update-v1.1.3.exe`
+- SHA-256: `D55FCBD995AA48D1A3064932686427B2EDCA320C232575E06D8EDFD343FE4D8`
+
+### 2026-11-09
+
+#### Added
+
+- Added an **Event troops / Deploy leftover troops** toggle directly to the Play/Start window and its saved
+  presets. When enabled,
+  every search skips the first enemy base immediately—before any loot OCR—so the event's additional troop slot
+  is handled before target selection. During replay, original Slot 1 stays Slot 1 while every recorded troop-bar
+  selection from old Slot 2 onward moves one card right, leaving the event troop in the inserted Slot 2 unused.
+  Battlefield deployment coordinates and recording timing are unchanged. A failed first-base skip stops safely
+  instead of attacking with the wrong slot order.
+- Added a safe debug view for the selected recording. The bug button now draws the troop-card boxes selected by
+  the recording and labels each old-to-event slot mapping without clicking or performing an attack. Labels are
+  compact and drawn inside their own cards so adjacent slot descriptions do not overlap; mapped click points are
+  shown as green dots while full selection counts and coordinates remain in the log. Slot boxes now use the
+  painted card width rather than the full slot pitch, so the outline excludes the gap before the next card. The
+  debug outlines also exclude the troop-bar crop's small transparent top and bottom padding, keeping the
+  old-Slot-3 to event-Slot-4 outline vertically aligned with its painted card. The debug view is now an editable
+  frozen-screen calibration: each box can be dragged or resized from its lower-right handle, then saved as
+  game-relative coordinates and reused on later Debug previews without changing the actual attack replay. When
+  Debug opens, its saved boxes now show only the remaining top `xN` count read by the fast digit reader; cards
+  without a top count stay unlabeled, and hero/upgrade level numbers at the bottom are excluded. Debug now scans
+  the entire current troop bar and derives each occupied card from its real borders instead of fixed or recorded
+  slot positions. Detection now uses the real card's continuous lower frame, rejecting dashed empty slots across
+  forest, snow, stadium, and other scenery even when card spacing changes. The full saved card height is retained
+  so top `xN` labels are not clipped. Narrow `x11` labels now tolerate a low-confidence prefix read only when the
+  independent fast digit templates confirm the same top count. Counts require an explicit top `xN` label, preventing siege
+  artwork and plain hero/upgrade levels from being reported as remaining troops. After confirming the literal
+  `x` prefix, the fast digit templates read the value so repeated narrow digits such as `x11` are not collapsed
+  to `x1` by general OCR. In ADB mode, detected card boxes are now transformed from the saved emulator coordinate
+  space to the LDPlayer window's current live position and size before drawing, removing the uniform overlay offset
+  after the emulator window is moved or resized.
+
+#### Changed
+
+- Saved Debug deployment clicks are now treated as independent coordinates rather than a connected drag path.
+  Leftover units choose random saved spots in rapid batches of four, repeat shuffled cycles when the troop count
+  exceeds the number of points, then rescan the troop card and retry only the remaining count. No intermediate
+  coordinates are invented between the user's clicks.
+- The Debug button now opens a frozen-screen multi-point recorder for leftover deployment. Each click adds a
+  numbered scatter point; right-click or Backspace undoes, Enter or **Save points** stores all points, and Esc
+  cancels. A running macro pauses while this recorder is open and resumes after save or cancel.
+- Percentage and stalled-battle auto-end now wait while leftover deployment is active, including its final input
+  settle delay, before clicking Surrender / End Battle. This prevents the battle from ending while remaining
+  troops are still being placed.
+- Leftover troops now spread across the full saved deploy path using true path distance instead of clustering
+  where recorded points happen to be dense. When no custom path exists, the fallback creates a wide deployment
+  line parallel to the nearest battlefield edge around the recording's known-valid first troop drop, rather than
+  stacking every leftover on one spot.
+- Every enemy base that reaches loot scanning now zooms out at the game centre concurrently with the two stable
+  loot reads. The zoom finishes before Next or attack playback can proceed. An event run's immediate first-base
+  skip still performs neither OCR nor zoom; all subsequently scanned bases use the concurrent zoom behavior.
+- Post-recording leftover deployment now scans the aligned card boxes and deploys only cards with a remaining
+  top `xN` before the hero block. A single used troop card does not end the troop section, while the multi-card
+  siege/hero gap does. Siege, heroes, spells, and every card to the right of the heroes are never clicked. Retry
+  matching is now distance-limited so a spell with the same count cannot be mistaken for an emptied troop card.
+  The Play toggle is now labeled **Event troops / Deploy leftover troops** and controls both behaviors: it skips
+  the first searched base, applies the event slot mapping, then checks/deploys numbered leftover troops immediately
+  after replay and before auto-end monitoring. With auto end disabled, the battle continues normally afterward.
+  The obsolete second leftovers switch was removed from Settings; its deploy-path controls remain available.
+- Removed the Settings footer's `drag here to move` instruction. The borderless Settings window can now be
+  dragged from labels and blank surfaces across every page instead of only from the sidebar; buttons, fields,
+  dropdowns, switches, sliders, text boxes, and scrollbars keep their normal interactions.
+- Removed the expired Pick a Reward/Halloween automation and its runtime hook. Deploy leftover troops and
+  Treasure Hunt remain available on a permanent **Automation** Settings page; existing personal snips and
+  saved user data are left untouched.
+- Removed the duplicate event switch from Settings → Automation; event behavior is now chosen per run from
+  Play/Start, saved with the selected preset, and shown in the session summary. Changing the Play/Start event
+  switch now saves immediately—even if the window is cancelled—so the Debug button can switch between separate
+  event and normal box calibrations without starting an automation run; saving one layout does not overwrite
+  the other.
+- Removed the ADB gesture optimizer that reported `27 reliable tap(s)` and could replace a recorded held path
+  with generated taps. Both ADB and Screen + Mouse playback now follow the recording's original down, move, and
+  up event sequence; event mode changes only troop-bar selection coordinates.
+- Leftover verification now reads only top `xN` labels, so its numeric total contains troops and spells only.
+  Bottom hero-level badges are excluded and heroes are never counted as units or clicked. An unavailable optional
+  event scan no longer interrupts a normal recorded attack.
+
+#### Verified
+
+- Passed Python syntax compilation and all 39 simulated updater, cleanup, Settings, event-count, search-flow,
+  and replay-mapping tests. The focused
+  Settings checks confirmed that labels and blank surfaces permit window dragging, descendants of interactive
+  controls block it, and the page list exposes Automation without the former Halloween Event page. The search
+  test confirmed that the explicit event toggle skips the first base without calling the loot reader, then
+  requires two stable loot reads on the next base. A focused concurrency test confirmed that the first loot read
+  begins while the enemy-base zoom gesture is still active. Post-replay tests confirmed that the combined event toggle
+  invokes leftover deployment strictly after the recording, while disabling it never invokes that deployment.
+  Scope tests confirmed that only numbered troop cards before the hero block are eligible. Replay tests confirmed
+  that old Slot 1 stays fixed, old
+  Slot 2 maps to event Slot 3, battlefield coordinates stay unchanged, and ADB sends raw touch-down/touch-up
+  without generated taps. Read-only analysis of the currently selected recording found selections in old Slots
+  1–7 and mapped old Slots 2–7 to event Slots 3–8. A static
+  check against the supplied battle screenshot read `24`, `11`, and `2` as troop/spell counts, excluded the
+  hero levels, and classified four hero cards as deployed. Four additional supplied pre-attack screenshots with
+  different card counts, gaps, and scenery produced exactly 10, 9, 8, and 7 occupied cards; all dashed empty
+  slots were excluded, troop counts and `x11` were retained, and siege/hero levels remained unlabeled. No live
+  Settings interaction, attack, or installation was performed. A simulated ADB overlay conversion mapped the
+  saved troop bar from screen x=201 to the live LDPlayer x=182, correcting the observed 19-pixel horizontal offset.
+
+## Macroribai v1.1.2 — 2026-11-09
+
+- Release artifact: `Macroribai-Update-v1.1.2.exe`
+- SHA-256: `FD0B26C6E08E26DBFD22E3B19F059EFCC2739DB32535054D6EE86698CB2AC5A5`
+
+### 2026-11-09
+
+#### Added
+
+- Added the user's Dropbox `latest.json` as a fallback after the primary GitHub update feed. Update manifests
+  can now provide multiple installer mirrors, and a failed GitHub installer download automatically continues
+  with the next verified HTTPS mirror.
+- Added safe post-update cleanup tracking for package-owned files. Files removed by later releases are deleted
+  only when they were recorded as belonging to the previous package; settings, attacks, presets, profiles,
+  recordings, logs, reports, debug evidence, and user-created snip/click-point images are excluded.
+- Added startup cleanup for incomplete update downloads and cached installers at or below the installed version.
+  A downloaded newer installer is retained when the user postpones installation.
+
+#### Changed
+
+- Shortened the creator credit shown in Settings → About from `Darwin Villanueva Jr.` to `Darwin V.` and
+  updated the release description to use the same display name.
+
+#### Verified
+
+- Retrieved the live Dropbox manifest over HTTPS with an HTTP 200 response. Passed 16 focused simulated tests,
+  including GitHub-feed fallback, installer-mirror fallback, protected-data cleanup, first-install safety, and
+  update-cache cleanup, plus Python syntax compilation. Built the v1.1.2 installer and inspected its packaged
+  files for the fallback URL, mirror logic, version, creator credit, and a 151-file managed cleanup manifest
+  that excludes every protected user-data path. The direct Dropbox installer endpoint returned HTTP 200 and
+  the expected 97,663,340-byte content length; no live installation or full network download was performed.
+
+### 2026-11-08
+
+#### Added
+
+- Added an About page in Settings showing the installed Macroribai version, the creator credit
+  `Darwin Villanueva Jr.`, and a manual **Check for updates** button. Manual checks now report when the installed
+  version is current or when the update feed cannot be reached, while the automatic startup check remains
+  silent on network failures.
+- Update checks may run while an attack is active, but all Download and Install prompts are now queued until
+  the macro is stopped/idle. An available update can no longer interrupt or cover an active automation run.
+- Update metadata now requires a non-empty description, and the update prompt displays the release's
+  **What's new** summary before the user chooses whether to download it.
+
+## Macroribai v1.1.0 — 2026-11-08
+
+- Release artifact: `Macroribai-Update-v1.1.0.exe`
+- SHA-256: `279D47F49145C2492BEB9209838FC115EFD1AE460E4E0C09F465E0C7CA1DAD61`
+
+### 2026-11-08
+
+#### Added
+
+- Added a non-blocking update check for the main Macroribai chathead. Shortly after startup it reads the
+  public `latest.json` feed from `s2023102048-ux/macroribai`; an unavailable network or feed is ignored so
+  startup continues normally. A newer release is never downloaded or installed without separate user
+  confirmation prompts, and extra bot/chathead processes do not repeat the check.
+- Added a verified update download cache under `%LOCALAPPDATA%\Macroribai\updates`. The downloaded installer
+  must match the HTTPS manifest's exact filename, byte size, and SHA-256 before it can be offered for
+  installation. A partial or mismatched download is removed, while a verified installer can be offered again
+  on the next launch.
+
+#### Changed
+
+- Set the Windows application version to 1.1.0 and generated the first manual update installer that gives
+  existing v1.0.0 users the automatic update checker for later releases.
+
+#### Verified
+
+- Passed six focused simulated updater tests covering version parsing, manifest validation, HTTPS enforcement,
+  successful size/hash verification, corrupt-download cleanup, and feed parsing. Python syntax compilation also
+  passed. Built the installer successfully; no live installation or live update download was performed.
+
+### 2026-11-02
+
+#### Changed
+
+- Moved the standalone Android project from `macroribai/android` to the separate top-level
+  `Macroribai Android` folder. This keeps its 1.6 GB development toolchain out of the Windows
+  Macroribai source tree and prevents it from being swept into future Windows packages. The Android
+  manifest and project files were verified after the move; the Android app itself was not rebuilt or run.
+
+#### Fixed
+
+- After a wall upgrade, Macroribai now confirms that Buildings & Heroes is closed, waits for the plain home
+  village to settle, and only then performs the full zoom-out before the next attack. Panel detection now also
+  uses the stable Buildings & Heroes title snip, so a sparse or scrolled list cannot be mistaken for a closed
+  panel. This prevents the close animation from swallowing Onyx's zoom gestures and shifting the following
+  recorded deployment. Verified with syntax checks and a focused simulated order check; no live attack or wall
+  spending was performed.
+- Home-loot validation now accepts legitimate Gold Pass/Season Bank overflow balances up to 100 million
+  Gold or Elixir (and up to 1 million Dark Elixir), instead of rejecting balances above the normal storage
+  range as impossible. The higher ceiling still discards clearly corrupted OCR values. Verified with a
+  focused boundary check using the observed 47,949,810 Gold balance; no live spending or attack was performed.
+
+### 2026-11-01
+
+#### Fixed
+
+- Secondary ADB bots now automatically initialize a missing Area Screen from the full emulator screenshot.
+  This fixes an Onyx profile with `game_region: null` repeatedly reporting `missing: Area Screen`, showing
+  `no snip found` on every screen, stopping immediately, and saving a five-minute error recording. Existing
+  relative snips and click points are reused without re-recording them. Live ADB verification detected the
+  Onyx home-screen snip at 0.953 confidence after the automatic 1920×1080 initialization.
+- Long ADB sessions now fully close and reap every completed or interrupted Android screen-record subprocess.
+  This addresses the observed LDPlayer handle/commit leak that reached roughly 95 GB and caused OpenCV,
+  the emergency video encoder, and even PowerShell to fail with `0xc0000142`. The hidden system monitor also
+  no longer starts its PowerShell temperature sampler while the monitor is switched off. Verified with
+  syntax checks and live process/memory diagnostics; the affected emulator must be restarted once to release
+  memory already leaked by its old process.
+
+### 2026-10-31
+
+#### Changed
+
+- Added a temporary safe-boundary comparison handoff: the current 1M/1M No Auto End run will continue
+  until its accumulated sample duration matches the 50% baseline, save the matched-duration result, then
+  automatically continue with 1.2M Gold and 1.2M Elixir targets while keeping Auto End disabled. The live
+  macro remains uninterrupted until the scheduled home-village boundary.
+- Shortened the temporary auto-end efficiency experiment at the user's request: 75% is now the final
+  measured phase, the planned 80% phase is skipped, and normal automation resumes with Auto End disabled
+  after the final safe home-village boundary. Verified the live watcher handoff without interrupting the
+  active 75% macro run.
+
+#### Fixed
+
+- Recorded ADB attacks now send troop, hero, and spell taps through Android's reliable input service instead
+  of the raw touch pipe that LDPlayer could occasionally acknowledge but silently ignore. Short drags use the
+  same reliable path. Long curved troop-pouring gestures become dense, time-ordered Android taps along the
+  recorded route: valid edge points deploy troops, invalid interior points have no effect, and the attack no
+  longer depends on one raw finger-down for the entire deployment.
+- ADB replay now releases any stale held touch before deployment, preventing a prior forced stop or interrupted
+  gesture from causing the next troop path to start without a valid finger-down event.
+- Recorded card and map clicks now use Android's actual `input tap`; they no longer turn short physical clicks
+  into same-point swipes, which could succeed at the command level without selecting the troop, hero, or spell.
+  Dense path taps include a short dispatch interval so the game can consume every down/up pair.
+- Gold wall upgrades no longer get skipped when the intermediate selected-wall counter falsely reads a
+  nearby outlined glyph (for example, `2` as `20`). An inconclusive or excessive counter reading now
+  proceeds only to the confirmation window, where the exact total must still equal unit price multiplied
+  by the intended wall count before **Okay** can be pressed; a real mismatch is cancelled safely.
+- The confirmation-price reader now separates the tightly spaced number from the following currency word.
+  This fixes a captured `20000000 Gold` confirmation being read as `200000000` because the rounded `G`
+  was treated as an extra zero, which previously caused the safe Cancel button to be pressed instead of Okay.
+- Screen + Mouse zoom-out now re-centres the pointer on the game area before every Ctrl+wheel notch so a
+  physical mouse nudge cannot shift the camera focus during zooming.
+- Background ADB zoom-out now uses five centred closing-pinch passes at the normal strength, preventing an
+  intermittently under-zoomed home village from changing recorded troop-deployment positions.
+
+#### Verification
+
+- Replayed the active `4 valk eq` recording through focused simulations: all 30 gestures remained ordered as
+  27 true Android taps, two short swipes, and one dense curved path; normalized coordinates, Stop handling,
+  and the complete path endpoints were preserved.
+- Live ADB probing confirmed that one recorded card/deployment tap changes the Valkyrie count from 42 to 41.
+  Replaying the exact recorded card coordinate plus the full path reached the result screen with **42 Valkyries
+  expended**. A following fully automatic attack completed deployment and immediately reached the configured
+  50% auto-end threshold, then completed Surrender, confirmation, and Return Home.
+- Passed focused simulated checks for the ambiguous wall-count path, exact confirmation-price safety,
+  swallowed-click repair behavior, centred Screen + Mouse wheel input, and five-pass ADB zoom-out.
+- Replayed the fast confirmation reader against the captured failed `20000000 Gold` image at all three
+  thresholds; all three now return exactly `20,000,000`, and a deliberate mismatched total still cannot
+  press Okay.
+- Live Gold/Elixir spending was not performed during verification; the restarted bot remains protected by
+  the confirmation-total equality check during the next real wall upgrade.
+
+#### Performance and compatibility
+
+- Added a temporary, self-removing auto-end efficiency experiment runner for the requested comparison. It uses
+  the existing 50% run as a baseline, then measures no auto-end, 60%, 75%, and 80% for one hour each; phase
+  changes occur only after Return Home and a final loot reading. The final report includes actual retained loot
+  adjusted for wall spending, attacks, bases checked, walls, destruction, battle time, stalls, and errors. It
+  restores the original 50% setting and normal play, then removes its runner/state files automatically.
+- Home loot stability checks now crop Gold, Elixir, and Dark Elixir from one shared frame per reading.
+  Background mode therefore transfers two full screenshots for the normal two-reading agreement instead
+  of six, while retaining the same agreement and impossible-value safeguards.
+- Verified clicks no longer capture the same unchanged screen twice. A second scan is still mandatory after
+  Pause/Resume, when the screen may have changed.
+- Reused recently arrived read-only ADB frames for up to 0.45 seconds; any tap, drag, or pinch immediately
+  invalidates the frame, so post-input verification still sees a new screen.
+- Cached snip images and their size-specific variants. Editing a snip invalidates only that image's cache,
+  and templates are still scaled from normalized coordinates for small or large game windows.
+- Screen + Mouse mode now refreshes the live LDPlayer render area at a throttled interval while scanning and
+  clicking, so moving or resizing the emulator does not leave stale click and snip coordinates.
+- Kept the five centred ADB zoom-out passes but shortened each gesture from 12 moves over 0.5 seconds to
+  eight moves over 0.32 seconds, reducing home-to-attack delay without weakening the final zoom level.
+
+#### Performance verification
+
+- Passed focused simulations for shared-frame home crops, pause-aware click verification, touch-invalidated
+  frame reuse, template-cache invalidation, multiple game-region sizes, centred five-pass ADB zoom, and
+  Screen + Mouse live-region refresh. Python compilation and whitespace validation also passed.
+- A live restarted run will be checked against the previous approximately five-second home loot/zoom step;
+  the restarted ADB run completed that step in approximately three to four seconds instead of five.
+- The same live run completed three consecutive attacks with the existing saved preset: Home/loot detection,
+  verified menu clicks, target-loot scanning, recorded deployment, the 50% destruction auto-end sequence,
+  and Return Home all succeeded. The bot was left running after verification as requested.
+
+### 2026-10-22
+
+#### Fixed
+
+- Prevented recorded attacks from freezing indefinitely when LDPlayer's persistent ADB touch-input pipe
+  stops accepting drag events. Touch writes now have a 1.5-second deadline, terminate a stalled pipe,
+  reconnect once, and report `ADB touch input stalled - reconnecting` in the log.
+- Prevented a stuck ADB write from ignoring Stop or the configured run time limit forever.
+
+#### Performance and stability
+
+- Added a 320 MB hard limit to the in-memory background diagnostic-video buffer.
+- Reduced background diagnostic recording from 16 FPS at JPEG quality 90 to 12 FPS at quality 80. This
+  keeps the recording useful while greatly reducing RAM pressure and the chance of Windows reporting
+  `Python is not responding`.
+
+#### Verification
+
+- Passed a simulated wedged-ADB test: the blocked process was terminated, the pipe reopened, and queued
+  touch events were delivered in order without duplicates.
+- Passed the recorder memory-cap and reset tests.
+
+### 2026-10-21
+
+#### Fixed
+
+- Attack recording now detects the current live LDPlayer game area immediately before recording instead
+  of reusing a stale saved screen rectangle.
+- The main chathead can record the currently identifiable visible LDPlayer. An extra chathead records only
+  its own assigned LDPlayer and never silently falls back to another one.
+- Recording is stopped with a clear warning when the correct visible LDPlayer cannot be identified safely.
+- The freshly measured game area is saved for later Screen + Mouse playback. Recorded mouse coordinates
+  remain normalized, so they continue to scale with the game window.
+
+#### Verification
+
+- Passed tests for both the main-chathead target-selection path and the isolated extra-chathead path.
+- Existing recordings made with an incorrect/stale game area are not rewritten automatically and must be
+  recorded again.
+
+## Android v0.1.1-prototype — 2026-11-02
+
+- Artifact: `Macroribai Android/releases/Macroribai-Android-v0.1.1-prototype.apk`
+- SHA-256: `0642C61D8F68086ADD7758A8525371113CC9F6E9EFDE22BCF97D91B25B07D313`
+
+### Added
+
+- Prepared automatic Android update-metadata checks on app open, internet reconnection and a throttled
+  30-minute timer while the app/capture session is active. No hosting URL is configured yet; the Updates
+  page reports this explicitly, with a configurable HTTPS source for later setup.
+- Added explicit Download/Later approval for each APK transfer, progress/Cancel, and a separate Install
+  action that stops the current session and hands off to Android's normal confirmation screen. Background
+  discoveries do not interrupt gameplay; retries never inherit permission from a failed/cancelled transfer.
+- Added HTTPS-only metadata/download handling, exact size/SHA-256 and installed-app signer/package/version
+  validation, private APK storage, and restoration/re-verification of a completed download after reopening.
+- Added update-feed preparation tooling, publisher instructions, and shared Android version metadata.
+  v0.1.0 must be updated manually once to obtain the updater; app identity/signing key and saved data remain.
+
+### Cleanup and verification
+
+- Kept metadata checks, user consent UI, capture lifecycle and installer file sharing in separate components.
+  Offline checks preserve an already verified download; stale/partial updater-owned files are cleaned up.
+  Installer access is read-only and tied to the APK hash so an older grant cannot read a different update.
+- The complete app compiled and was packaged/signed with Android SDK 36. Tests and artifact verification
+  were skipped at the user's request. No phone/emulator interaction, live download/install test or hosting
+  publication was performed. Online discovery cannot be exercised until the HTTPS feed is configured.
+
+## Android v0.1.0-prototype — 2026-10-25
+
+- Artifact: `Macroribai Android/releases/Macroribai-Android-v0.1.0-prototype.apk`
+- SHA-256: `7F5228DCB1A6AA73E01A31CBE75EB1BA47D38A1C8DED9DF0D0440EB3584F9C3B`
+- This is a standalone Android prototype, separate from the PC v1.0.0 release.
+
+### Added
+
+- Started the Android app, now stored in the separate `Macroribai Android` folder, with permission setup,
+  live screen capture, floating controls, and a touch-accuracy canvas.
+- Added a screenshot-based gesture editor with calibrated game coordinates, tap/hold/drag timing,
+  visual previews, app-private saved attacks, atomic screenshot saves, and JSON import/export.
+- Added serialized gesture playback, an explicit two-finger zoom test, notification Pause/Stop, and
+  cancellation when capture ends or the target app/display geometry changes. Playback hides the
+  touchable overlay and requires notification controls so Stop remains accessible.
+- Added pure-Java coordinate, target-loot, gesture-validation, and wall-budget foundations. Automatic
+  farming, OCR, battle flow, wall execution, and events are not enabled in this first prototype.
+- Included a phone testing walkthrough and project-local build tools without modifying the PC app.
+
+### Verification and limits
+
+- Earlier in this task, 1,083 headless core checks passed. Additional editor/store boundary checks and
+  Android SDK 36 compilation passed. No physical-phone or live gameplay test was performed.
+- An earlier build passed signature, alignment, and launch-component checks. Further tests were stopped
+  at the user's request. The final APK above was compiled and signed with verification/tests skipped;
+  the user will perform phone testing.
+- Gradle could not start on this Windows host because of a Java NIO loopback error. Packaging uses the
+  official Android resource compiler, Java compiler, D8, zipalign, and APK signer directly.
+- Requires Android 14+. Individual phone/OEM compatibility remains unverified. The prototype uses
+  SDK/target API 36 and full-display capture; manual calibration and unchanged game camera are required.
+
+## v1.0.0 — first shared build — 2026-10-18
+
+- Artifact: `release/Macroribai-Full-Offline-v1.0.0.zip`
+- Created: 2026-10-18 23:25 Asia/Taipei
+- Size: 455,042,429 bytes
+- SHA-256: `65D8FEB7986704829EE8D2F93B71A81769C0CC75F4D01C28635BE979A31A668B`
+- This is the baseline used when describing what changed for the first recipient.
+

@@ -116,8 +116,12 @@ def _fit_groups(mask):
     return mask
 
 
-def read(mask, min_score=MIN_SCORE):
-    """Number in a digit mask -> (value or None, confident: bool)."""
+def read(mask, min_score=MIN_SCORE, grouped=True):
+    """Number in a digit mask -> (value or None, confident: bool).
+
+    ``grouped=False`` is for compact numbers without thousands gaps, such as
+    the wall-confirmation total (``1200000`` rather than ``1 200 000``).
+    """
     if not templates():
         return None, False
     gl = glyphs(mask)
@@ -126,5 +130,5 @@ def read(mask, min_score=MIN_SCORE):
     found = [classify(c) for _, _, c in gl]
     digits = "".join(d for d, _ in found)
     worst = min(s for _, s in found)
-    confident = worst >= min_score and groups_ok(gl, len(gl))
+    confident = worst >= min_score and (not grouped or groups_ok(gl, len(gl)))
     return int(digits), confident

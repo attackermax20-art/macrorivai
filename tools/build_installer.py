@@ -1,6 +1,9 @@
-"""Build the Windows installer:  python tools/build_installer.py   (needs Inno Setup 6: winget install JRSoftware.InnoSetup)
-Puts Macroribai-Setup-vX.Y.Z.exe on the Desktop: Next / Install, a progress page (percent, steps, time, Cancel),
-a Desktop + Start menu launcher and Uninstall."""
+"""Build the one-file Windows installer/update: python tools/build_installer.py.
+
+The resulting Macroribai-Update-vX.Y.Z.exe handles both a clean install and an
+update, preserves user data, retries transient setup failures, validates the
+finished environment, and creates the normal shortcuts/uninstaller.
+"""
 import os
 import shutil
 import subprocess
@@ -27,10 +30,11 @@ AppPublisher=Macroribai
 DefaultDirName={localappdata}\Programs\Macroribai
 DisableProgramGroupPage=yes
 DisableDirPage=no
-UsePreviousAppDir=no
+UsePreviousAppDir=yes
+DirExistsWarning=no
 PrivilegesRequired=lowest
 OutputDir=@OUT@
-OutputBaseFilename=Macroribai-Setup-v@VERSION@
+OutputBaseFilename=Macroribai-Update-v@VERSION@
 SetupIconFile=@STAGE@\Macroribai\macroribai\assets\macroribai.ico
 UninstallDisplayIcon={app}\macroribai\assets\macroribai.ico
 WizardImageFile=@STAGE@\wizard_large.bmp
@@ -38,24 +42,28 @@ WizardSmallImageFile=@STAGE@\wizard_small.bmp
 Compression=lzma2
 WizardStyle=modern
 ExtraDiskSpaceRequired=1400000000
+CreateUninstallRegKey=not IsTestMode
+Uninstallable=not IsTestMode
 
 [Messages]
-WelcomeLabel1=Welcome to Macroribai
-WelcomeLabel2=This installs Macroribai, the Clash of Clans helper bot for LDPlayer.%n%nBefore you continue:%n  - LDPlayer 9 is installed%n  - You have internet (about 1 GB is downloaded)%n  - The install takes 10-20 minutes%n%nClick Next to continue.
+WelcomeLabel1=Install or update Macroribai
+WelcomeLabel2=This single file installs Macroribai on a new PC or safely updates an existing copy.%n%nYour settings, presets, attacks, recordings and logs are kept.%n%nBefore you continue:%n  - LDPlayer 9 is installed%n  - You have internet (up to about 1 GB on a new PC)%n  - A new install can take 10-20 minutes%n%nTemporary download/setup errors are retried automatically.
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a &Desktop shortcut"; GroupDescription: "Shortcuts:"
 Name: "startmenu"; Description: "Create a &Start menu shortcut"; GroupDescription: "Shortcuts:"
 
 [Files]
-Source: "@STAGE@\Macroribai\*"; DestDir: "{app}"; Excludes: "macroribai_settings.json"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "@STAGE@\Macroribai\*"; DestDir: "{app}"; Excludes: "macroribai_settings.json,attacks\*"; Flags: recursesubdirs createallsubdirs ignoreversion
 ; the settings are written once: an update over an old install never replaces what the user set
 Source: "@STAGE@\Macroribai\macroribai_settings.json"; DestDir: "{app}"; Flags: onlyifdoesntexist
+; recorded attacks are personal data; provide defaults only when the corresponding files do not exist
+Source: "@STAGE@\Macroribai\attacks\*"; DestDir: "{app}\attacks"; Flags: recursesubdirs createallsubdirs onlyifdoesntexist
 
 [Icons]
-Name: "{autodesktop}\Macroribai"; Tasks: desktopicon; Filename: "{app}\venv\Scripts\pythonw.exe"; Parameters: "main.py"; WorkingDir: "{app}"; IconFilename: "{app}\macroribai\assets\macroribai.ico"
-Name: "{autoprograms}\Macroribai"; Tasks: startmenu; Filename: "{app}\venv\Scripts\pythonw.exe"; Parameters: "main.py"; WorkingDir: "{app}"; IconFilename: "{app}\macroribai\assets\macroribai.ico"
-Name: "{autoprograms}\Macroribai - Guide"; Tasks: startmenu; Filename: "{app}\docs\GUIDE.md"
+Name: "{autodesktop}\Macroribai"; Tasks: desktopicon; Filename: "{app}\venv\Scripts\pythonw.exe"; Parameters: "main.py"; WorkingDir: "{app}"; IconFilename: "{app}\macroribai\assets\macroribai.ico"; Check: not IsTestMode
+Name: "{autoprograms}\Macroribai"; Tasks: startmenu; Filename: "{app}\venv\Scripts\pythonw.exe"; Parameters: "main.py"; WorkingDir: "{app}"; IconFilename: "{app}\macroribai\assets\macroribai.ico"; Check: not IsTestMode
+Name: "{autoprograms}\Macroribai - Guide"; Tasks: startmenu; Filename: "{app}\docs\GUIDE.md"; Check: not IsTestMode
 
 [Run]
 Filename: "{app}\venv\Scripts\pythonw.exe"; Parameters: "main.py"; WorkingDir: "{app}"; Description: "Start Macroribai now"; Flags: postinstall nowait skipifsilent; Check: AppReady
@@ -66,6 +74,7 @@ Type: filesandordirs; Name: "{app}\macroribai\__pycache__"
 Type: filesandordirs; Name: "{app}\__pycache__"
 Type: files; Name: "{app}\install.log"
 Type: files; Name: "{app}\install.done"
+Type: files; Name: "{app}\install.ok"
 
 [Code]
 const
@@ -82,6 +91,11 @@ var
   vDown, vSpeed, vLeft, vElapsed, vTotal, vDisk: TNewStaticText;
   StepLbl: array[0..3] of TNewStaticText;
   Bar: TNewProgressBar;
+
+function IsTestMode: Boolean;
+begin
+  Result := ExpandConstant('{param:TESTMODE|0}') = '1';
+end;
 
 function MakeLabel(L, T: Integer; Cap: String; Size: Integer; Bold: Boolean; Col: TColor): TNewStaticText;
 begin
@@ -104,7 +118,8 @@ end;
 
 function AppReady: Boolean;
 begin
-  Result := FileExists(ExpandConstant('{app}\venv\Scripts\pythonw.exe'));
+  Result := FileExists(ExpandConstant('{app}\venv\Scripts\pythonw.exe')) and
+    FileExists(ExpandConstant('{app}\install.ok'));
 end;
 
 function InitializeSetup: Boolean;
@@ -240,9 +255,18 @@ procedure KillInstall;
 var
   rc: Integer;
 begin
-  Exec('powershell.exe', '-NoProfile -WindowStyle Hidden -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like ''*' +
-    ExpandConstant('{app}') + '*'' -and $_.ProcessId -ne $PID } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"',
+  Exec('powershell.exe', '-NoProfile -WindowStyle Hidden -Command "Get-CimInstance Win32_Process | Where-Object { ' +
+    '$_.Name -in @(''python.exe'',''pythonw.exe'') -and $_.CommandLine -like ''*' + ExpandConstant('{app}') +
+    '*'' -and $_.ProcessId -ne $PID } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"',
     '', SW_HIDE, ewWaitUntilTerminated, rc);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  { Close only a Macroribai process launched from the selected install folder.
+    Other source checkouts and other Python applications are left alone. }
+  KillInstall;
+  Result := '';
 end;
 
 procedure Pause;
@@ -331,6 +355,7 @@ begin
   done := app + '\install.done';
   DeleteFile(log);
   DeleteFile(done);
+  DeleteFile(app + '\install.ok');
   BuildDashboard;
   if GetSpaceOnDisk64(ExtractFileDrive(app), FreeB, TotalB) then
     vDisk.Caption := 'needs 1.3 GB  (free: ' + IntToStr(FreeB div 1073741824) + ' GB)'
@@ -443,20 +468,31 @@ begin
     end;
     if UserCancelled then
       KillInstall
-    else
+    else if ReadLog(log, L) and (CountContaining(L, 'SETUP_OK') > 0) then
     begin
       Bar.Position := 100;
       lblPct.Caption := '100%';
       ShowSteps(4, True);
-      lblStep.Caption := 'Finished';
+      lblStep.Caption := 'Installed and verified';
+      SaveStringToFile(app + '\install.ok', 'Macroribai @VERSION@ verified', False);
       Finished := True;
     end;
   finally
     Running := False;
   end;
-  if (not UserCancelled) and ReadLog(log, L) and (CountContaining(L, 'SETUP_OK') = 0) then
-    MsgBox('The installation did not finish.' + #13#10 + #13#10 + 'Last message: ' + LastLine(L) + #13#10 + #13#10 +
-      'Check your internet, then run Setup.bat in the Macroribai folder again. Details: ' + log, mbError, MB_OK);
+  if (not UserCancelled) and (not Finished) then
+  begin
+    if MsgBox('Macroribai tried the installation three times, but validation still failed.' + #13#10 + #13#10 +
+      'Last message: ' + LastLine(L) + #13#10 + #13#10 +
+      'Check the internet connection or temporarily allow Macroribai in antivirus, then click Retry.' + #13#10 +
+      'The same installer will continue using files already downloaded.', mbError, MB_RETRYCANCEL) = IDRETRY then
+      InstallLibraries
+    else
+    begin
+      UserCancelled := True;
+      RaiseException('Installation was not completed or verified. No working shortcut was created.');
+    end;
+  end;
 end;
 
 procedure CancelButtonClick(CurPageID: Integer; var Cancel, Confirm: Boolean);
@@ -528,7 +564,7 @@ def main():
         r = subprocess.run([ISCC, "/Q", iss], capture_output=True, text=True)
         if r.returncode:
             raise SystemExit((r.stdout + r.stderr)[-1500:])
-        print(os.path.join(out, f"Macroribai-Setup-v{build_package.VERSION}.exe"))
+        print(os.path.join(out, f"Macroribai-Update-v{build_package.VERSION}.exe"))
         shutil.copy(os.path.join(stage, "wizard_large.bmp"), os.path.join(tempfile.gettempdir(), "mr_wizard_large.bmp"))
     finally:
         shutil.rmtree(stage, ignore_errors=True)

@@ -1,0 +1,11 @@
+{
+  "version": "1.1.3",
+  "download_url": "https://www.dropbox.com/scl/fi/rt630dxvsln9fq258v0tp/Macroribai-Update-v1.1.3.exe?rlkey=yq5q7n8fzt56zwuni7sy06fpy&st=b1b40o2p&dl=1",
+  "download_urls": [
+    "https://www.dropbox.com/scl/fi/rt630dxvsln9fq258v0tp/Macroribai-Update-v1.1.3.exe?rlkey=yq5q7n8fzt56zwuni7sy06fpy&st=b1b40o2p&dl=1"
+  ],
+  "sha256": "d55fcbd995aa48d1a3064932686427b2edca320c232575e06d8edefd343fe4d8",
+  "size": 97667090,
+  "notes": "What's new:\n• Added Event troops / Deploy leftover troops mode with first-base skip and shifted recorded troop slots.\n• After replay, remaining numbered troop cards before the heroes are detected, deployed, and verified automatically.\n• Added a Debug multi-point recorder for choosing many safe leftover deployment spots.\n• Leftover troops deploy at random saved spots in fast batches of four, then rescan and retry only the remaining count.\n• Auto-end now waits until leftover deployment and verification are complete before surrendering.\n• Loot scanning and enemy-base zoom-out now run together, while attack playback waits for zoom completion.\n• Improved dynamic troop-card detection across changing layouts, spacing, scenery, ADB, and resized emulator windows.\n• Includes wall-upgrade, screen-detection, input reliability, installer cleanup, and update-checking fixes.",
+  "published_at": "2026-11-10"
+}

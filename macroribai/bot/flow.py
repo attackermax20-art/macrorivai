@@ -16,13 +16,16 @@ START_STEPS = [
     ("Confirm attack", "confirm_attack", "Clicking Attack"),
 ]
 STEP_TIMEOUT = 10.0   # seconds to wait for each screen
-POLL = 0.4            # seconds between checks
-AFTER_CLICK = 1.0     # let the game react before checking the next screen
+POLL = 0.15           # screenshots already wait for the game; keep extra polling delay short
+AFTER_CLICK = 0.15    # only for isolated clicks; chained steps wait for their next screen
 
 
 HOME_SNIP = "Home_screen"   # zoom out here before clicking Attack
+BUILDINGS_SNIP = "Buildings_Heroes_open"  # title in the open Buildings & Heroes side panel
 SEARCH_SNIP = "next"        # Next button visible = enemy base loaded, loot readable
 SEARCH_TIMEOUT = 30.0       # clouds between bases can take a while
+SEARCH_BATTLE = object()     # the search screen turned into a battle before Next appeared
+SEARCH_BATTLE_GRACE = 8.0   # End Battle also shows briefly while clouds are loading
 NAMES = {"gold": "Gold", "elixir": "Elixir", "dark": "Dark"}
 _mine_seen = []          # my last two loot readings at home (to see that the storages stopped growing)
 _run_fresh = [True]      # no loot reading yet in this run (Start was just pressed)
@@ -184,6 +187,7 @@ def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_
                             raise Stopped
                         did_walls = False
                         empty_passes = []               # per resource: did the list have no walls at all?
+                        walls.reset_upgrade_cache()      # cache is valid only during this one home visit
                         for res, target in walls_to_upgrade(mine, wall_gold):
                             if mine.get(res) is None:          # not read this time: skip, never guess
                                 log.log(f"My {res} unknown - no wall upgrade with {res} this time")
@@ -191,14 +195,14 @@ def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_
                             log.log(f"Upgrading walls with {res} (my {res} {mine[res]:,})")
                             did_walls = True
                             try:
-                                walls.upgrade_cheapest(mine[res], stop, show=show_walls, resource=res)
+                                walls.upgrade_affordable(mine[res], stop, show=show_walls, resource=res)
                             except walls.WallError as e:
                                 log.log(f"Wall upgrade ({res}): {e}")
                             except walls.WallStopped:
                                 raise Stopped
                             empty_passes.append(bool(walls.last_search["no_walls"]))
                             checkpoint(stop, pause)
-                            sleep(1.0, stop, pause)
+                            sleep(0.2, stop, pause)
                         history.flush_walls()
                         if empty_passes:
                             if all(empty_passes):
@@ -213,7 +217,22 @@ def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_
                                 stop.set()
                                 raise Stopped
                         if did_walls:
-                            found, score = wait_for(HOME_SNIP, stop, pause)   # back on the plain home screen?
+                            # Wall work leaves Buildings & Heroes covering the right
+                            # side. Close it and let the plain village settle before
+                            # sending pinch gestures; input sent during the close/camera
+                            # animation can be swallowed by the game.
+                            if not walls.close_panel(stop):
+                                return False
+                            checkpoint(stop, pause)
+                            found, score = wait_for(HOME_SNIP, stop, pause)
+                            if not found:
+                                log.log(f"Home village not detected after walls ({score:.2f}) - stopped")
+                                return False
+                            sleep(0.6, stop, pause)
+                            log.log("Zooming out after wall upgrade")
+                            mouse.zoom_out(config.get("zoom_out_steps"))
+                            sleep(0.7, stop, pause)
+                            found, score = wait_for(HOME_SNIP, stop, pause)   # zoom completed on the plain home screen?
                             if not found:
                                 log.log(f"Home village not detected after walls ({score:.2f}) - stopped")
                                 return False
@@ -223,7 +242,9 @@ def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_
             # zoom / loot reading / walls happened since the snip was seen: verify it again now
             if not verify.click(point, lambda: checkpoint(stop, pause), label=label, snip=snip):
                 return False
-            sleep(AFTER_CLICK, stop, pause)
+            # The next step waits for its own snip. A fixed one-second sleep
+            # here only delayed fast transitions; device.grab already rejects
+            # frames captured too soon after the touch.
         log.log("Attack started")
         return True
     except Stopped:
@@ -254,11 +275,12 @@ def fmt_loot(values):
                       for k in ("gold", "elixir", "dark"))
 
 
-def run_search(stop, pause, mins, mode, read_loot, show_loot):
+def run_search(stop, pause, mins, mode, read_loot, show_loot, skip_first_base=False):
     """On the enemy base: read loot; good enough -> stop with 'Target found', else click Next.
 
     read_loot() -> {"gold", "elixir", "dark"} (int or None); show_loot(values) draws the HUD.
-    Returns True when a target is found.
+    Returns the target loot when found, SEARCH_BATTLE if a battle starts before Next appears,
+    or False when the screen cannot be recognized.
     """
     try:
         point = points.for_snip(SEARCH_SNIP)
@@ -267,18 +289,83 @@ def run_search(stop, pause, mins, mode, read_loot, show_loot):
             return False
         last = None
         bases = 0
+        first_base_skipped = False
         while True:
             log.log("Waiting for enemy base...")
-            found, score = wait_for(SEARCH_SNIP, stop, pause, timeout=SEARCH_TIMEOUT)
-            if not found:
-                log.log(f"Enemy base not detected ({score:.2f}) - stopped")
+            search_end = time.monotonic() + SEARCH_TIMEOUT
+            battle_since = None
+            best_score = 0.0
+            while time.monotonic() < search_end:
+                if checkpoint(stop, pause):
+                    search_end = time.monotonic() + SEARCH_TIMEOUT
+                    battle_since = None
+                with device.look():
+                    found, score = detect.find_snip(SEARCH_SNIP)
+                    in_battle, _battle_score = detect.find_snip("end_battle")
+                best_score = max(best_score, score)
+                if found:
+                    break
+                now = time.monotonic()
+                if in_battle:
+                    if battle_since is None:
+                        battle_since = now
+                    elif now - battle_since >= SEARCH_BATTLE_GRACE:
+                        log.log("Battle started before the enemy base could be checked")
+                        return SEARCH_BATTLE
+                else:
+                    battle_since = None
+                time.sleep(POLL)
+            else:
+                log.log(f"Enemy base not detected ({best_score:.2f}) - stopped")
                 return False
-            sleep(0.5, stop, pause)           # let the loot numbers finish appearing
-            values = read_loot()
+
+            # The Start toggle is explicit: the event adds a troop card and shifts every recorded
+            # slot. Skip the first enemy immediately, before OCR, so the normal slot order is used.
+            if skip_first_base and not first_base_skipped:
+                first_base_skipped = True
+                bases += 1
+                history.base_seen()
+                log.log("Extra troop event enabled - skipping first base before loot scan")
+                if verify.click(point, lambda: checkpoint(stop, pause), timeout=3.0, label="Next",
+                                snip=SEARCH_SNIP):
+                    last = None
+                    continue
+                log.log("Extra troop event: could not skip the first base - stopped before attacking")
+                return False
+
+            # Zoom and loot OCR can safely run together: zoom changes only the
+            # battlefield camera while the available-loot digits stay fixed in
+            # the HUD.  Finish the gesture before clicking Next or starting the
+            # attack so replay always begins from the fully zoomed-out camera.
+            def zoom_enemy_base():
+                try:
+                    log.log("Zooming out while scanning loot")
+                    mouse.zoom_out(config.get("zoom_out_steps"))
+                except Exception as e:
+                    log.log(f"Search zoom unavailable: {e}")
+
+            zoom_thread = threading.Thread(target=zoom_enemy_base, daemon=True)
+            zoom_thread.start()
+
+            def ready_loot(fresh=False):
+                """One base-ready frame: Next and all loot digits must describe the same screenshot."""
+                with device.look(fresh=fresh):
+                    if not detect.find_snip(SEARCH_SNIP)[0]:
+                        return None
+                    try:
+                        return read_loot(fresh=fresh)
+                    except TypeError:             # compatible with older/custom callback signatures
+                        return read_loot()
+
+            sleep(0.15, stop, pause)
+            values = ready_loot(fresh=True)
+            stable = None
             waited, pressed_again = 0.0, False
             while waited < 24.0:              # OCR miss, or still showing the previous base (a slow search)
-                if None not in values.values() and values != last:
-                    break
+                complete = values is not None and None not in values.values()
+                if complete and values != last and values == stable:
+                    break                       # two fresh, complete, identical base-ready frames
+                stable = dict(values) if complete and values != last else None
                 if last is not None and values == last and waited >= 8.0 and not pressed_again:
                     pressed_again = True      # the first Next may not have registered
                     if detect.find_snip(SEARCH_SNIP)[0]:
@@ -287,9 +374,11 @@ def run_search(stop, pause, mins, mode, read_loot, show_loot):
                                      snip=SEARCH_SNIP)
                 sleep(0.4, stop, pause)
                 waited += 0.4
-                values = read_loot()
+                values = ready_loot(fresh=True)
             else:
                 log.log("No new base after 24 s - using what the screen shows")
+                values = values or {"gold": None, "elixir": None, "dark": None}
+            zoom_thread.join()
             bases += 1
             history.base_seen()
             show_loot(values)
@@ -306,13 +395,14 @@ def run_search(stop, pause, mins, mode, read_loot, show_loot):
                                 snip=SEARCH_SNIP):
                 continue
             last = values
-            sleep(1.0, stop, pause)
+            # The outer loop immediately waits for the next base and only
+            # accepts changed, complete loot, so no fixed one-second delay.
     except Stopped:
         log.log("Stopped")
         return False
 
 
-def run_attack(stop, pause, folder, event=None):
+def run_attack(stop, pause, folder, trace=None, event_extra_troops=False):
     """Replay the chosen recorded attack. Returns True when it played to the end."""
     if folder:
         attacks.choose(folder)                       # several recordings in the folder: one at random
@@ -323,16 +413,22 @@ def run_attack(stop, pause, folder, event=None):
     which = f" · recording {atk['recordings'].index(atk['active_recording']) + 1}/{atk['count']}"         if atk["count"] > 1 else ""
     log.log(f"Performing attack: {atk['name']}{which} ({atk['duration']:.0f}s)")
     try:
-        replay.play(atk["events"], stop, pause, event=event)
+        replay.play(atk["events"], stop, pause, trace=trace, event_slots=event_extra_troops)
     except replay.Stopped:
         log.log("Stopped")
         return False
-    if config.get("leftovers_enabled"):          # event helper (Settings > Update), OFF = as before
+    # Event Slot 2 is intentionally left alone during the recording. Once the
+    # recording has finished, the same Play toggle checks and empties only the
+    # remaining numbered troop cards before battle auto-end monitoring starts.
+    if event_extra_troops:
         try:
             leftovers.deploy(folder, lambda: checkpoint(stop, pause))
         except Stopped:
             log.log("Stopped")
             return False
+        except Exception as e:
+            # The event helper must never discard an otherwise completed recorded attack.
+            log.log(f"Leftovers: verification unavailable ({e}) - recorded attack kept")
     log.log("Attack deployed")
     return True
 
@@ -361,11 +457,10 @@ def wait_any(snip_names, stop, pause=None, timeout=STEP_TIMEOUT):
     while time.time() < end:
         if checkpoint(stop, pause):
             end = time.time() + timeout
-        for name in snip_names:
-            found, score = detect.find_snip(name)
-            best = max(best, score)
-            if found:
-                return name, score
+        name, score = detect.find_first(snip_names)
+        best = max(best, score)
+        if name:
+            return name, score
         time.sleep(POLL)
     return None, best
 
@@ -399,8 +494,14 @@ def _go_home(stop, pause):
             break
         sleep(0.4, stop, pause)
     if _click_when_seen(RETURN_SNIPS, "Return Home", stop, pause, timeout=20.0):
-        log.log("Back home")
-        return True
+        # Do not declare success while the result screen is still animating
+        # away. Otherwise the main loop sees Return Home again and clicks it a
+        # second time, sometimes wasting a full recovery timeout.
+        found, score = wait_for(HOME_SNIP, stop, pause, timeout=20.0)
+        if found:
+            log.log("Back home")
+            return True
+        log.log(f"Home village not detected after Return Home ({score:.2f})")
     return False
 
 
@@ -421,6 +522,7 @@ def _already_attacked(read_percent):
 
 
 FAST_SNIP = "fast_forward"       # the 1x speed button of a battle
+STALLED_BATTLE_SECONDS = 20.0
 
 
 def _speed_up():
@@ -436,7 +538,26 @@ def _speed_up():
     return True
 
 
-def run_battle(stop, pause, target_pct, read_percent, event=None):
+def _stall_update(previous, changed_at, current, now, limit=STALLED_BATTLE_SECONDS):
+    """Track a valid destruction reading. None never starts or advances the stall timer."""
+    if current is None:
+        return previous, changed_at, False
+    if previous is None or current != previous:
+        return current, now, False
+    return previous, changed_at, changed_at is not None and now - changed_at >= limit
+
+
+def _wait_for_leftovers(stop, pause=None):
+    """Block every explicit battle end until leftover input and its settle delay are complete."""
+    announced = False
+    while leftovers.is_deploying():
+        if not announced:
+            log.log("Waiting for leftover troop deployment before ending battle")
+            announced = True
+        sleep(0.15, stop, pause)
+
+
+def run_battle(stop, pause, target_pct, read_percent):
     """After deploying: end at `target_pct`% (None = let it finish), then Return Home.
 
     read_percent() -> int or None. Returns True when back home.
@@ -445,16 +566,18 @@ def run_battle(stop, pause, target_pct, read_percent, event=None):
         end = time.time() + BATTLE_TIMEOUT
         last = None
         speeding = bool(config.get("fast_forward"))
+        end_stalled = bool(config.get("end_stalled_battle"))
+        progress_pct = None
+        progress_changed_at = None
         lost_since = None                                    # since when the screen shows nothing of a battle
         while time.time() < end:
             if checkpoint(stop, pause):
                 end = time.time() + BATTLE_TIMEOUT
                 lost_since = None
+                if progress_pct is not None:
+                    progress_changed_at = time.time()         # paused time never counts as a stalled battle
             if speeding:
                 speeding = not _speed_up()               # until it has been tapped once
-            if event is not None and event.visible():      # optional event (Settings > Update)
-                event.handle()
-                continue
             if detect.find_snip(RETURN_SNIP)[0]:            # battle already over
                 log.log("Battle ended")
                 history.battle_end("finished", last)
@@ -463,7 +586,10 @@ def run_battle(stop, pause, target_pct, read_percent, event=None):
                 log.log("Battle ended")
                 history.battle_end("finished", last)
                 return bool(treasure.collect(lambda: checkpoint(stop, pause)))   # then the loop finds the next screen
-            pct = read_percent() if target_pct else None
+            pct = read_percent() if (target_pct or end_stalled) else None
+            now = time.time()
+            progress_pct, progress_changed_at, stalled = _stall_update(
+                progress_pct, progress_changed_at, pct, now)
             if pct is None:
                 # still a battle? (the Surrender / End Battle button is there) - if not, e.g. a popup covers it
                 if any(detect.find_snip(n)[0] for n in END_SNIPS):
@@ -480,6 +606,7 @@ def run_battle(stop, pause, target_pct, read_percent, event=None):
                     log.log(f"Destruction: {pct}% (end at {target_pct}%)")
                     last = pct
                 if pct is not None and pct >= target_pct:
+                    _wait_for_leftovers(stop, pause)
                     log.log(f"Reached {pct}% - ending battle")
                     history.battle_end("surrendered", pct, target_pct)
                     if not _click_when_seen(END_SNIPS, "Surrender / End Battle", stop, pause, "surrender"):
@@ -487,6 +614,15 @@ def run_battle(stop, pause, target_pct, read_percent, event=None):
                     if not _click_when_seen((CONFIRM_SNIP,), "Surrender confirm", stop, pause):
                         return False
                     return _go_home(stop, pause)
+            if end_stalled and stalled:
+                _wait_for_leftovers(stop, pause)
+                log.log(f"Destruction stayed at {pct}% for {STALLED_BATTLE_SECONDS:.0f}s - ending battle")
+                history.battle_end("surrendered", pct)
+                if not _click_when_seen(END_SNIPS, "Surrender / End Battle", stop, pause, "surrender"):
+                    return False
+                if not _click_when_seen((CONFIRM_SNIP,), "Surrender confirm", stop, pause):
+                    return False
+                return _go_home(stop, pause)
             sleep(1.0, stop, pause)
         log.log("Battle did not finish in time - stopped")
         return False
@@ -509,15 +645,17 @@ STAGES = [
     ("search", ("next",)),               # before End Battle: that button also shows while searching
     ("confirm", ("confirm_attack",)),
     ("find_match", ("Find_a_Match",)),
+    ("buildings", (BUILDINGS_SNIP,)),     # home village with Buildings & Heroes still open
     ("home", ("Home_screen",)),
     ("battle_new", ("end_battle",)),     # in battle, nothing deployed yet (button says End Battle)
     ("battle", ("surrender",)),          # troops deployed (button says Surrender)
 ]
 STAGE_LABEL = {"reload": "Connection lost", "surrender_confirm": "Surrender confirm",
-               "reward": "Pick a Reward", "return_home": "Battle over", "battle": "In battle", "battle_new": "In battle (not deployed yet)",
+               "return_home": "Battle over", "battle": "In battle", "battle_new": "In battle (not deployed yet)",
                "search": "Enemy base (searching)", "treasure_claim": "Treasure Hunt: claim reward",
                "treasure_continue": "Treasure Hunt: item",
-               "confirm": "Confirm attack", "find_match": "Find a Match", "home": "Home village"}
+               "confirm": "Confirm attack", "find_match": "Find a Match",
+               "buildings": "Buildings & Heroes open", "home": "Home village"}
 DETECT_TIMEOUT = 30.0   # e.g. clouds or loading screens
 MAX_FAILS = 3           # steps in a row that may fail (each followed by a fresh screen scan) before stopping
 
@@ -526,18 +664,28 @@ POPUP_PREFIX = "popup_"   # any snip named popup_... is a popup to close: its ce
 
 
 def dismiss_popups():
-    """Close every visible popup: snips named popup_... or listed in settings 'popups' (e.g. star_bonus).
-    Clicks the click point assigned to that snip (e.g. its Okay button), else the middle of the snip."""
+    """Close one visible popup using a shared frame.
+
+    Repeated detection cycles close stacked popups safely; scanning/clicking all
+    matches from a now-stale frame could otherwise hit the screen underneath.
+    """
     region = config.get("game_region")
     if not region:
         return []
     listed = set(config.get("popups") or [])
     closed = []
-    for name, info in snips.load_all().items():
-        if not (name.startswith(POPUP_PREFIX) or name in listed):
-            continue
-        if not detect.find_snip(name)[0]:
-            continue
+    candidates = [(name, info) for name, info in snips.load_all().items()
+                  if name.startswith(POPUP_PREFIX) or name in listed]
+    # Detect all candidates on one frame, then close one. The screen changes
+    # after that click, so the next detect_stage cycle handles another popup.
+    visible = None
+    with device.look():
+        for name, info in candidates:
+            if detect.find_snip(name)[0]:
+                visible = (name, info)
+                break
+    if visible:
+        name, info = visible
         label = name[len(POPUP_PREFIX):] if name.startswith(POPUP_PREFIX) else name
         log.log(f"Closing popup: {label}")
         point = points.for_snip(name)
@@ -546,9 +694,33 @@ def dismiss_popups():
         else:
             x, y, w, h = snips.to_screen(info["images"][0]["rel"], region)
             mouse.click_xy(x + w / 2, y + h / 2)
-        time.sleep(1.0)
+        time.sleep(AFTER_CLICK)
         closed.append(name)
     return closed
+
+
+def close_buildings_panel(stop, pause=None):
+    """Close an open Buildings & Heroes panel using its fixed header X.
+
+    The title snip is deliberately separate from the wall-list reader: this
+    recovery also works when the list is scrolled, filtered, or a building is
+    selected, which used to make the whole screen look unknown.
+    """
+    region = config.get("game_region")
+    if not region:
+        return False
+    gx, gy, gw, gh = region
+    log.log("Buildings & Heroes is open - closing it")
+    mouse.click_xy(gx + gw * walls.PANEL_CLOSE_REL[0], gy + gh * walls.PANEL_CLOSE_REL[1])
+    end = time.time() + 4.0
+    while time.time() < end:
+        checkpoint(stop, pause)
+        time.sleep(POLL)
+        if not detect.find_snip(BUILDINGS_SNIP)[0]:
+            log.log("Buildings & Heroes closed - back at Home village")
+            return True
+    log.log("Buildings & Heroes stayed open")
+    return False
 
 
 RELOAD_SNIP = "Connection_lost_reload"
@@ -651,44 +823,46 @@ def _unknown_screen(state, stop, pause):
     return "stop"
 
 
-def detect_stage(stop, pause=None, timeout=DETECT_TIMEOUT, event=None):
+def detect_stage(stop, pause=None, timeout=DETECT_TIMEOUT):
     """Which screen the game is on. Waits through clouds/loading. Returns stage name or None."""
     end = time.time() + timeout
     while time.time() < end:
         if checkpoint(stop, pause):
             end = time.time() + timeout
-        if event is not None:
-            event._next = 0                      # check now, not on its timer
-            if event.visible():
-                return "reward"
         if dismiss_popups():                     # e.g. Star Bonus: close it, then look again
             continue
         use_treasure = treasure.ready()          # the event screens are only looked for while the switch is ON
-        for stage, names in STAGES:
-            if stage in treasure.STAGES and not use_treasure:
-                continue
-            for name in names:
-                if detect.find_snip(name)[0]:
-                    if stage == "surrender_confirm" and detect.find_snip(HOME_SNIP)[0]:
-                        continue    # that Okay belongs to a home popup (e.g. Upgrade Walls), not a surrender
-                    if stage == "battle_new":
-                        # "End Battle" also shows while the next enemy base is still loading (Next not there yet):
-                        # give Next a moment before treating this as a battle that needs its attack
-                        wait_end = time.time() + 8.0
-                        while time.time() < wait_end:
-                            checkpoint(stop, pause)
-                            if detect.find_snip(SEARCH_SNIP)[0]:
-                                log.log("Still searching for a base (not a battle)")
-                                return "search"
-                            time.sleep(0.5)
-                    return stage
+        matched = None
+        with device.look():
+            for stage, names in STAGES:
+                if stage in treasure.STAGES and not use_treasure:
+                    continue
+                for name in names:
+                    if detect.find_snip(name)[0]:
+                        if stage == "surrender_confirm" and detect.find_snip(HOME_SNIP)[0]:
+                            continue    # that Okay belongs to a home popup, not a surrender
+                        matched = stage
+                        break
+                if matched:
+                    break
+        if matched == "battle_new":
+            # "End Battle" also shows while the next enemy base is loading.
+            wait_end = time.time() + 8.0
+            while time.time() < wait_end:
+                checkpoint(stop, pause)
+                if detect.find_snip(SEARCH_SNIP)[0]:
+                    log.log("Still searching for a base (not a battle)")
+                    return "search"
+                time.sleep(POLL)
+        if matched:
+            return matched
         time.sleep(POLL)
     return None
 
 
 def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, read_percent, on_target=None,
              read_home_loot=None, show_home_loot=None, stop_at=None, wall_gold=None, show_walls=None,
-             event=None, no_end=None):
+             no_end=None, event_extra_troops=False):
     """Keep attacking until Stop. Returns when stopped or when a screen can't be recognised.
 
     no_end = {"gold": n, ...}: when the base found has at least this much of any one, don't auto end."""
@@ -719,9 +893,6 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
             while time.time() < end and not detect.find_snip(HOME_SNIP)[0]:     # the game takes a while to load
                 sleep(2.0, stop, pause)
             return True
-        if stage == "reward":
-            event.handle()
-            return True
         if stage == "surrender_confirm":
             return bool(_click_when_seen((CONFIRM_SNIP,), "Surrender confirm", stop, pause) and _go_home(stop, pause))
         if stage == "return_home":
@@ -730,20 +901,37 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
             return bool(treasure.collect(lambda: checkpoint(stop, pause)))
         if stage == "treasure_continue":
             return bool(treasure.finish(lambda: checkpoint(stop, pause)))
+        if stage == "buildings":
+            return close_buildings_panel(stop, pause)
         if stage == "battle":
-            return bool(run_battle(stop, pause, end_pct, read_percent, event))
+            return bool(run_battle(stop, pause, end_pct, read_percent))
         if stage == "battle_new":
-            if not run_attack(stop, pause, attack, event):
+            if not run_attack(stop, pause, attack, event_extra_troops=event_extra_troops):
                 return False
             deployed = True
-            return bool(run_battle(stop, pause, end_pct, read_percent, event))
+            return bool(run_battle(stop, pause, end_pct, read_percent))
         if stage != "search":
             step = {"home": 0, "find_match": 1, "confirm": 2}[stage]
             if not run_start_sequence(stop, pause, from_step=step, read_home_loot=read_home_loot,
                                       show_home_loot=show_home_loot, stop_at=stop_at,
                                       wall_gold=wall_gold, show_walls=show_walls):
                 return False
-        found = run_search(stop, pause, mins, mode, read_loot, show_loot)
+        found = run_search(stop, pause, mins, mode, read_loot, show_loot,
+                           skip_first_base=event_extra_troops)
+        if found is SEARCH_BATTLE:
+            # The game can enter the battle screen before the Next button ever becomes visible.
+            # Do not leave the selected attack idle while run_search waits only for Next.
+            if not run_attack(stop, pause, attack, event_extra_troops=event_extra_troops):
+                return False
+            deployed = True
+            history.attack(None, _recording_text(attack))
+            if not run_battle(stop, pause, end_pct, read_percent):
+                return False
+            rounds += 1
+            deployed = False
+            stats.attack_done()
+            log.log(f"Attack #{rounds} done")
+            return True
         if not found:
             return False
         if on_target:
@@ -754,11 +942,11 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
             log.log(f"Big loot ({', '.join(f'{NAMES[k]} {found[k]:,}' for k in big)}) - no auto end this battle")
             history.event("💎", "High loot", f"{', '.join(f'{ICON_NAME[k]} {found[k]:,}' for k in big)} → auto end skipped")
             pct = None
-        if not run_attack(stop, pause, attack, event):
+        if not run_attack(stop, pause, attack, event_extra_troops=event_extra_troops):
             return False
         deployed = True
         history.attack(found if isinstance(found, dict) else None, _recording_text(attack))
-        if not run_battle(stop, pause, pct, read_percent, event):
+        if not run_battle(stop, pause, pct, read_percent):
             return False
         rounds += 1
         deployed = False
@@ -770,7 +958,7 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
         try:
             _ensure_game_open(stop, pause)
             log.log("Scanning screen...")
-            stage = detect_stage(stop, pause, event=event)
+            stage = detect_stage(stop, pause)
         except Stopped:
             break
         if stage is None:

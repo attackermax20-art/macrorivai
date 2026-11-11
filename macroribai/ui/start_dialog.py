@@ -89,6 +89,12 @@ def _parse(text):
     return int(digits) if digits else 0
 
 
+def _money_text(value):
+    """Show an unset resource target as '-', while keeping 0 as its internal disabled value."""
+    value = int(value or 0)
+    return f"{value:,}" if value > 0 else "-"
+
+
 def _loot_icons(size=26):
     """Gold / Elixir / Dark icons cut from the user's Attack_Loot snip (left part of each row)."""
     info = snips.load_all().get("Attack_Loot")
@@ -111,7 +117,7 @@ def _loot_icons(size=26):
 
 class StartDialog(ctk.CTkToplevel):
     def __init__(self, master, on_start):
-        """on_start(mins, mode, attack_folder, end_percent|None, (stop_at, stop_mode)|None) runs after saving."""
+        """Settings for the bot that owns this chathead."""
         super().__init__(master)
         self.on_start = on_start
         self._panels = []                    # (switch variable, details frame): the details show only while it is on
@@ -138,18 +144,42 @@ class StartDialog(ctk.CTkToplevel):
         for w in (head, titles, *titles.winfo_children()):
             w.bind("<ButtonPress-1>", self._drag_start)
             w.bind("<B1-Motion>", self._drag_move)
+        preset_row = ctk.CTkFrame(head, fg_color="transparent")
+        preset_row.pack(side="right")
+        ctk.CTkLabel(preset_row, text="Preset:", width=48, anchor="w", text_color=MUTED,
+                     font=ctk.CTkFont("Segoe UI", 11, "bold")).pack(side="left", padx=(0, 5))
         self.preset_var = tk.StringVar(value=PRESET_TITLE)
         self.preset_menu = ctk.CTkOptionMenu(
-            head, values=[PRESET_NEW], variable=self.preset_var, command=self._preset_chosen, width=170, height=30,
+            preset_row, values=[PRESET_NEW], variable=self.preset_var, command=self._preset_chosen, width=170, height=26,
             corner_radius=8, fg_color="#e6eaee", button_color="#dde2e7", button_hover_color="#d0d6dc",
             text_color=TEXT, dropdown_fg_color="white", dropdown_text_color=TEXT, dropdown_hover_color="#eef2f5",
             font=ctk.CTkFont("Segoe UI", 12, "bold"), dropdown_font=ctk.CTkFont("Segoe UI", 12))
-        self.preset_menu.pack(side="right")
+        self.preset_menu.pack(side="left")
 
         self._icons = _loot_icons()
         self.entries = {}
         body = ctk.CTkFrame(card, fg_color="transparent")
         body.pack(fill="x", padx=18, pady=(4, 0))
+
+        # Input mode belongs to this chathead.  Keeping it in the Play window lets every
+        # bot (including extra LDPlayer chatheads) choose ADB or Screen + Mouse at start.
+        input_row = ctk.CTkFrame(body, fg_color="#f6f8fa", corner_radius=10)
+        input_row.pack(fill="x", pady=(0, 7))
+        input_text = ctk.CTkFrame(input_row, fg_color="transparent")
+        input_text.pack(side="left", fill="x", expand=True, padx=(11, 6), pady=7)
+        ctk.CTkLabel(input_text, text="Background mode (ADB)", text_color=TEXT, anchor="w",
+                     font=ctk.CTkFont("Segoe UI", 12, "bold")).pack(fill="x")
+        self.input_hint = ctk.CTkLabel(input_text, text="", text_color=MUTED, anchor="w",
+                                       font=ctk.CTkFont("Segoe UI", 10))
+        self.input_hint.pack(fill="x")
+        self.adb_mode = tk.BooleanVar(value=bool(config.get("adb_mode")))
+        self.adb_switch = ctk.CTkSwitch(input_row, text="", variable=self.adb_mode, width=46,
+                                        progress_color=ACCENT, command=self._input_mode_changed)
+        self.adb_switch.pack(side="right", padx=11)
+        self._input_mode_changed()
+
+        ctk.CTkLabel(body, text="Target loot:", text_color=MUTED, anchor="w",
+                     font=ctk.CTkFont("Segoe UI", 11, "bold")).pack(fill="x", padx=4, pady=(3, 1))
 
         def entry_box(parent, value, width=90, size=13):
             e = ctk.CTkEntry(parent, width=width, height=30, justify="right", corner_radius=8, fg_color="white",
@@ -170,7 +200,7 @@ class StartDialog(ctk.CTkToplevel):
                     ctk.CTkLabel(cell, image=self._icons[idx], text="", width=22).pack(side="left")
                 col = ctk.CTkFrame(cell, fg_color="transparent")
                 col.pack(side="left", padx=(3, 0), fill="x", expand=True)
-                e = entry_box(col, f"{int(config.get(cfg) or 0):,}", width, 12)
+                e = entry_box(col, _money_text(config.get(cfg)), width, 12)
                 e.pack(fill="x")
                 e.bind("<FocusOut>", lambda ev, w=e: self._reformat(w))
                 e.bind("<FocusIn>", lambda ev, w=e: w.configure(border_color=ACCENT))
@@ -222,7 +252,7 @@ class StartDialog(ctk.CTkToplevel):
                 ctk.CTkLabel(r, text="●", text_color=color, font=ctk.CTkFont("Segoe UI", 18)).pack(
                     side="left", padx=(12, 6), pady=5)
             ctk.CTkLabel(r, text=label, text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13)).pack(side="left")
-            e = entry_box(r, f"{int(config.get(key) or 0):,}", 140, 14)
+            e = entry_box(r, _money_text(config.get(key)), 140, 14)
             e.configure(height=32)
             e.pack(side="right", padx=8, pady=5)
             e.bind("<FocusOut>", lambda ev, w=e: self._reformat(w))
@@ -230,6 +260,7 @@ class StartDialog(ctk.CTkToplevel):
             e.bind("<FocusOut>", lambda ev, w=e: w.configure(border_color="#d6dbe1"), add="+")
             self._add_hint(e)
             self.entries[key] = e
+        self.target_loot_anchor = self.entries["min_gold"]
         mode_row = ctk.CTkFrame(body, fg_color="transparent")
         mode_row.pack(fill="x", pady=(6, 0), padx=4)
         ctk.CTkLabel(mode_row, text="Attack when", text_color=MUTED, font=ctk.CTkFont("Segoe UI", 12)).pack(side="left")
@@ -250,6 +281,21 @@ class StartDialog(ctk.CTkToplevel):
                           dropdown_text_color=TEXT, dropdown_hover_color="#eef2f5",
                           font=ctk.CTkFont("Segoe UI", 12), dropdown_font=ctk.CTkFont("Segoe UI", 12),
                           state="normal" if self._attacks else "disabled").pack(side="right")
+
+        event_row = ctk.CTkFrame(body, fg_color="#f6f8fa", corner_radius=10)
+        event_row.pack(fill="x", pady=(8, 0))
+        event_text = ctk.CTkFrame(event_row, fg_color="transparent")
+        event_text.pack(side="left", fill="x", expand=True, padx=(11, 6), pady=7)
+        ctk.CTkLabel(event_text, text="Event troops / Deploy leftover troops", text_color=TEXT, anchor="w",
+                     font=ctk.CTkFont("Segoe UI", 12, "bold")).pack(fill="x")
+        ctk.CTkLabel(event_text, text="Skip first base; after the recording deploy remaining troops before heroes",
+                     text_color=MUTED, anchor="w",
+                     font=ctk.CTkFont("Segoe UI", 10)).pack(fill="x")
+        self.event_troops = tk.BooleanVar(value=bool(config.get("event_extra_troops_enabled")))
+        ctk.CTkSwitch(event_row, text="", variable=self.event_troops, width=46,
+                      progress_color=ACCENT,
+                      command=lambda: config.update(
+                          event_extra_troops_enabled=bool(self.event_troops.get()))).pack(side="right", padx=11)
         ctk.CTkFrame(body, height=1, fg_color="#e6eaee").pack(fill="x", pady=(12, 0))
 
         # ---- options: one line each, details only while switched on -------------------------
@@ -344,9 +390,10 @@ class StartDialog(ctk.CTkToplevel):
         ctk.CTkButton(btns, text="Cancel", width=100, height=40, corner_radius=10, fg_color="transparent",
                       border_width=1, border_color="#d6dbe1", text_color=TEXT, hover_color="#eef2f5",
                       font=ctk.CTkFont("Segoe UI", 13), command=self.destroy).pack(side="left", padx=4)
-        ctk.CTkButton(btns, text="▶  Start", height=40, corner_radius=10, fg_color=ACCENT,
-                      hover_color=ACCENT_HOVER, font=ctk.CTkFont("Segoe UI", 14, "bold"),
-                      command=self._start).pack(side="left", fill="x", expand=True, padx=4)
+        self.start_button = ctk.CTkButton(btns, text="▶  Start", height=40, corner_radius=10, fg_color=ACCENT,
+                                          hover_color=ACCENT_HOVER, font=ctk.CTkFont("Segoe UI", 14, "bold"),
+                                          command=self._start)
+        self.start_button.pack(side="left", fill="x", expand=True, padx=4)
 
         self._sync_panels()
         self._refresh_presets()
@@ -403,11 +450,15 @@ class StartDialog(ctk.CTkToplevel):
     def _reformat(self, entry):
         v = _parse(entry.get())
         entry.delete(0, "end")
-        entry.insert(0, f"{v:,}")
+        entry.insert(0, _money_text(v))
 
     def _mode_changed(self, label):
         self.mode.set(next(k for k, v in MODES.items() if v == label))
         self.hint.configure(text=MODE_HINT[self.mode.get()])
+
+    def _input_mode_changed(self):
+        self.input_hint.configure(text=("On · can run in the background" if self.adb_mode.get()
+                                        else "Off · uses the visible screen and physical mouse"))
 
     def _auto_end_changed(self):
         on = bool(self.auto_end.get())
@@ -518,19 +569,23 @@ class StartDialog(ctk.CTkToplevel):
                 e._kept = _parse(e.get())
             self._put(e, "-")
         else:
-            self._put(e, f"{e._kept:,}")
+            self._put_money(e, e._kept)
         e._hint_update()
         self._auto_stop_changed()
 
     def _refresh_max(self):
         for key, (cfg, e) in self.stop_entries.items():
-            if self.max_boxes[key][0].get() != (e.get().strip() == "-"):
-                self._max_toggled(key)
+            if self.max_boxes[key][0].get():
+                if e.get().strip() != "-":
+                    e._kept = _parse(e.get())
+                self._put(e, "-")
+            elif e.get().strip() == "-":
+                self._put_money(e, e._kept)
 
     def _stop_kept(self, key):
         """The number of a 'Stop when my loot reaches' box (the typed one, also while 'Max' shows '-')."""
         e = self.stop_entries[key][1]
-        return e._kept if e.get().strip() == "-" else _parse(e.get())
+        return e._kept if self.max_boxes[key][0].get() else _parse(e.get())
 
     def _auto_stop_changed(self):
         on = bool(self.auto_stop.get())
@@ -556,6 +611,7 @@ class StartDialog(ctk.CTkToplevel):
         parsed = self._stop_info()
         hours = max(0.1, parsed[0]) if parsed else 5.0
         v.update(auto_shutdown_text=self._stop_text(), loot_mode=self.mode.get(), active_attack=self._attacks.get(self.attack_var.get()),
+                 event_extra_troops_enabled=bool(self.event_troops.get()),
                  auto_end_enabled=bool(self.auto_end.get()),
                  auto_end_percent=min(100, max(1, _parse(self.end_pct.get()) or 50)),
                  wall_upgrade_enabled=bool(self.wall_on.get()), wall_mode=self.wall_mode,
@@ -575,24 +631,29 @@ class StartDialog(ctk.CTkToplevel):
         if hasattr(entry, "_hint_update"):
             entry._hint_update()                     # the short form (1M, 700K) follows the new number
 
+    def _put_money(self, entry, value):
+        self._put(entry, _money_text(value))
+
     def _apply(self, v):
         """Fill the window with a preset (missing values stay as they are)."""
         for key, e in self.entries.items():
             if key in v:
-                self._put(e, f"{int(v[key] or 0):,}")
+                self._put_money(e, v[key])
         if v.get("loot_mode") in MODES:
             self.mode.set(v["loot_mode"])
             self.mode_seg.set(MODES[v["loot_mode"]])
         name = next((n for n, f in self._attacks.items() if f == v.get("active_attack")), None)
         if name:
             self.attack_var.set(name)
+        if "event_extra_troops_enabled" in v:
+            self.event_troops.set(bool(v["event_extra_troops_enabled"]))
         if "auto_end_enabled" in v:
             self.auto_end.set(bool(v["auto_end_enabled"]))
         if "auto_end_percent" in v:
             self._put(self.end_pct, str(v["auto_end_percent"]))
         for cfg, e in self.no_end_entries.values():
             if cfg in v:
-                self._put(e, f"{int(v[cfg] or 0):,}")
+                self._put_money(e, v[cfg])
         self._auto_end_changed()
         if "wall_upgrade_enabled" in v:
             self.wall_on.set(bool(v["wall_upgrade_enabled"]))
@@ -601,7 +662,7 @@ class StartDialog(ctk.CTkToplevel):
             self.wall_seg.set(MODES[self.wall_mode])
         for cfg, e in self.wall_entries.values():
             if cfg in v:
-                self._put(e, f"{int(v[cfg] or 0):,}")
+                self._put_money(e, v[cfg])
         self._wall_changed()
         if "auto_stop_enabled" in v:
             self.auto_stop.set(bool(v["auto_stop_enabled"]))
@@ -610,7 +671,8 @@ class StartDialog(ctk.CTkToplevel):
             self.stop_seg.set(MODES[self.stop_mode])
         for cfg, e in self.stop_entries.values():
             if cfg in v:
-                self._put(e, f"{int(v[cfg] or 0):,}")
+                e._kept = int(v[cfg] or 0)
+                self._put_money(e, e._kept)
         for k, (var, _b) in self.max_boxes.items():
             if f"auto_stop_full_{k}" in v:
                 var.set(bool(v[f"auto_stop_full_{k}"]))
@@ -733,11 +795,13 @@ class StartDialog(ctk.CTkToplevel):
         config.update(wall_upgrade_enabled=bool(self.wall_on.get()), wall_min_gold=wall_vals["gold"],
                       wall_min_elixir=wall_vals["elixir"], wall_mode=self.wall_mode)
         config.update(loot_mode=mode, active_attack=attack, auto_end_enabled=enabled, auto_end_percent=pct,
+                      event_extra_troops_enabled=bool(self.event_troops.get()),
                       auto_stop_enabled=bool(self.auto_stop.get()), auto_stop_mode=self.stop_mode,
                       **{cfg: self._stop_kept(key) for key, (cfg, e) in self.stop_entries.items()}, **mins)
         self.destroy()
-        self.on_start({"gold": mins["min_gold"], "elixir": mins["min_elixir"], "dark": mins["min_dark"]},
+        self.on_start(bool(self.adb_mode.get()),
+                      {"gold": mins["min_gold"], "elixir": mins["min_elixir"], "dark": mins["min_dark"]},
                       mode, attack, pct if enabled else None, (stop_vals, self.stop_mode, max_flags) if stop_on else None,
                       dict(wall_vals, mode=self.wall_mode) if wall_on else None,
                       no_end if enabled and any(no_end.values()) else None,
-                      shutdown)
+                      shutdown, bool(self.event_troops.get()))

@@ -18,6 +18,28 @@ OUT = os.path.join(RELEASE, f"Macroribai-v{VERSION}.zip")
 ATTACK = "4 valk eq"
 KEEP = ("snips", "points", "wall_grid", "zoom_out_steps", "screen_w", "record_size", "game_region")   # tuned, not personal
 SKIP_DIRS = {"__pycache__"}
+MANAGED_EXCLUDED_FILES = {
+    "macroribai_settings.json", "start_presets.json", "update_snips.json",
+    "managed_files.json", "managed_files.next.json",
+}
+MANAGED_EXCLUDED_PREFIXES = (
+    "attacks/", "recordings/", "logs/", "profiles/", "debug/", "reports/",
+    "macroribai/templates/", "macroribai/points/",
+)
+
+
+def managed_package_files(names):
+    """Return package-owned files; user-created/runtime paths are deliberately absent."""
+    managed = []
+    for name in names:
+        path = name.replace("\\", "/")
+        if not path.startswith("Macroribai/") or path.endswith("/"):
+            continue
+        rel = path[len("Macroribai/"):]
+        if rel in MANAGED_EXCLUDED_FILES or rel.startswith(MANAGED_EXCLUDED_PREFIXES):
+            continue
+        managed.append(rel)
+    return sorted(set(managed))
 
 
 def add_tree(z, src, dst):
@@ -34,12 +56,14 @@ def main():
     with open(os.path.join(ROOT, "macroribai_settings.json"), encoding="utf-8") as f:
         mine = json.load(f)
     clean = {k: mine[k] for k in KEEP if k in mine}
-    clean.update(adb_mode=True, active_attack=ATTACK, device="emulator-5554", device_chosen=False, hide_snips=True)      # ADB (background) mode from the start
+    clean.update(adb_mode=True, active_attack=ATTACK, device="emulator-5554", device_chosen=False, hide_snips=True, tutorial_completed=False)      # ADB (background) mode from the start
     if os.path.exists(OUT):
         os.remove(OUT)
     with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as z:
-        for name in ("main.py", "requirements.txt", "VERSION", "Setup.bat", "Macroribai.bat"):
-            z.write(os.path.join(ROOT, name), os.path.join("Macroribai", name))
+        for name in ("main.py", "requirements.txt", "VERSION", "Setup.bat", "Macroribai.bat", "debug_tutorial.py", "debug_tutorial.bat"):
+            p = os.path.join(ROOT, name)
+            if os.path.exists(p):
+                z.write(p, os.path.join("Macroribai", name))
         add_tree(z, os.path.join(ROOT, "macroribai"), "macroribai")
         add_tree(z, os.path.join(ROOT, "docs"), "docs")
         add_tree(z, os.path.join(config.get("attacks_dir"), ATTACK), os.path.join("attacks", ATTACK))
@@ -50,6 +74,8 @@ def main():
         for m in ("craft_mlt_25k.pth", "english_g2.pth"):
             if os.path.exists(os.path.join(models, m)):
                 z.write(os.path.join(models, m), os.path.join("Macroribai", "models", m))
+        z.writestr("Macroribai/managed_files.next.json", json.dumps(
+            {"version": VERSION, "files": managed_package_files(z.namelist())}, indent=2))
     print(f"{OUT}  ({os.path.getsize(OUT) / 1e6:.0f} MB)")
 
 

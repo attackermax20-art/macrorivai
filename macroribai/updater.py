@@ -1,9 +1,96 @@
-"""Run by the update installer: adds the NEW snips, snip images and click points of a new version to the user's own
-settings. Nothing the user has is replaced or removed (their snips, points, presets, attacks and settings stay)."""
+"""Post-install migration that preserves user data and removes obsolete app-owned files."""
 import json
 import os
 
 from . import config, log, snips
+
+
+_INSTALLED_MANIFEST = "managed_files.json"
+_NEXT_MANIFEST = "managed_files.next.json"
+_PROTECTED_FILES = frozenset(("macroribai_settings.json", "start_presets.json"))
+_PROTECTED_PREFIXES = (
+    "attacks/", "recordings/", "logs/", "profiles/", "debug/", "reports/",
+    "macroribai/templates/", "macroribai/points/",
+)
+
+
+def _manifest(path):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        files = data.get("files") if isinstance(data, dict) else None
+        if not isinstance(files, list):
+            return None
+        return {str(item).replace("\\", "/").strip("/") for item in files if str(item).strip("/")}
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def _safe_managed_path(rel):
+    """Resolve a manifest entry only when it stays inside the install and outside user-data paths."""
+    rel = str(rel).replace("\\", "/").strip("/")
+    if (not rel or rel in _PROTECTED_FILES or rel.startswith(_PROTECTED_PREFIXES)
+            or any(part in ("", ".", "..") for part in rel.split("/"))):
+        return None
+    root = os.path.abspath(config.ROOT)
+    path = os.path.abspath(os.path.join(root, *rel.split("/")))
+    try:
+        if os.path.commonpath((root, path)) != root:
+            return None
+    except ValueError:
+        return None
+    return path
+
+
+def _remove_empty_parents(path):
+    root = os.path.abspath(config.ROOT)
+    parent = os.path.dirname(path)
+    while parent != root:
+        try:
+            os.rmdir(parent)
+        except OSError:
+            break
+        parent = os.path.dirname(parent)
+
+
+def cleanup_obsolete():
+    """Delete only files tracked by the previous package and absent from the new package."""
+    current_path = os.path.join(config.ROOT, _INSTALLED_MANIFEST)
+    next_path = os.path.join(config.ROOT, _NEXT_MANIFEST)
+    new_files = _manifest(next_path)
+    if new_files is None:
+        return 0
+    old_files = _manifest(current_path)
+    removed = 0
+    remaining = set(new_files)
+    if old_files is not None:
+        for rel in sorted(old_files - new_files):
+            path = _safe_managed_path(rel)
+            if path is None:
+                continue
+            try:
+                if os.path.isfile(path) or os.path.islink(path):
+                    os.remove(path)
+                    _remove_empty_parents(path)
+                    removed += 1
+            except OSError:
+                # Keep failed entries tracked so a later update can retry them.
+                remaining.add(rel)
+    temp = current_path + ".tmp"
+    try:
+        with open(temp, "w", encoding="utf-8") as f:
+            json.dump({"files": sorted(remaining)}, f, indent=2)
+        os.replace(temp, current_path)
+        os.remove(next_path)
+    except OSError:
+        try:
+            os.remove(temp)
+        except OSError:
+            pass
+        return removed
+    if removed:
+        log.log(f"Update cleanup removed {removed} obsolete app file(s)")
+    return removed
 
 
 def merge():
@@ -13,7 +100,7 @@ def merge():
         with open(path, "r", encoding="utf-8") as f:
             new = json.load(f)
     except (OSError, ValueError):
-        return 0, 0, 0
+        new = {}
     mine = snips.load_all()                      # the user's snips (old formats are converted)
     pts = dict(config.get("points") or {})
     n_snips = n_images = n_points = 0
@@ -33,6 +120,11 @@ def merge():
             pts[name] = info
             n_points += 1
     config.update(snips=mine, points=pts, hide_snips=True)      # the package copy has no Snips / Click Points pages
+    cleanup_obsolete()
+    try:
+        os.remove(path)
+    except OSError:
+        pass
     version = ""
     try:
         with open(os.path.join(config.ROOT, "VERSION"), encoding="utf-8") as f:

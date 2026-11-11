@@ -1,7 +1,10 @@
 """Snipping overlay: freezes the screen, user drags a box inside the game area."""
+import time
 import tkinter as tk
 
 from PIL import ImageEnhance, ImageGrab, ImageTk
+from .chathead import _click_through
+from .overlay import GameOnly
 
 GREEN = "#00e05a"
 
@@ -205,6 +208,78 @@ class PathOverlay(tk.Toplevel):
             cb()
 
 
+class MultiPointOverlay(tk.Toplevel):
+    """Freeze the screen and record many independent deployment points."""
+
+    def __init__(self, master, game_region, on_done, on_close=None):
+        super().__init__(master)
+        self.on_done = on_done
+        self.on_close = on_close
+        self.region = game_region
+        self.points = []
+        self.shot = ImageGrab.grab()
+        sw, sh = self.shot.size
+        self.overrideredirect(True)
+        self.attributes("-topmost", True)
+        self.geometry(f"{sw}x{sh}+0+0")
+        self._img = ImageTk.PhotoImage(self.shot)
+        self.c = tk.Canvas(self, width=sw, height=sh, highlightthickness=0, cursor="crosshair")
+        self.c.pack()
+        self.c.create_image(0, 0, image=self._img, anchor="nw")
+        gx, gy, gw, gh = game_region
+        self.c.create_rectangle(gx, gy, gx + gw, gy + gh, outline=GREEN, width=2, dash=(6, 4))
+        self.c.bind("<Button-1>", self._add)
+        self.c.bind("<Button-3>", lambda _e: self._undo())
+
+        bar = tk.Frame(self, bg="#1e1e1e", padx=8, pady=6)
+        bar.place(relx=0.5, y=10, anchor="n")
+        tk.Label(bar, text="Click many deploy spots · right-click/Backspace = undo",
+                 bg="#1e1e1e", fg="white", font=("Segoe UI", 11, "bold")).pack(side="left", padx=(0, 10))
+        tk.Button(bar, text="Save points", bg=GREEN, fg="black", command=self._save).pack(side="left", padx=2)
+        tk.Button(bar, text="Undo", command=self._undo).pack(side="left", padx=2)
+        tk.Button(bar, text="Cancel", command=self.destroy).pack(side="left", padx=2)
+        self.bind("<Return>", lambda _e: self._save())
+        self.bind("<BackSpace>", lambda _e: self._undo())
+        self.bind("<Escape>", lambda _e: self.destroy())
+        self.focus_force()
+
+    def _inside(self, x, y):
+        gx, gy, gw, gh = self.region
+        return gx <= x <= gx + gw and gy <= y <= gy + gh
+
+    def _add(self, event):
+        if self._inside(event.x, event.y):
+            self.points.append((event.x, event.y))
+            self._draw()
+
+    def _undo(self):
+        if self.points:
+            self.points.pop()
+            self._draw()
+
+    def _draw(self):
+        self.c.delete("deploy_point")
+        for index, (x, y) in enumerate(self.points, 1):
+            self.c.create_oval(x - 10, y - 10, x + 10, y + 10, fill=GREEN, outline="black", width=2,
+                               tags="deploy_point")
+            self.c.create_text(x, y, text=str(index), fill="black", font=("Segoe UI", 9, "bold"),
+                               tags="deploy_point")
+
+    def _save(self):
+        if not self.points:
+            return
+        points, callback = list(self.points), self.on_done
+        self.on_done = None
+        self.destroy()
+        callback(points)
+
+    def destroy(self):
+        callback, self.on_close = self.on_close, None
+        super().destroy()
+        if callback:
+            callback()
+
+
 class FlashPath(tk.Toplevel):
     """Briefly draws a path on the screen (Preview)."""
 
@@ -225,3 +300,44 @@ class FlashPath(tk.Toplevel):
         c.create_line(*[v for p in pts for v in (p[0] - x0, p[1] - y0)], fill=GREEN, width=5, capstyle="round")
         c.create_oval(pts[0][0] - x0 - 6, pts[0][1] - y0 - 6, pts[0][0] - x0 + 6, pts[0][1] - y0 + 6, fill=GREEN)
         self.after(ms, self.destroy)
+
+
+class AttackTraceOverlay(GameOnly, tk.Toplevel):
+    """Live click-through green trace for a debug attack replay."""
+
+    def __init__(self, master, region):
+        super().__init__(master)
+        self.region = region
+        self.last = None
+        self.overrideredirect(True)
+        self.attributes("-topmost", True)
+        self.config(bg=GREEN)
+        self.attributes("-transparentcolor", GREEN)
+        x, y, w, h = region
+        self.geometry(f"{w}x{h}+{x}+{y}")
+        self.c = tk.Canvas(self, bg=GREEN, highlightthickness=0, width=w, height=h)
+        self.c.pack()
+        self.update_idletasks()
+        _click_through(self)
+        self.withdraw()
+        self.present([(x + 4, y + 4), (x + w - 4, y + h - 4), (x + w / 2, y + h / 2)])
+
+    def mark(self, kind, pos):
+        x, y = pos[0] - self.region[0], pos[1] - self.region[1]
+        if kind == "down":
+            self.last = (x, y)
+            r = 7
+            self.c.create_oval(x - r, y - r, x + r, y + r, outline="#00ff66", width=4)
+        elif kind == "move" and self.last is not None:
+            self.c.create_line(*self.last, x, y, fill="#00ff66", width=4, capstyle="round")
+            self.last = (x, y)
+        elif kind == "up":
+            if self.last is not None and self.last != (x, y):
+                self.c.create_line(*self.last, x, y, fill="#00ff66", width=4, capstyle="round")
+            self.last = None
+
+    def finish(self, ms=4000):
+        self._until = time.time() + ms / 1000
+
+    def _expired(self):
+        self.destroy()

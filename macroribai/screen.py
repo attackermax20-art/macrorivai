@@ -55,7 +55,7 @@ def _find_top():
 
 def detect_game_region():
     """Return [x, y, w, h] in screen pixels, or None if LDPlayer is not found / minimized."""
-    top = _find_top()
+    top = (own_top() if own_top else None) or _find_top()
     if not top:
         return None
     children = []

@@ -19,9 +19,10 @@ from . import config, device
 
 FPS = 5
 SECONDS = 300     # last 5 minutes
-VIDEO_FPS = 16          # background mode: frames kept (and saved) per second at most
+VIDEO_FPS = 12          # background mode: enough detail for diagnosis without excessive RAM
 VIDEO_SIZE = (1280, 720)    # background mode: size of the saved video (the live video is smaller and is scaled up)
-VIDEO_JPEG = 90         # background mode: quality of the frames kept in memory
+VIDEO_JPEG = 80         # background mode: quality of the frames kept in memory
+VIDEO_MEMORY_LIMIT = 320 * 1024 * 1024  # hard ceiling for buffered background-video JPEGs
 SIZE = (1920, 1080)
 JPEG_QUALITY = 90       # frames kept in memory
 VIDEO_QUALITY = 95      # MJPG quality in the saved file (no blurry video codec)
@@ -84,6 +85,7 @@ class Recorder:
         self.status = collections.deque(maxlen=6000)    # (time, status text)
         self.touches = collections.deque(maxlen=6000)   # (time, x, y) of the bot's touches
         self._vlast = 0.0
+        self._vbytes = 0
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread = None
@@ -95,6 +97,7 @@ class Recorder:
         with self._lock:
             self.frames.clear()
             self.vframes.clear()
+            self._vbytes = 0
         self._active.set()
         if self._thread is None:
             self._thread = threading.Thread(target=self._run, daemon=True)
@@ -174,11 +177,15 @@ class Recorder:
     def _keep(self, frame, t):
         ok, jpg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, VIDEO_JPEG])
         if ok:
+            data = jpg.tobytes()
             with self._lock:
                 self._vlast = t
-                self.vframes.append((t, jpg.tobytes()))
-                while self.vframes and t - self.vframes[0][0] > SECONDS + 5:
-                    self.vframes.popleft()
+                self.vframes.append((t, data))
+                self._vbytes += len(data)
+                while self.vframes and (t - self.vframes[0][0] > SECONDS + 5
+                                        or self._vbytes > VIDEO_MEMORY_LIMIT):
+                    _old_t, old = self.vframes.popleft()
+                    self._vbytes -= len(old)
 
     def _save_video(self, vf):
         """Constant-speed video from the kept frames: every moment shows the latest frame at that time, the time,
