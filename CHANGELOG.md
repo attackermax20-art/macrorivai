@@ -9,6 +9,16 @@ full package is released, those entries are moved under that version and release
 ### 2026-11-11
 
 #### Added
+- Added **Smart Auto-Deployer** (`macroribai/smart_attack.py`), eliminating the need to manually record attacks. Automatically analyzes the live troop bar at battle start and classifies units into Troops, Siege Machine, Heroes, and Spells based on Clash of Clans UI layout:
+  - 1. **Troops**: Leading cards with top count numbers (`xN`), deployed across the perimeter in balanced waves.
+  - 2. **Siege Machine**: The first uncounted card right after troops, deployed to breach the frontline.
+  - 3. **Heroes**: Cards following the siege machine without count numbers, deployed along the frontline.
+  - 4. **Spells**: Trailing cards with count numbers (`xN`), cast directly into the enemy core.
+- Added three built-in Smart Auto-Deploy presets selectable in the Attack dropdown and Settings > Attacks:
+  - `⚡ Smart Auto Deploy (4-Sides Surround)`: Balances deployment evenly along all 4 perimeter edges.
+  - `⚡ Smart Auto Deploy (2-Sides Funnel)`: Funnels troops from two adjacent corners toward the enemy core.
+  - `⚡ Smart Auto Deploy (1-Side Line)`: Focuses an overwhelming concentrated line push from one side.
+- Integrated Smart Auto-Deploy seamlessly into `macroribai/attacks.py`, `macroribai/bot/flow.py`, `macroribai/ui/start_dialog.py`, and `macroribai/ui/settings.py` with dedicated UI cards, clean preset saving, and protection against accidental rename/delete on built-in presets.
 - Added an interactive 6-step onboarding tutorial (`macroribai/ui/tutorial.py`) for first-time users, featuring glowing neon spotlight rings, directional arrows pointing to active UI controls, concise English instructions, and automatic window progression across the Floating Controller, Start Dialog, and Settings.
 - Added an in-app auto-update notification and background updater (`macroribai/app_update.py`) that checks GitHub and Dropbox manifest feeds, verifies SHA-256 integrity, defers prompts while an attack is active, and downloads updates without interrupting gameplay.
 - Added a dedicated debug tutorial button (`💡`) in the Floating Controller and global shortcuts (`Ctrl+Shift+T` / `F1`) to trigger the tutorial guide on demand.

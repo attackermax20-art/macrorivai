@@ -6,7 +6,7 @@ that snip (Settings > Click Points > Snip). Stops early if `stop` is set.
 import threading
 import time
 
-from .. import (attacks, config, detect, device, history, leftovers, log, mouse, points, replay, snips, stats,
+from .. import (attacks, config, detect, device, history, leftovers, log, mouse, points, replay, smart_attack, snips, stats,
                 treasure, verify, walls)
 
 # (what the user sees, snip that proves we're on that screen, what we click)
@@ -403,9 +403,18 @@ def run_search(stop, pause, mins, mode, read_loot, show_loot, skip_first_base=Fa
 
 
 def run_attack(stop, pause, folder, trace=None, event_extra_troops=False):
-    """Replay the chosen recorded attack. Returns True when it played to the end."""
+    """Replay the chosen recorded attack or run Smart Auto-Deploy. Returns True when it played to the end."""
     if folder:
         attacks.choose(folder)                       # several recordings in the folder: one at random
+    if smart_attack.is_smart_attack(folder):
+        try:
+            return smart_attack.run(stop, pause, preset_name=folder, check=lambda: checkpoint(stop, pause))
+        except Stopped:
+            log.log("Stopped")
+            return False
+        except Exception as e:
+            log.log(f"Smart Auto-Deploy error: {e}")
+            return False
     atk = attacks.load(folder) if folder else None
     if not atk or not atk["events"]:
         log.log("No attack selected, or its folder has no recording (Settings > Attacks)")

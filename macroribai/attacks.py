@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import time
 
-from . import config
+from . import config, smart_attack
 
 
 def attacks_dir():
@@ -37,6 +37,18 @@ def _rec_files(path):
 def load(folder, rec=None):
     """One attack folder's info with one of its recordings loaded, or None if it is not a folder.
     rec: which recording (default: the one picked for the current attack, else the saved active one)."""
+    if smart_attack.is_smart_attack(folder):
+        return {
+            "folder": folder,
+            "name": folder,
+            "recordings": ["smart_auto_deploy"],
+            "count": 1,
+            "active_recording": "smart_auto_deploy",
+            "events": [{"time": 30.0, "rx": 0.5, "ry": 0.5, "button": "left", "pressed": False}],
+            "gestures": 0,
+            "duration": 30.0,
+            "is_smart": True,
+        }
     path = os.path.join(attacks_dir(), folder)
     if not os.path.isdir(path):
         return None
@@ -56,11 +68,14 @@ def load(folder, rec=None):
         "events": events,
         "gestures": taps,
         "duration": events[-1]["time"] if events else 0.0,
+        "is_smart": False,
     }
 
 
 def recordings(folder):
     """[{file, when, actions, duration}] of every recording in the folder, oldest first."""
+    if smart_attack.is_smart_attack(folder):
+        return [{"file": "smart_auto_deploy", "when": "Built-in AI", "actions": 0, "duration": 30.0}]
     path = os.path.join(attacks_dir(), folder)
     out = []
     for f in _rec_files(path) if os.path.isdir(path) else []:
@@ -75,6 +90,9 @@ def recordings(folder):
 
 def choose(folder):
     """Pick one recording of the folder at random for the next attack. Returns its file name or None."""
+    if smart_attack.is_smart_attack(folder):
+        _current[folder] = "smart_auto_deploy"
+        return "smart_auto_deploy"
     path = os.path.join(attacks_dir(), folder)
     recs = _rec_files(path) if os.path.isdir(path) else []
     if not recs:
@@ -85,11 +103,12 @@ def choose(folder):
 
 
 def list_all():
+    smart = [load(preset) for preset in smart_attack.SMART_PRESETS]
     base = attacks_dir()
     if not base or not os.path.isdir(base):
-        return []
+        return [a for a in smart if a]
     out = [load(f) for f in sorted(os.listdir(base))]
-    return [a for a in out if a]
+    return [a for a in smart if a] + [a for a in out if a]
 
 
 def safe_folder(name):
@@ -111,6 +130,8 @@ def create(name):
 
 def rename(folder, new_name):
     """Rename the attack folder itself. Returns the new folder name; ValueError if the name is bad or taken."""
+    if smart_attack.is_smart_attack(folder):
+        return folder
     new = safe_folder(new_name)
     if not new:
         raise ValueError("Type a name for the folder.")
@@ -132,6 +153,8 @@ def rename(folder, new_name):
 
 
 def delete(folder):
+    if smart_attack.is_smart_attack(folder):
+        return
     shutil.rmtree(os.path.join(attacks_dir(), folder))
     _current.pop(folder, None)
     if config.get("active_attack") == folder:
@@ -139,6 +162,8 @@ def delete(folder):
 
 
 def delete_recording(folder, rec):
+    if smart_attack.is_smart_attack(folder):
+        return
     os.remove(os.path.join(attacks_dir(), folder, rec))
     if _current.get(folder) == rec:
         _current.pop(folder, None)
@@ -146,6 +171,8 @@ def delete_recording(folder, rec):
 
 def save_recording(folder, events):
     """Store a new recording in the folder. Returns its file name."""
+    if smart_attack.is_smart_attack(folder):
+        raise ValueError("Cannot save custom recordings into built-in Smart Auto Deploy.")
     path = os.path.join(attacks_dir(), folder)
     os.makedirs(path, exist_ok=True)
     name = time.strftime("rec_%y-%m-%d-%H-%M-%S.json")
@@ -161,4 +188,6 @@ def _write_json(path, data):
 
 
 def open_folder(folder=""):
+    if smart_attack.is_smart_attack(folder):
+        folder = ""
     subprocess.Popen(["explorer", os.path.normpath(os.path.join(attacks_dir(), folder))])

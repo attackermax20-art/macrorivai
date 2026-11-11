@@ -1230,6 +1230,7 @@ class SettingsWindow(ctk.CTkToplevel):
 
     def _attack_card(self, parent, a, in_use, opened):
         f = a["folder"]
+        is_smart = a.get("is_smart", False)
         card = self._card(parent)
         if in_use:
             card.configure(border_color=ACCENT, border_width=2)
@@ -1240,8 +1241,12 @@ class SettingsWindow(ctk.CTkToplevel):
         title = ctk.CTkLabel(head, text=f"{'▾' if opened else '▸'}   {a['name']}", text_color=TEXT, anchor="w",
                              font=ctk.CTkFont("Segoe UI", 14, "bold"), cursor="hand2")
         title.grid(row=0, column=0, sticky="w")
-        sub = ctk.CTkLabel(head, text=(f"{n} recording{'s' if n != 1 else ''}" if n else "empty")
-                           + ("  ·  one at random each attack" if n > 1 else ""),
+        if is_smart:
+            sub_text = "Built-in AI Auto-Deployer  ·  No recording required"
+        else:
+            sub_text = (f"{n} recording{'s' if n != 1 else ''}" if n else "empty") + (
+                "  ·  one at random each attack" if n > 1 else "")
+        sub = ctk.CTkLabel(head, text=sub_text,
                            text_color=MUTED, anchor="w", font=ctk.CTkFont("Segoe UI", 11), cursor="hand2")
         sub.grid(row=1, column=0, sticky="w", padx=(22, 0))
         for w in (head, title, sub):
@@ -1255,14 +1260,29 @@ class SettingsWindow(ctk.CTkToplevel):
         else:
             ctk.CTkButton(b, text="Use", command=lambda f=f: self.select_attack(f), fg_color=ACCENT,
                           hover_color=ACCENT_HOVER, **small).pack(side="left", padx=2)
-        ctk.CTkButton(b, text="Rename", command=lambda f=f, nm=a["name"]: self.rename_attack(f, nm),
-                      **small, **GHOST).pack(side="left", padx=2)
-        self._danger_btn(b, "Delete", lambda f=f, nm=a["name"], n=n: self.delete_attack(f, nm, n), **small).pack(
-            side="left", padx=2)
+        if not is_smart:
+            ctk.CTkButton(b, text="Rename", command=lambda f=f, nm=a["name"]: self.rename_attack(f, nm),
+                          **small, **GHOST).pack(side="left", padx=2)
+            self._danger_btn(b, "Delete", lambda f=f, nm=a["name"], n=n: self.delete_attack(f, nm, n), **small).pack(
+                side="left", padx=2)
         if not opened:
             return
         body = ctk.CTkFrame(card, fg_color="transparent")
         body.pack(fill="x", padx=12, pady=(0, 10))
+        if is_smart:
+            if not getattr(self, "tutorial_attack_target", None):
+                self.tutorial_attack_target = card
+            info_txt = (
+                "Automatically scans your live troop bar at battle start.\n"
+                "• Deploys Siege Machine to breach the frontline\n"
+                "• Deploys troops in balanced tactical formation\n"
+                "• Deploys Heroes along the frontline\n"
+                "• Casts Spells into enemy core\n"
+                "Zero manual recordings needed - works with any army composition!"
+            )
+            ctk.CTkLabel(body, text=info_txt, text_color=MUTED, anchor="w", justify="left",
+                         font=ctk.CTkFont("Segoe UI", 11)).pack(fill="x", pady=(4, 6))
+            return
         recs = attacks.recordings(f)
         if not recs:
             ctk.CTkLabel(body, text="Nothing recorded yet.", text_color=MUTED, anchor="w",
