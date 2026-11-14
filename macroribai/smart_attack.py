@@ -37,6 +37,42 @@ def is_smart_attack(folder_or_name: Optional[str]) -> bool:
     return folder_or_name in SMART_PRESETS or folder_or_name.startswith("⚡ Smart Auto")
 
 
+def _card_visual_state(card_crop: np.ndarray) -> tuple[bool, bool, float]:
+    """Return (is_colored, has_health_bar, inner_v) for a single troop-bar card crop."""
+    if card_crop is None or not getattr(card_crop, "size", 0):
+        return False, False, 0.0
+    ch, cw = card_crop.shape[:2]
+    if ch < 12 or cw < 12:
+        return False, False, 0.0
+    hsv = cv2.cvtColor(card_crop, cv2.COLOR_BGR2HSV)
+    inner = hsv[int(ch * 0.20):int(ch * 0.80), int(cw * 0.15):int(cw * 0.85)]
+    inner_s = float(inner[..., 1].mean()) if inner.size else 0.0
+    inner_v = float(inner[..., 2].mean()) if inner.size else 0.0
+    is_colored = inner_s >= 58.0
+    top_hsv = hsv[:max(8, int(ch * 0.16)), int(cw * 0.12):int(cw * 0.88)]
+    if not top_hsv.size:
+        return is_colored, False, inner_v
+    hb_mask = (
+        (top_hsv[..., 0] >= 25)
+        & (top_hsv[..., 0] <= 90)
+        & (top_hsv[..., 1] > 90)
+        & (top_hsv[..., 2] > 120)
+    )
+    has_health_bar = bool(hb_mask.mean() >= 0.08)
+    return is_colored, has_health_bar, inner_v
+
+
+def _has_counted_then_uncounted(seq: list[Optional[int]]) -> bool:
+    """Return True if seq contains a positive count followed later by an uncounted slot."""
+    seen_counted = False
+    for val in seq:
+        if val is not None and val > 0:
+            seen_counted = True
+        elif seen_counted and (val is None or val == 0):
+            return True
+    return False
+
+
 def classify_bar(crop=None, screen_box=None) -> dict:
     """Classify the live troop bar into troops, siege, heroes, and spells.
 
@@ -58,7 +94,20 @@ def classify_bar(crop=None, screen_box=None) -> dict:
 
     boxes = leftovers.card_boxes_from_image(crop, box)
     counted = leftovers.counted_cards_from_image(crop, box)
-    counts = leftovers.counts_for_boxes(counted, boxes)
+    counts = list(leftovers.counts_for_boxes(counted, boxes))
+
+    crop_h, crop_w = crop.shape[:2] if crop is not None and getattr(crop, "size", 0) else (0, 0)
+    visual_states = []
+    for idx, (c_box, count) in enumerate(zip(boxes, counts)):
+        bx, by, bw, bh = c_box
+        card_crop = None
+        if crop_h > 0 and crop_w > 0:
+            y0, y1 = max(0, by - y), min(crop_h, by - y + bh)
+            x0, x1 = max(0, bx - x), min(crop_w, bx - x + bw)
+            if y1 > y0 and x1 > x0:
+                card_crop = crop[y0:y1, x0:x1]
+        is_colored, has_health_bar, inner_v = _card_visual_state(card_crop)
+        visual_states.append((is_colored, has_health_bar, inner_v))
 
     troops = []
     siege = None
@@ -69,7 +118,7 @@ def classify_bar(crop=None, screen_box=None) -> dict:
     phase = 0  # 0: troops, 1: siege/heroes, 2: spells
     uncounted_run = 0
 
-    for idx, (c_box, count) in enumerate(zip(boxes, counts)):
+    for idx, ((c_box, count), (is_colored, has_health_bar, inner_v)) in enumerate(zip(zip(boxes, counts), visual_states)):
         bx, by, bw, bh = c_box
         center = (int(bx + bw * 0.55), int(by + bh * 0.36))
         card_info = {
@@ -77,12 +126,23 @@ def classify_bar(crop=None, screen_box=None) -> dict:
             "box": c_box,
             "center": center,
             "count": count,
+            "is_colored": is_colored,
+            "has_health_bar": has_health_bar,
+            "undeployed": bool(is_colored and not has_health_bar),
         }
         all_cards.append(card_info)
 
         if phase == 0:
             if count is not None and count > 0:
                 troops.append(card_info)
+            elif (
+                not is_colored
+                and not has_health_bar
+                and inner_v >= 20.0
+                and _has_counted_then_uncounted(counts[idx + 1:])
+            ):
+                # Exhausted greyscale (x0) troop slot before remaining troops and the siege/hero block.
+                continue
             else:
                 # Transition to uncounted (siege or heroes)
                 phase = 1
@@ -334,9 +394,10 @@ def deploy_card_units(
         return
 
     count = card.get("count") or 1
+    tap_count = 3 if (count == 1 and filter_red) else count
     taps = []
     shuffled_points = list(active_points)
-    for i in range(count):
+    for i in range(tap_count):
         if randomize and len(active_points) > 1 and i % len(active_points) == 0:
             shuffled_points = random.sample(active_points, len(active_points))
         pt = shuffled_points[i % len(shuffled_points)]
@@ -345,7 +406,7 @@ def deploy_card_units(
         jy = pt[1] + random.randint(-2, 2)
         taps.append((jx, jy))
 
-    batch_size = 2 if count >= 2 else 1
+    batch_size = 2 if tap_count >= 2 else 1
     for start in range(0, len(taps), batch_size):
         check()
         batch = taps[start:start + batch_size]
@@ -361,7 +422,49 @@ def deploy_card_units(
             for p in batch:
                 check()
                 mouse.click_xy(*p, hold=0.035)
-        time.sleep(0.022)
+        time.sleep(0.042)
+
+
+def _deploy_uncounted_card(
+    center: tuple[int, int],
+    spots: list[tuple[int, int]],
+    check: Callable,
+    taps: int = 3,
+    select_wait: float = 0.12,
+):
+    """Select an uncounted card (Siege, Hero, or fallback unit) and tap safe spots."""
+    if not spots:
+        return
+    chosen = random.sample(spots, min(taps, len(spots)))
+    check()
+    _tap(center, hold=0.05)
+    time.sleep(select_wait)
+    for base_spot in chosen:
+        check()
+        pt = (base_spot[0] + random.randint(-2, 2), base_spot[1] + random.randint(-2, 2))
+        _tap(pt, hold=0.05)
+        time.sleep(0.06)
+
+
+def _cast_spells(spells_list: list[dict], core_pts: list[tuple[int, int]], check: Callable):
+    """Select each spell card in `spells_list` and drop its count across `core_pts`."""
+    for spell in spells_list:
+        check()
+        count = spell.get("count") or 1
+        _tap(spell["center"], hold=0.05)
+        time.sleep(0.12)
+        spread_core = (
+            [core_pts[0]] + random.sample(core_pts[1:], len(core_pts) - 1)
+            if len(core_pts) > 1
+            else list(core_pts)
+        )
+        for i in range(count):
+            check()
+            target_core = spread_core[i % len(spread_core)]
+            cx = target_core[0] + random.randint(-20, 20)
+            cy = target_core[1] + random.randint(-16, 16)
+            _tap((cx, cy), hold=0.05)
+            time.sleep(0.12)
 
 
 def run(stop, pause, preset_name=SMART_SURROUND, check=None) -> bool:
@@ -383,6 +486,7 @@ def run(stop, pause, preset_name=SMART_SURROUND, check=None) -> bool:
     siege = classified["siege"]
     heroes = classified["heroes"]
     spells = classified["spells"]
+    spell_min_x = min((s["box"][0] for s in spells if "box" in s), default=999999) - 20
 
     num_troops = sum(t.get("count") or 1 for t in troops)
     num_spells = sum(s.get("count") or 1 for s in spells)
@@ -397,18 +501,20 @@ def run(stop, pause, preset_name=SMART_SURROUND, check=None) -> bool:
     safe_pts = safe_fallback_points()
     core = core_points()
 
-    # Phase 1: Deploy Siege Machine (if available) on a random guaranteed-safe outer spot
+    # Phase 1: Deploy Siege Machine (if available) on random guaranteed-safe outer spots
     if siege:
         check()
-        siege_pool = safe_pts or pts or core
-        spots = random.sample(siege_pool, min(2, len(siege_pool)))
         log.log("Deploying Siege Machine / Clan Castle...")
         _tap(siege["center"], hold=0.05)
-        time.sleep(0.12)
-        for base_spot in spots:
-            pt = (base_spot[0] + random.randint(-2, 2), base_spot[1] + random.randint(-2, 2))
-            _tap(pt, hold=0.05)
-            time.sleep(0.06)
+        time.sleep(0.14)
+        siege_pool = filter_safe_points(safe_pts or pts) or safe_pts or pts or core
+        if siege_pool:
+            spots = random.sample(siege_pool, min(3, len(siege_pool)))
+            for base_spot in spots:
+                check()
+                pt = (base_spot[0] + random.randint(-2, 2), base_spot[1] + random.randint(-2, 2))
+                _tap(pt, hold=0.05)
+                time.sleep(0.06)
         time.sleep(0.14)
 
     # Phase 2: Deploy Main Troops
@@ -418,10 +524,10 @@ def run(stop, pause, preset_name=SMART_SURROUND, check=None) -> bool:
         deploy_card_units(troop, pts, check)
         time.sleep(0.1)
 
-    # Phase 3: Deploy Heroes on random safe outer spots
+    # Phase 3: Deploy Heroes on random safe outer spots (3 taps each for reliability)
     if heroes:
         log.log(f"Deploying {len(heroes)} Hero(es)...")
-        hero_spots = safe_pts or pts
+        hero_spots = filter_safe_points(safe_pts or pts) or safe_pts or pts
         if hero_spots:
             if len(hero_spots) >= len(heroes):
                 chosen_spots = random.sample(hero_spots, len(heroes))
@@ -429,50 +535,71 @@ def run(stop, pause, preset_name=SMART_SURROUND, check=None) -> bool:
                 chosen_spots = [random.choice(hero_spots) for _ in heroes]
             for hero, base_spot in zip(heroes, chosen_spots):
                 check()
-                backup_spot = random.choice(hero_spots)
-                spot1 = (base_spot[0] + random.randint(-2, 2), base_spot[1] + random.randint(-2, 2))
-                spot2 = (backup_spot[0] + random.randint(-2, 2), backup_spot[1] + random.randint(-2, 2))
+                spots = [base_spot, random.choice(hero_spots), random.choice(hero_spots)]
                 _tap(hero["center"], hold=0.05)
-                time.sleep(0.10)
-                _tap(spot1, hold=0.05)
-                time.sleep(0.06)
-                _tap(spot2, hold=0.05)
+                time.sleep(0.12)
+                for h_spot in spots:
+                    check()
+                    pt = (h_spot[0] + random.randint(-2, 2), h_spot[1] + random.randint(-2, 2))
+                    _tap(pt, hold=0.05)
+                    time.sleep(0.06)
                 time.sleep(0.12)
 
-    # Phase 3b: Verify troop bar and retry any remaining undeployed troops across 3 safe zones
+    # Phase 3b: Verify troop bar and retry any remaining troops, siege, or heroes across 3 safe zones
     for retry in range(3):
         check()
         time.sleep(0.25)
         remaining = classify_bar()
-        rem_troops = [t for t in remaining["troops"] if (t.get("count") or 0) > 0]
-        if not rem_troops:
+        rem_troops = [t for t in remaining.get("troops", []) if (t.get("count") or 0) > 0]
+        seen_slots = {t.get("slot") for t in rem_troops}
+        for card in remaining.get("raw", []):
+            box = card.get("box")
+            if box and box[0] < spell_min_x and (card.get("count") or 0) > 0 and card.get("slot") not in seen_slots:
+                rem_troops.append(card)
+                seen_slots.add(card.get("slot"))
+        rem_uncounted = [
+            c for c in remaining.get("raw", [])
+            if c.get("box") and c["box"][0] < spell_min_x
+            and (c.get("count") or 0) == 0
+            and c.get("undeployed") is True
+        ]
+        if not rem_troops and not rem_uncounted:
             break
-        rem_total = sum(t.get("count") or 0 for t in rem_troops)
         zone_label, retry_pts = _retry_points_for_pass(retry)
         if not retry_pts:
             retry_pts = safe_pts or pts
-        log.log(f"Smart Auto-Deploy retry {retry + 1}/3: {rem_total} troop(s) still in bar - dropping on {zone_label}...")
-        for troop in rem_troops:
-            check()
-            deploy_card_units(troop, retry_pts, check, use_multi_touch=False)
-            time.sleep(0.1)
+        if rem_troops:
+            rem_total = sum(t.get("count") or 0 for t in rem_troops)
+            log.log(f"Smart Auto-Deploy retry {retry + 1}/3: {rem_total} troop(s) still in bar - dropping on {zone_label}...")
+            for troop in rem_troops:
+                check()
+                deploy_card_units(troop, retry_pts, check, use_multi_touch=False)
+                time.sleep(0.1)
+        if rem_uncounted:
+            safe_retry = filter_safe_points(retry_pts) or retry_pts
+            log.log(f"Smart Auto-Deploy retry {retry + 1}/3: {len(rem_uncounted)} undeployed unit card(s) still active - dropping on {zone_label}...")
+            for u_card in rem_uncounted:
+                _deploy_uncounted_card(
+                    u_card["center"],
+                    safe_retry,
+                    check,
+                    taps=min(3, len(safe_retry)) if safe_retry else 0,
+                    select_wait=0.12,
+                )
+                time.sleep(0.1)
 
-    # Phase 4: Cast Spells spread across core and inner compartments
+    # Phase 4: Cast Spells spread across core and inner compartments, then verify any leftovers
     if spells and core:
         log.log(f"Casting {len(spells)} Spell(s) across enemy core compartments...")
-        for spell in spells:
-            check()
-            count = spell.get("count") or 1
-            _tap(spell["center"], hold=0.05)
-            time.sleep(0.12)
-            spread_core = [core[0]] + random.sample(core[1:], len(core) - 1) if len(core) > 1 else list(core)
-            for i in range(count):
-                check()
-                target_core = spread_core[i % len(spread_core)]
-                cx = target_core[0] + random.randint(-20, 20)
-                cy = target_core[1] + random.randint(-16, 16)
-                _tap((cx, cy), hold=0.05)
-                time.sleep(0.12)
+        _cast_spells(spells, core, check)
+        check()
+        time.sleep(0.20)
+        rem_spell_bar = classify_bar()
+        rem_spells = [s for s in rem_spell_bar.get("spells", []) if (s.get("count") or 0) > 0]
+        if rem_spells:
+            rem_spell_total = sum(s.get("count") or 0 for s in rem_spells)
+            log.log(f"Smart Auto-Deploy spell retry: {rem_spell_total} spell(s) still in bar - casting into core...")
+            _cast_spells(rem_spells, core, check)
 
     # Phase 5: Activate Hero abilities after core spell drop
     if heroes:

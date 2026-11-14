@@ -651,7 +651,11 @@ if __name__ == "__main__":
 
         threading.Thread(target=work, daemon=True).start()
 
+    startup_ts = time.time()
+    reload_flag = os.path.join(config.ROOT, "logs", ".reload_trigger")
+
     def poll_results():
+        global startup_ts
         try:
             while True:
                 kind, area, data = results.get_nowait()
@@ -678,11 +682,19 @@ if __name__ == "__main__":
             config.sync_from_main()
         if app._tick % 10 == 1:                 # about once a second: background mode switch -> small pill
             app.set_compact(bool(config.get("adb_mode")))
+        if app._tick % 10 == 0:
+            try:
+                if os.path.exists(reload_flag) and os.path.getmtime(reload_flag) > startup_ts + 1.0:
+                    startup_ts = time.time() + 1e9
+                    restart_app(autostart=True)
+                    return
+            except Exception:
+                pass
         app.set_button(0, "■" if bot_running.is_set() else "▶")
         app.set_button(1, "⏸", active=bot_running.is_set() and bot_pause.is_set())
         app.after(100, poll_results)
 
-    def restart_app():
+    def restart_app(autostart=False):
         """Cleanly stop active workers, release the mutex, and relaunch Macroribai in the user's desktop session."""
         log.log("Restarting Macroribai...")
         user_stopped.set()
@@ -708,7 +720,10 @@ if __name__ == "__main__":
         pyw = sys.executable.replace("python.exe", "pythonw.exe")
         if not os.path.exists(pyw):
             pyw = sys.executable
-        subprocess.Popen([pyw, os.path.abspath(__file__), *sys.argv[1:]],
+        args = list(sys.argv[1:])
+        if autostart and "--autostart" not in args:
+            args.append("--autostart")
+        subprocess.Popen([pyw, os.path.abspath(__file__), *args],
                          cwd=config.ROOT, close_fds=True,
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         app.destroy()

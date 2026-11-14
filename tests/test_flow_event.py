@@ -291,6 +291,79 @@ class SmartAttackPerimeterAndRetryTests(unittest.TestCase):
         self.assertEqual(cx, 100 + int(120 * 0.55))
         self.assertLessEqual(cy, 800 + int(160 * 0.40))
 
+    def test_classify_bar_skips_depleted_grey_troop_slot_before_remaining_troops(self):
+        import numpy as np
+        from macroribai import smart_attack
+
+        fake_bar = np.full((160, 800, 3), 90, dtype=np.uint8)
+        boxes = [
+            (20, 800, 120, 160),
+            (180, 800, 120, 160),
+            (340, 800, 120, 160),
+            (500, 800, 120, 160),
+        ]
+        # Slots 1, 2, 3 remain vibrant colored while slot 0 is exhausted greyscale (x0).
+        for bx, _by, bw, bh in boxes[1:]:
+            fake_bar[0:bh, bx:bx + bw] = (40, 180, 220)
+
+        with mock.patch.object(smart_attack.leftovers, "card_boxes_from_image", return_value=boxes), \
+             mock.patch.object(smart_attack.leftovers, "counted_cards_from_image", return_value=[]), \
+             mock.patch.object(smart_attack.leftovers, "counts_for_boxes", return_value=[None, 5, None, 11]):
+            res = smart_attack.classify_bar(crop=fake_bar, screen_box=(0, 800, 800, 160))
+
+        self.assertEqual(len(res["troops"]), 1)
+        self.assertEqual(res["troops"][0]["slot"], 1)
+        self.assertEqual(res["troops"][0]["count"], 5)
+        self.assertIsNotNone(res["siege"])
+        self.assertEqual(res["siege"]["slot"], 2)
+        self.assertEqual(len(res["spells"]), 1)
+        self.assertEqual(res["spells"][0]["slot"], 3)
+        self.assertEqual(res["spells"][0]["count"], 11)
+
+    def test_run_retries_undeployed_uncounted_cards_in_phase_3b(self):
+        from macroribai import smart_attack
+
+        troop_initial = {"slot": 0, "box": (10, 800, 60, 80), "center": (40, 840), "count": 10}
+        hero_card = {"slot": 2, "box": (200, 800, 60, 80), "center": (230, 840), "count": None, "undeployed": True}
+        spell_card = {"slot": 4, "box": (500, 800, 60, 80), "center": (530, 840), "count": 4}
+
+        initial = {
+            "troops": [troop_initial],
+            "siege": None,
+            "heroes": [hero_card],
+            "spells": [spell_card],
+            "raw": [troop_initial, hero_card, spell_card],
+        }
+        remaining = {
+            "troops": [],
+            "siege": None,
+            "heroes": [hero_card],
+            "spells": [spell_card],
+            "raw": [hero_card, spell_card],
+        }
+        empty_phase3b = {"troops": [], "siege": None, "heroes": [], "spells": [spell_card], "raw": [spell_card]}
+        empty_post_spell = {"troops": [], "siege": None, "heroes": [], "spells": [], "raw": []}
+
+        with mock.patch.object(smart_attack.config, "get", return_value=(0, 0, 1000, 1000)), \
+             mock.patch.object(smart_attack, "classify_bar", side_effect=[initial, remaining, empty_phase3b, empty_post_spell]) as classify, \
+             mock.patch.object(smart_attack, "filter_safe_points", side_effect=lambda pts, **kw: list(pts)), \
+             mock.patch.object(smart_attack, "deploy_card_units") as deploy, \
+             mock.patch.object(smart_attack, "_tap") as tap, \
+             mock.patch.object(smart_attack.time, "sleep"), \
+             mock.patch.object(smart_attack.log, "log") as log_fn:
+            ok = smart_attack.run(threading.Event(), None, preset_name=smart_attack.SMART_SURROUND)
+
+        self.assertTrue(ok)
+        self.assertEqual(classify.call_count, 4)
+        self.assertEqual(deploy.call_count, 1)
+        hero_taps = [c.args[0] for c in tap.call_args_list if c.args[0] == hero_card["center"]]
+        # Phase 3 deploy + Phase 3b undeployed retry + Phase 5 ability tap = 3 center taps
+        self.assertEqual(len(hero_taps), 3)
+        self.assertTrue(
+            any("undeployed unit card(s) still active" in c.args[0] for c in log_fn.call_args_list),
+            "expected Phase 3b undeployed uncounted retry log entry",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
