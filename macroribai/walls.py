@@ -135,7 +135,7 @@ def _ocr_price(band):
     best = None
     for quad, text, _conf in res:
         d = re.sub(r"\D", "", text)
-        if len(d) >= 4 and (best is None or len(d) > len(best[0])):
+        if len(d) >= 4 and int(d) >= 1000 and (best is None or len(d) > len(best[0])):
             xs, ys = [p[0] / 2 for p in quad], [p[1] / 2 for p in quad]
             best = (d, (int(min(xs)), int(min(ys)), int(max(xs) - min(xs)), int(max(ys) - min(ys))))
     return (int(best[0]), best[1]) if best else (None, None)
@@ -147,22 +147,28 @@ def read_price(img, name_box, with_box=False):
     band, bx, by = _price_band(img, name_box)
     if band.size == 0:
         return (None, None, None) if with_box else (None, None)
-    mask, pos = loot._digit_mask(band, red=True)
+    mask, pos = loot._digit_mask(band, red=True, min_h=0.12)
     price = pbox = None
     if pos:
+        mask = digits.trim_junk(mask)
         value, confident = digits.read(mask, min_score=PRICE_MIN_SCORE)
         if confident and value >= 1000:      # list prices are never below 1 000
             price = value
             ys, xs = np.where(mask > 0)
-            pbox = (bx + int(xs.min()), by + int(ys.min()), int(xs.max() - xs.min()), int(ys.max() - ys.min()))
+            if len(xs):
+                pbox = (bx + int(xs.min()), by + int(ys.min()), int(xs.max() - xs.min()), int(ys.max() - ys.min()))
     if price is None:                         # busy background or unsure: OCR the band, digits only
         price, ob = _ocr_price(band)
         if ob:
             pbox = (bx + ob[0], by + ob[1], ob[2], ob[3])
-    # currency = colour of the icon left of the digits
+    # currency = colour of the icon next to the digits (left in older UI, right in current UI)
     cols = np.where(mask.max(axis=0) > 0)[0]
-    left = cols.min() if len(cols) and price is not None else int(band.shape[1] * 0.35)
-    icon = band[:, :max(1, left)]
+    if len(cols):
+        left = int(cols.min())
+        right = int(cols.max()) + 1
+        icon = np.hstack([band[:, :max(1, left)], band[:, min(band.shape[1] - 1, right):]])
+    else:
+        icon = band
     hsv = cv2.cvtColor(icon, cv2.COLOR_BGR2HSV).reshape(-1, 3)
     vivid = hsv[(hsv[:, 1] > 120) & (hsv[:, 2] > 120)]
     currency = None
@@ -492,8 +498,8 @@ def close_panel(stop=None):
 
 
 def cheapest(found):
-    """The wall row with the lowest price (top-most on a tie), or None if no price was read."""
-    priced = [w for w in found if w["price"] is not None]
+    """The wall row with the lowest price (top-most on a tie), or None if no valid price was read."""
+    priced = [w for w in found if (w.get("price") or 0) >= 1000]
     return min(priced, key=lambda w: (w["price"], w["box"][1])) if priced else None
 
 
@@ -1195,7 +1201,7 @@ def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
         found = find_walls(stop)
         best = cheapest(found)
     _check(stop)
-    if not best:
+    if not best or (best.get("price") or 0) < 1000:
         log.log("No wall with a readable price - no upgrade")
         return 0
     price = best["price"]

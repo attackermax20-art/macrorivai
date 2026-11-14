@@ -23,7 +23,7 @@ def _row_crops(bgr):
     return [bgr[int(i * rh):int((i + 1) * rh), x0:] for i in range(3)]
 
 
-def _digit_mask(crop, red=False):
+def _digit_mask(crop, red=False, min_h=0.25):
     """Mask of the digits only + (center_y, digit_height) in crop px, or None if none found.
 
     red=True also accepts red digits (prices you can't afford yet).
@@ -38,7 +38,7 @@ def _digit_mask(crop, red=False):
     cand = []
     for i in range(1, n):
         x, y, w, h, area = st[i]
-        if 0.25 * H <= h <= 0.80 * H and w <= 1.2 * h and area >= 0.15 * w * h:   # digit-shaped
+        if min_h * H <= h <= 0.80 * H and w <= 1.2 * h and area >= 0.15 * w * h:   # digit-shaped
             cand.append((i, y + h / 2, h))
     keep = np.zeros_like(m)
     if not cand:
