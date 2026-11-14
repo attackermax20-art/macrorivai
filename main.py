@@ -27,7 +27,7 @@ from macroribai.ui.loot_hud import HomeLootHud, LootHud  # noqa: E402
 from macroribai.ui.monitor import SystemMonitor  # noqa: E402
 from macroribai.ui.settings import AreaConfirmOverlay, FlashBox, RecordedSlotsOverlay, SettingsWindow  # noqa: E402
 from macroribai.ui.snip import MultiPointOverlay  # noqa: E402
-from macroribai.ui.start_dialog import StartDialog  # noqa: E402
+from macroribai.ui.start_dialog import StartDialog, parse_stop  # noqa: E402
 
 LOOT_SNIP = "Attack_Loot"
 PERCENT_SNIP = "percent"
@@ -99,7 +99,36 @@ def to_overlay(box):
     return (int(live[0] + (x - cfg[0]) * sx), int(live[1] + (y - cfg[1]) * sy), max(1, int(w * sx)), max(1, int(h * sy)))
 
 
+def suppress_child_error_dialogs():
+    """Prevent blocking Windows Application Error dialogs in child processes like adb.exe."""
+    if os.name != "nt":
+        return
+    try:
+        kernel32 = ctypes.windll.kernel32
+        flags = 0x0001 | 0x0002  # SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX
+        prev = kernel32.SetErrorMode(flags)
+        if prev & ~flags:
+            kernel32.SetErrorMode(prev | flags)
+    except Exception:
+        pass
+
+
+def resolve_auto_shutdown(enabled, text, hours, shutdown_pc, now=None):
+    """Resolve `(hours, shutdown_pc)` for saved/autostart runs, re-parsing clock targets dynamically."""
+    if not enabled:
+        return None
+    parsed = parse_stop(str(text or "").strip(), now=now)
+    if parsed is not None:
+        resolved_hours, _, is_clock = parsed
+        minimum = 1 / 60 if is_clock else 0.1
+    else:
+        resolved_hours = float(hours or 5.0)
+        minimum = 0.1
+    return (max(minimum, float(resolved_hours)), bool(shutdown_pc))
+
+
 if __name__ == "__main__":
+    suppress_child_error_dialogs()
     if already_running():
         ctypes.windll.user32.MessageBoxW(
             None, "Macroribai is already running.\nLook for the round logo at the edge of the screen.", "Macroribai", 0x40 | 0x40000)
@@ -218,13 +247,17 @@ if __name__ == "__main__":
                    if wall_gold else "")
                 + (f" · stop after {shutdown[0]:g} h" + (" (PC off)" if shutdown[1] else "") if shutdown else ""))
         timer = {"fired": False}
+        run_done = threading.Event()
 
         def shutdown_timer():
             """Auto shutdown: after the set hours, stop the bot (and turn the PC off if chosen)."""
             end = time.time() + shutdown[0] * 3600
-            while bot_running.is_set() and time.time() < end:
-                time.sleep(1)
-            if bot_running.is_set():
+            while not run_done.is_set():
+                remaining = end - time.time()
+                if remaining <= 0:
+                    break
+                run_done.wait(min(1.0, remaining))
+            if not run_done.is_set() and bot_running.is_set():
                 timer["fired"] = True
                 log.log(f"Time limit: {shutdown[0]:g} hours reached - stopping the bot")
                 bot_stop.set()
@@ -260,6 +293,7 @@ if __name__ == "__main__":
             except Exception as e:  # show the problem instead of failing silently
                 log.log(f"Error: {e}")
             finally:
+                run_done.set()
                 bot_running.clear()
                 device.stop_stream()
                 if device.on():
@@ -330,8 +364,12 @@ if __name__ == "__main__":
                      if config.get("wall_upgrade_enabled") and any(wall_vals.values()) else None)
         no_end = {key: int(config.get(f"no_end_{key}") or 0) for key in ("gold", "elixir", "dark")}
         end_pct = int(config.get("auto_end_percent") or 50) if config.get("auto_end_enabled") else None
-        shutdown = ((max(0.1, float(config.get("auto_shutdown_hours") or 5.0)),
-                     bool(config.get("auto_shutdown_pc"))) if config.get("auto_shutdown_enabled") else None)
+        shutdown = resolve_auto_shutdown(
+            config.get("auto_shutdown_enabled"),
+            config.get("auto_shutdown_text"),
+            config.get("auto_shutdown_hours"),
+            config.get("auto_shutdown_pc"),
+        )
         log.log("Auto-starting with the saved Play settings")
         start_from_dialog(bool(config.get("adb_mode")), mins, config.get("loot_mode") or "all",
                           config.get("active_attack"), end_pct, stop_at, wall_gold,
@@ -435,7 +473,8 @@ if __name__ == "__main__":
                     history.event("🎥", "Video saved", shown)       # the History log says where to watch it
                 beep(winsound.MB_OK)
             except Exception as e:  # show the problem instead of failing silently
-                log.log(f"Recording error: {e}")
+                detail = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
+                log.log(f"Recording error: {detail}")
             finally:
                 recorder.saving.clear()
 

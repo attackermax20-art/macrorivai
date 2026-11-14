@@ -70,19 +70,35 @@ class _Mp4Writer:
         self.av = av
         self.path = base + ".mp4"
         self.container = av.open(self.path, "w")
-        self.stream = self.container.add_stream("libx264", rate=VIDEO_FPS)
-        self.stream.width, self.stream.height = VIDEO_SIZE
-        self.stream.pix_fmt = "yuv420p"
-        self.stream.options = {"preset": "veryfast", "crf": "22"}
+        try:
+            self.stream = self.container.add_stream("libx264", rate=VIDEO_FPS)
+            self.stream.width, self.stream.height = VIDEO_SIZE
+            self.stream.pix_fmt = "yuv420p"
+            # Open eagerly with bounded threads so low-memory/libx264 errors trigger the AVI fallback in _open_writer.
+            self.stream.options = {"preset": "veryfast", "crf": "22", "threads": "2"}
+            self.stream.codec_context.open()
+        except Exception:
+            try:
+                self.container.close()
+            except Exception:
+                pass
+            if os.path.exists(self.path):
+                try:
+                    os.remove(self.path)
+                except OSError:
+                    pass
+            raise
 
     def write(self, img):
         for pkt in self.stream.encode(self.av.VideoFrame.from_ndarray(img, format="bgr24")):
             self.container.mux(pkt)
 
     def close(self):
-        for pkt in self.stream.encode():
-            self.container.mux(pkt)
-        self.container.close()
+        try:
+            for pkt in self.stream.encode():
+                self.container.mux(pkt)
+        finally:
+            self.container.close()
 
 
 class _AviWriter:
