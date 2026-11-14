@@ -71,7 +71,7 @@ def classify_bar(crop=None, screen_box=None) -> dict:
 
     for idx, (c_box, count) in enumerate(zip(boxes, counts)):
         bx, by, bw, bh = c_box
-        center = (int(bx + bw / 2), int(by + bh * 0.55))
+        center = (int(bx + bw * 0.55), int(by + bh * 0.36))
         card_info = {
             "slot": idx,
             "box": c_box,
@@ -130,8 +130,8 @@ def _outer_edges() -> tuple[tuple[tuple[float, float], tuple[float, float]], ...
     return (
         ((0.105, 0.480), (0.420, 0.045)),   # Top-Left outer 2-tile grass border
         ((0.590, 0.045), (0.905, 0.485)),   # Top-Right outer 2-tile grass border
-        ((0.905, 0.515), (0.760, 0.735)),   # Bottom-Right outer 2-tile grass border
-        ((0.285, 0.730), (0.105, 0.505)),   # Bottom-Left outer 2-tile grass border
+        ((0.905, 0.515), (0.795, 0.665)),   # Bottom-Right outer 2-tile grass border
+        ((0.225, 0.665), (0.105, 0.505)),   # Bottom-Left outer 2-tile grass border
     )
 
 
@@ -401,13 +401,15 @@ def run(stop, pause, preset_name=SMART_SURROUND, check=None) -> bool:
     if siege:
         check()
         siege_pool = safe_pts or pts or core
-        base_spot = random.choice(siege_pool)
-        frontline = (base_spot[0] + random.randint(-2, 2), base_spot[1] + random.randint(-2, 2))
+        spots = random.sample(siege_pool, min(2, len(siege_pool)))
         log.log("Deploying Siege Machine / Clan Castle...")
         _tap(siege["center"], hold=0.05)
         time.sleep(0.12)
-        _tap(frontline, hold=0.06)
-        time.sleep(0.2)
+        for base_spot in spots:
+            pt = (base_spot[0] + random.randint(-2, 2), base_spot[1] + random.randint(-2, 2))
+            _tap(pt, hold=0.05)
+            time.sleep(0.06)
+        time.sleep(0.14)
 
     # Phase 2: Deploy Main Troops
     for troop in troops:
@@ -427,10 +429,14 @@ def run(stop, pause, preset_name=SMART_SURROUND, check=None) -> bool:
                 chosen_spots = [random.choice(hero_spots) for _ in heroes]
             for hero, base_spot in zip(heroes, chosen_spots):
                 check()
-                spot = (base_spot[0] + random.randint(-2, 2), base_spot[1] + random.randint(-2, 2))
+                backup_spot = random.choice(hero_spots)
+                spot1 = (base_spot[0] + random.randint(-2, 2), base_spot[1] + random.randint(-2, 2))
+                spot2 = (backup_spot[0] + random.randint(-2, 2), backup_spot[1] + random.randint(-2, 2))
                 _tap(hero["center"], hold=0.05)
                 time.sleep(0.10)
-                _tap(spot, hold=0.05)
+                _tap(spot1, hold=0.05)
+                time.sleep(0.06)
+                _tap(spot2, hold=0.05)
                 time.sleep(0.12)
 
     # Phase 3b: Verify troop bar and retry any remaining undeployed troops across 3 safe zones

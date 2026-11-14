@@ -147,7 +147,7 @@ class SmartAttackPerimeterAndRetryTests(unittest.TestCase):
 
         def is_outside_diamond(rx, ry):
             diamond = abs(rx - 0.505) / 0.400 + abs(ry - 0.495) / 0.500
-            return 0.99 <= diamond <= 1.16 and ry <= 0.745
+            return 0.99 <= diamond <= 1.16 and ry <= 0.67
 
         for style in ("surround", "two_sides", "one_side"):
             pts = smart_attack.perimeter_points(style=style, region=region)
@@ -276,6 +276,20 @@ class SmartAttackPerimeterAndRetryTests(unittest.TestCase):
         self.assertTrue(any(x > cx and y < cy for x, y in pts[1:]))
         self.assertTrue(any(x > cx and y > cy for x, y in pts[1:]))
         self.assertTrue(any(x < cx and y > cy for x, y in pts[1:]))
+
+    def test_classify_bar_places_card_center_above_bottom_toggle_arrows(self):
+        import numpy as np
+        from macroribai import smart_attack
+
+        fake_bar = np.zeros((160, 800, 3), dtype=np.uint8)
+        with mock.patch.object(smart_attack.leftovers, "card_boxes_from_image", return_value=[(100, 800, 120, 160)]), \
+             mock.patch.object(smart_attack.leftovers, "counted_cards_from_image", return_value=[]):
+            res = smart_attack.classify_bar(crop=fake_bar, screen_box=(0, 800, 800, 160))
+
+        self.assertIsNotNone(res["siege"])
+        cx, cy = res["siege"]["center"]
+        self.assertEqual(cx, 100 + int(120 * 0.55))
+        self.assertLessEqual(cy, 800 + int(160 * 0.40))
 
 
 if __name__ == "__main__":
