@@ -187,6 +187,30 @@ class SmartAttackPerimeterAndRetryTests(unittest.TestCase):
         hero_taps = [c.args[0] for c in tap.call_args_list if c.args[0] == hero_card["center"]]
         self.assertEqual(len(hero_taps), 2)
 
+    def test_smart_presets_has_single_surround_option(self):
+        from macroribai import smart_attack
+
+        self.assertEqual(smart_attack.SMART_PRESETS, (smart_attack.SMART_SURROUND,))
+        self.assertTrue(smart_attack.is_smart_attack(smart_attack.SMART_SURROUND))
+        self.assertTrue(smart_attack.is_smart_attack(smart_attack.SMART_FUNNEL))
+
+    def test_filter_safe_points_avoids_red_tint_and_nudges_outward(self):
+        import numpy as np
+        from macroribai import smart_attack
+
+        img = np.full((1000, 1000, 3), (60, 160, 80), dtype=np.uint8)
+        img[590:610, 190:210] = (30, 30, 220)
+
+        res = smart_attack.filter_safe_points(
+            [(200, 600), (100, 500)],
+            region=(0, 0, 1000, 1000),
+            frame_bgr=img,
+        )
+
+        self.assertIn((100, 500), res)
+        self.assertNotIn((200, 600), res)
+        self.assertEqual(len(res), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

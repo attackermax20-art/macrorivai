@@ -13,6 +13,7 @@ full package is released, those entries are moved under that version and release
 - Added automatic retention cleanup in `macroribai/recorder.py` (`MAX_RECORDINGS = 10`, `cleanup_old_recordings()`) so only the 10 newest emergency `.mp4` / `.avi` recordings per bot folder are kept on disk.
 
 #### Changed
+- Streamlined **Smart Auto Deploy** (`macroribai/smart_attack.py`) to expose a single **4-Sides Surround** preset in the Attack dropdown (`SMART_PRESETS = (SMART_SURROUND,)`) while preserving `is_smart_attack()` prefix matching for previously saved configurations.
 - Reduced the default stalled-battle surrender timeout (`STALLED_BATTLE_SECONDS` / `stalled_battle_seconds`) from `20s` to `12s` and made the timeout configurable (`5–120` seconds) under **Settings > Game Screen > End stalled battle** to speed up attack cycling when farming.
 - The main Play/Start flow now automatically targets the only open LDPlayer account before showing Start and
   checks once more immediately before running. The detected user is shown under **Background mode (ADB)**, so
@@ -21,6 +22,7 @@ full package is released, those entries are moved under that version and release
   permanently bound to their own devices.
 
 #### Fixed
+- Added live red-area boundary detection (`_has_red_tint()`, `filter_safe_points()`) to `macroribai/smart_attack.py` after troop card selection so candidate perimeter taps hitting Clash of Clans' red no-deploy overlay are automatically nudged outward before batch placement, paired with a 3-stage multi-zone post-deploy retry loop (`_retry_points_for_pass()`) across safe beach/top-right edges, saved `leftovers_path` custom points, the bottom-left beach coastline, and the top-left forest edge.
 - Recalibrated **Smart Auto-Deploy** `perimeter_points()` (`macroribai/smart_attack.py`) to trace the four actual outer grass/beach border strips outside the base instead of connecting across the hidden bottom diamond vertex (`ry=0.74`) where taps hit the red area, reduced tap jitter (`±3px`), deployed Siege/Heroes on guaranteed-safe outer beach/forest spots (`safe_fallback_points()`), added a post-deploy bar re-scan & retry loop (up to 2 retries) for any remaining troops plus a post-spell Hero ability tap, and added `mouse.zoom_out()` before `debug_smart_deploy()` (`main.py`).
 - Fixed a bottom-clipped Wall row being accepted as a complete price. In the reported case, the navigation bar
   hid the lower pixels of `4,000,000`, OCR returned `406,000`, and the planner incorrectly attempted 76 walls.
@@ -33,6 +35,8 @@ full package is released, those entries are moved under that version and release
   pressing Okay. A missing or mismatched resource now cancels safely even when the selected-wall total is correct.
 
 #### Verified
+- Ran `python -m py_compile macroribai/smart_attack.py tests/test_flow_event.py` and `python -m unittest discover -s tests -p "test_*.py" -v`: 48 tests passed (`0.408s`), including `test_smart_presets_has_single_surround_option` and `test_filter_safe_points_avoids_red_tint_and_nudges_outward`.
+- Verified live Smart Auto-Deploy execution on LDPlayer (1920x1080 ADB): zoomed out on enemy base, dropped 40/45 troops (37/42 Valkyries, 1/1 Barbarian, 2/2 Archers), 1/1 Siege Machine, 1/1 Hero + Hero ability, and 11/11 Spells into core (30% damage observed after deployment, with 5 Valkyries remaining after 3 retry passes).
 - Verified `SmartAutoDeploy` outer perimeter generation (`perimeter_points`, `safe_fallback_points`) against red-zone bounds and mocked post-deploy retry + Hero ability tap (`SmartAttackPerimeterAndRetryTests`) in `tests/test_flow_event.py`.
 - Verified the stall-timeout helper (`_stalled_battle_seconds` default `12.0s`, bounds clamping `5–120s`) and recording retention cleanup (`cleanup_old_recordings` keeping the newest 10 files) with headless unit tests (`python -m unittest discover -s tests -p "test_*.py" -v`: 44 tests passing) plus `py_compile` syntax checks across all modified files. No live UI click or live battle test was run.
 - Added focused selection checks covering one open LDPlayer, multiple open LDPlayers, and no open LDPlayer.
