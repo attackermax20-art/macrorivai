@@ -125,23 +125,23 @@ def _interp_edge(gx: int, gy: int, gw: int, gh: int,
     return pts
 
 
-def perimeter_points(style="surround", region=None) -> list[tuple[int, int]]:
-    """Return screen coordinates along the outer grass/beach border outside the red area.
+def _outer_edges() -> tuple[tuple[tuple[float, float], tuple[float, float]], ...]:
+    """Four outer isometric grass/beach segments circling the base (TL -> TR -> BR -> BL)."""
+    return (
+        ((0.16, 0.52), (0.50, 0.095)),   # Top-Left outer grass border
+        ((0.53, 0.095), (0.88, 0.56)),   # Top-Right outer grass border
+        ((0.89, 0.60), (0.79, 0.735)),   # Bottom-Right outer grass/beach border
+        ((0.26, 0.73), (0.10, 0.49)),    # Bottom-Left outer beach border
+    )
 
-    Because the bottom vertex of the isometric map sits beneath the troop bar on 16:9
-    displays, the visible outer perimeter consists of four distinct border segments
-    (BL beach, TL forest edge, TR forest edge, BR forest edge) rather than a 4-vertex
-    diamond ending at y=0.74.
-    """
+
+def perimeter_points(style="surround", region=None) -> list[tuple[int, int]]:
+    """Return screen coordinates tracing all 4 outer grass/beach sides around the base."""
     reg = region or config.get("game_region")
     if not reg:
         return []
     gx, gy, gw, gh = reg
-
-    bl_edge = ((0.075, 0.46), (0.26, 0.73))
-    tl_edge = ((0.085, 0.41), (0.35, 0.05))
-    tr_edge = ((0.61, 0.05), (0.865, 0.38))
-    br_edge = ((0.865, 0.44), (0.68, 0.72))
+    tl_edge, tr_edge, br_edge, bl_edge = _outer_edges()
 
     if style == "one_side":
         return _interp_edge(gx, gy, gw, gh, *bl_edge, 12)
@@ -152,25 +152,25 @@ def perimeter_points(style="surround", region=None) -> list[tuple[int, int]]:
             + _interp_edge(gx, gy, gw, gh, *tl_edge, 8)
         )
 
-    # Default: 4-sides balanced outer perimeter (24 points, 6 per outer border segment)
+    # Default: 360-degree 4-sides loop circling the full isometric base (28 points)
     return (
-        _interp_edge(gx, gy, gw, gh, *bl_edge, 6)
-        + _interp_edge(gx, gy, gw, gh, *tl_edge, 6)
-        + _interp_edge(gx, gy, gw, gh, *tr_edge, 6)
+        _interp_edge(gx, gy, gw, gh, *tl_edge, 8)
+        + _interp_edge(gx, gy, gw, gh, *tr_edge, 8)
         + _interp_edge(gx, gy, gw, gh, *br_edge, 6)
+        + _interp_edge(gx, gy, gw, gh, *bl_edge, 6)
     )
 
 
 def safe_fallback_points(region=None) -> list[tuple[int, int]]:
-    """Widest guaranteed-safe outer beach & top-right forest border spots outside any red line."""
+    """Guaranteed outer perimeter points spanning all 4 sides outside the inner red zone."""
     reg = region or config.get("game_region")
     if not reg:
         return []
     gx, gy, gw, gh = reg
-    return (
-        _interp_edge(gx, gy, gw, gh, (0.075, 0.46), (0.25, 0.72), 6)
-        + _interp_edge(gx, gy, gw, gh, (0.62, 0.05), (0.86, 0.37), 6)
-    )
+    pts = []
+    for edge in _outer_edges():
+        pts.extend(_interp_edge(gx, gy, gw, gh, *edge, 6))
+    return pts
 
 
 def _has_red_tint(bgr_crop: np.ndarray) -> bool:
@@ -250,26 +250,30 @@ def _retry_points_for_pass(retry: int, region=None) -> tuple[str, list[tuple[int
     """Return (zone_label, points) for the given post-deploy retry pass (0..2)."""
     reg = region or config.get("game_region")
     if retry == 0:
-        return "safe beach & top-right edges", safe_fallback_points(region=reg)
-    if retry == 1:
         try:
             custom = leftovers.path_screen()
         except TypeError:
             custom = None
         if custom:
-            return "saved custom deploy points", custom
-        if not reg or len(reg) != 4:
-            return "bottom-left beach coastline", []
-        gx, gy, gw, gh = reg
-        return "bottom-left beach coastline", _interp_edge(
-            gx, gy, gw, gh, (0.075, 0.46), (0.25, 0.72), 8
-        )
+            sampled = list(custom)
+            random.shuffle(sampled)
+            return "saved custom 4-sides points", sampled
+        return "all 4 safe outer sides", safe_fallback_points(region=reg)
+    if retry == 1:
+        pts = list(safe_fallback_points(region=reg))
+        random.shuffle(pts)
+        return "all 4 safe outer sides (shuffled)", pts
     if not reg or len(reg) != 4:
-        return "top-left forest edge", []
+        return "outer 4 corners & beach edges", []
     gx, gy, gw, gh = reg
-    return "top-left forest edge", _interp_edge(
-        gx, gy, gw, gh, (0.085, 0.41), (0.34, 0.05), 8
+    corners = (
+        _interp_edge(gx, gy, gw, gh, (0.09, 0.48), (0.25, 0.72), 6)
+        + _interp_edge(gx, gy, gw, gh, (0.16, 0.50), (0.48, 0.11), 6)
+        + _interp_edge(gx, gy, gw, gh, (0.54, 0.11), (0.87, 0.54), 6)
+        + _interp_edge(gx, gy, gw, gh, (0.88, 0.60), (0.78, 0.73), 6)
     )
+    random.shuffle(corners)
+    return "outer 4 corners & beach edges", corners
 
 
 def core_points(region=None) -> list[tuple[int, int]]:
@@ -299,6 +303,7 @@ def deploy_card_units(
     points: list[tuple[int, int]],
     check: Callable,
     filter_red: bool = True,
+    randomize: bool = True,
 ):
     """Select the card and deploy all units across the given perimeter points."""
     if not points:
@@ -309,15 +314,25 @@ def deploy_card_units(
     time.sleep(0.12)
     check()
 
-    active_points = filter_safe_points(points) if filter_red else points
+    active_points = filter_safe_points(points) if filter_red else list(points)
     if not active_points:
         return
 
     count = card.get("count") or 1
-    # Rapid placement batches across points
+    if randomize and len(active_points) > 1:
+        start_idx = random.randint(0, len(active_points) - 1)
+        direction = random.choice((1, -1))
+        ordered_points = [
+            active_points[(start_idx + k * direction) % len(active_points)]
+            for k in range(len(active_points))
+        ]
+    else:
+        ordered_points = active_points
+
+    # Rapid placement batches sweeping continuously around all ordered points
     taps = []
     for i in range(count):
-        pt = active_points[i % len(active_points)]
+        pt = ordered_points[i % len(ordered_points)]
         # Add slight jitter (±3 pixels) so taps stay outside narrow red boundaries
         jx = pt[0] + random.randint(-3, 3)
         jy = pt[1] + random.randint(-3, 3)
@@ -386,13 +401,15 @@ def run(stop, pause, preset_name=SMART_SURROUND, check=None) -> bool:
         deploy_card_units(troop, pts, check)
         time.sleep(0.1)
 
-    # Phase 3: Deploy Heroes on safe outer border spots
+    # Phase 3: Deploy Heroes spread across different outer sides
     if heroes:
         log.log(f"Deploying {len(heroes)} Hero(es)...")
         hero_spots = safe_pts or pts
+        offset = random.randint(0, max(0, len(hero_spots) - 1)) if hero_spots else 0
+        step = max(1, len(hero_spots) // max(1, len(heroes))) if hero_spots else 1
         for idx, hero in enumerate(heroes):
             check()
-            spot = hero_spots[idx % len(hero_spots)]
+            spot = hero_spots[(offset + idx * step) % len(hero_spots)]
             _tap(hero["center"], hold=0.05)
             time.sleep(0.12)
             _tap(spot, hold=0.05)

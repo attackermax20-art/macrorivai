@@ -144,20 +144,35 @@ class SmartAttackPerimeterAndRetryTests(unittest.TestCase):
         from macroribai import smart_attack
 
         region = (0, 0, 1000, 1000)
+
+        def is_outside_diamond(rx, ry):
+            return abs(rx - 0.51) / 0.28 + abs(ry - 0.43) / 0.28 >= 0.85 and ry <= 0.75
+
         for style in ("surround", "two_sides", "one_side"):
             pts = smart_attack.perimeter_points(style=style, region=region)
             self.assertTrue(pts)
             for x, y in pts:
                 rx, ry = x / 1000.0, y / 1000.0
-                self.assertFalse(0.30 <= rx <= 0.65 and ry >= 0.15,
-                                 f"{style} generated unsafe point ({rx:.3f}, {ry:.3f})")
+                self.assertTrue(
+                    is_outside_diamond(rx, ry),
+                    f"{style} generated unsafe point inside red diamond ({rx:.3f}, {ry:.3f})",
+                )
+
+        surround_pts = smart_attack.perimeter_points(style="surround", region=region)
+        rel_pts = [(x / 1000.0, y / 1000.0) for x, y in surround_pts]
+        self.assertTrue(any(rx < 0.51 and ry < 0.43 for rx, ry in rel_pts), "missing top-left quadrant")
+        self.assertTrue(any(rx > 0.51 and ry < 0.43 for rx, ry in rel_pts), "missing top-right quadrant")
+        self.assertTrue(any(rx > 0.51 and ry > 0.43 for rx, ry in rel_pts), "missing bottom-right quadrant")
+        self.assertTrue(any(rx < 0.51 and ry > 0.43 for rx, ry in rel_pts), "missing bottom-left quadrant")
 
         safe_pts = smart_attack.safe_fallback_points(region=region)
         self.assertTrue(safe_pts)
         for x, y in safe_pts:
             rx, ry = x / 1000.0, y / 1000.0
-            self.assertFalse(0.30 <= rx <= 0.65 and ry >= 0.15,
-                             f"fallback generated unsafe point ({rx:.3f}, {ry:.3f})")
+            self.assertTrue(
+                is_outside_diamond(rx, ry),
+                f"fallback generated unsafe point inside red diamond ({rx:.3f}, {ry:.3f})",
+            )
 
     def test_run_retries_remaining_troops_on_safe_fallback_points(self):
         from macroribai import smart_attack

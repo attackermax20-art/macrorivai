@@ -17,7 +17,7 @@ except (AttributeError, OSError):
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
-from macroribai import app_update, attacks, config, detect, device, firstrun, history, launcher, leftovers, log, mouse, replay, screen, smart_attack, snips, stats, vision, walls  # noqa: E402
+from macroribai import app_update, attacks, config, detect, device, firstrun, history, launcher, leftovers, log, mouse, presets, replay, screen, smart_attack, snips, stats, vision, walls  # noqa: E402
 from macroribai.bot import flow  # noqa: E402
 from macroribai.recorder import Recorder  # noqa: E402
 from macroribai import os_popups  # noqa: E402
@@ -316,6 +316,10 @@ if __name__ == "__main__":
 
     def start_saved():
         """Start this chathead with the values already saved in its Play window."""
+        preset_name = config.get("start_preset")
+        preset_vals = (presets.load().get(preset_name) if preset_name else None) or {}
+        if preset_vals:
+            config.runtime_update(**preset_vals)
         mins = {key: int(config.get(f"min_{key}") or 0) for key in ("gold", "elixir", "dark")}
         stop_vals = {key: int(config.get(f"auto_stop_{key}") or 0) for key in ("gold", "elixir", "dark")}
         max_flags = {key: bool(config.get(f"auto_stop_full_{key}")) for key in ("gold", "elixir", "dark")}
