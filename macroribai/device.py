@@ -766,7 +766,7 @@ def tap(x, y, hold=0.05):
     _touched()
 
 
-def multi_tap(points, hold=0.045):
+def multi_tap(points, hold=0.032):
     """Press multiple touch points simultaneously across multi-touch slots."""
     converted = [_dev_xy(x, y) for x, y in points]
     if not converted:
@@ -782,8 +782,8 @@ def multi_tap(points, hold=0.045):
             _finger_down(slot, ex, ey)
             active_slots.append(slot)
             if slot + 1 < len(converted):
-                time.sleep(0.008)
-        time.sleep(max(0.025, hold))
+                time.sleep(0.005)
+        time.sleep(max(0.022, hold))
         for slot in reversed(active_slots):
             _finger_up(slot)
     except Exception:

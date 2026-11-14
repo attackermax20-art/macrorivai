@@ -334,26 +334,18 @@ def deploy_card_units(
         return
 
     count = card.get("count") or 1
-    if randomize and len(active_points) > 1:
-        start_idx = random.randint(0, len(active_points) - 1)
-        direction = random.choice((1, -1))
-        ordered_points = [
-            active_points[(start_idx + k * direction) % len(active_points)]
-            for k in range(len(active_points))
-        ]
-    else:
-        ordered_points = active_points
-
-    # Rapid placement batches sweeping continuously around all ordered points
     taps = []
+    shuffled_points = list(active_points)
     for i in range(count):
-        pt = ordered_points[i % len(ordered_points)]
+        if randomize and len(active_points) > 1 and i % len(active_points) == 0:
+            shuffled_points = random.sample(active_points, len(active_points))
+        pt = shuffled_points[i % len(shuffled_points)]
         # Add slight jitter (±2 pixels) so taps stay inside the outer 2-tile grass border
         jx = pt[0] + random.randint(-2, 2)
         jy = pt[1] + random.randint(-2, 2)
         taps.append((jx, jy))
 
-    batch_size = 5 if count >= 5 else max(1, count)
+    batch_size = 2 if count >= 2 else 1
     for start in range(0, len(taps), batch_size):
         check()
         batch = taps[start:start + batch_size]
@@ -369,7 +361,7 @@ def deploy_card_units(
             for p in batch:
                 check()
                 mouse.click_xy(*p, hold=0.035)
-        time.sleep(0.035)
+        time.sleep(0.022)
 
 
 def run(stop, pause, preset_name=SMART_SURROUND, check=None) -> bool:
@@ -405,10 +397,12 @@ def run(stop, pause, preset_name=SMART_SURROUND, check=None) -> bool:
     safe_pts = safe_fallback_points()
     core = core_points()
 
-    # Phase 1: Deploy Siege Machine (if available) on guaranteed-safe outer frontline
+    # Phase 1: Deploy Siege Machine (if available) on a random guaranteed-safe outer spot
     if siege:
         check()
-        frontline = safe_pts[len(safe_pts) // 4] if safe_pts else (pts[0] if pts else core[0])
+        siege_pool = safe_pts or pts or core
+        base_spot = random.choice(siege_pool)
+        frontline = (base_spot[0] + random.randint(-2, 2), base_spot[1] + random.randint(-2, 2))
         log.log("Deploying Siege Machine / Clan Castle...")
         _tap(siege["center"], hold=0.05)
         time.sleep(0.12)
@@ -422,19 +416,22 @@ def run(stop, pause, preset_name=SMART_SURROUND, check=None) -> bool:
         deploy_card_units(troop, pts, check)
         time.sleep(0.1)
 
-    # Phase 3: Deploy Heroes spread across different outer sides
+    # Phase 3: Deploy Heroes on random safe outer spots
     if heroes:
         log.log(f"Deploying {len(heroes)} Hero(es)...")
         hero_spots = safe_pts or pts
-        offset = random.randint(0, max(0, len(hero_spots) - 1)) if hero_spots else 0
-        step = max(1, len(hero_spots) // max(1, len(heroes))) if hero_spots else 1
-        for idx, hero in enumerate(heroes):
-            check()
-            spot = hero_spots[(offset + idx * step) % len(hero_spots)]
-            _tap(hero["center"], hold=0.05)
-            time.sleep(0.12)
-            _tap(spot, hold=0.05)
-            time.sleep(0.15)
+        if hero_spots:
+            if len(hero_spots) >= len(heroes):
+                chosen_spots = random.sample(hero_spots, len(heroes))
+            else:
+                chosen_spots = [random.choice(hero_spots) for _ in heroes]
+            for hero, base_spot in zip(heroes, chosen_spots):
+                check()
+                spot = (base_spot[0] + random.randint(-2, 2), base_spot[1] + random.randint(-2, 2))
+                _tap(hero["center"], hold=0.05)
+                time.sleep(0.10)
+                _tap(spot, hold=0.05)
+                time.sleep(0.12)
 
     # Phase 3b: Verify troop bar and retry any remaining undeployed troops across 3 safe zones
     for retry in range(3):

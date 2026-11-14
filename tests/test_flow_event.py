@@ -239,10 +239,10 @@ class SmartAttackPerimeterAndRetryTests(unittest.TestCase):
         self.assertNotIn((200, 600), res)
         self.assertEqual(len(res), 2)
 
-    def test_deploy_card_units_uses_five_finger_bursts_when_many_troops(self):
+    def test_deploy_card_units_uses_two_finger_bursts_and_random_spots(self):
         from macroribai import smart_attack
 
-        card = {"center": (40, 840), "count": 12}
+        card = {"center": (40, 840), "count": 7}
         pts = [(100, 100), (200, 200), (300, 300), (400, 400), (500, 500)]
 
         with mock.patch.object(smart_attack.device, "on", return_value=True), \
@@ -252,8 +252,8 @@ class SmartAttackPerimeterAndRetryTests(unittest.TestCase):
              mock.patch.object(smart_attack.time, "sleep"):
             smart_attack.deploy_card_units(card, pts, lambda: None, filter_red=False)
 
-        self.assertEqual([len(c.args[0]) for c in multi_tap.call_args_list], [5, 5, 2])
-        tap_path.assert_not_called()
+        self.assertEqual([len(c.args[0]) for c in multi_tap.call_args_list], [2, 2, 2])
+        self.assertEqual([len(c.args[0]) for c in tap_path.call_args_list], [1])
 
         with mock.patch.object(smart_attack.device, "on", return_value=True), \
              mock.patch.object(smart_attack.device, "tap"), \
@@ -263,7 +263,7 @@ class SmartAttackPerimeterAndRetryTests(unittest.TestCase):
             smart_attack.deploy_card_units(card, pts, lambda: None, filter_red=False, use_multi_touch=False)
 
         multi_tap.assert_not_called()
-        self.assertEqual([len(c.args[0]) for c in tap_path.call_args_list], [5, 5, 2])
+        self.assertEqual([len(c.args[0]) for c in tap_path.call_args_list], [2, 2, 2, 1])
 
     def test_core_points_spreads_across_base_compartments(self):
         from macroribai import smart_attack
