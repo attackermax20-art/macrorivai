@@ -766,6 +766,31 @@ def tap(x, y, hold=0.05):
     _touched()
 
 
+def multi_tap(points, hold=0.045):
+    """Press multiple touch points simultaneously across multi-touch slots."""
+    converted = [_dev_xy(x, y) for x, y in points]
+    if not converted:
+        return
+    if _input is None:
+        tap_path(points)
+        return
+    for ex, ey in converted:
+        _mark(ex, ey)
+    active_slots = []
+    try:
+        for slot, (ex, ey) in enumerate(converted[:10]):
+            _finger_down(slot, ex, ey)
+            active_slots.append(slot)
+            if slot + 1 < len(converted):
+                time.sleep(0.008)
+        time.sleep(max(0.025, hold))
+        for slot in reversed(active_slots):
+            _finger_up(slot)
+    except Exception:
+        release_all()
+        raise
+
+
 def tap_path(points):
     """Replay many deployment points through one reliable Android shell.
 
@@ -781,7 +806,7 @@ def tap_path(points):
     # A small gap lets the game consume each independent down/up pair. Without
     # it, Android can dispatch a long burst faster than Clash's render/input
     # loop and coalesce or drop deployment taps.
-    script = "; ".join(f"input touchscreen tap {ex} {ey}; sleep 0.045" for ex, ey in converted)
+    script = "; ".join(f"input touchscreen tap {ex} {ey}; sleep 0.025" for ex, ey in converted)
     code, _out, err = _adb("shell", script, timeout=max(10, len(converted) * 0.20))
     if code != 0:
         raise DeviceError(err.decode(errors="replace").strip() or "ADB deployment path failed")

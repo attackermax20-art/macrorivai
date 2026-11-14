@@ -286,17 +286,22 @@ def _retry_points_for_pass(retry: int, region=None) -> tuple[str, list[tuple[int
 
 
 def core_points(region=None) -> list[tuple[int, int]]:
-    """Return core area coordinates for spell casting (Earthquake, Rage, Heal)."""
+    """Return core and mid-compartment coordinates for spell casting (Earthquake, Rage, Heal)."""
     reg = region or config.get("game_region")
     if not reg:
         return []
     gx, gy, gw, gh = reg
-    cx, cy = gx + int(0.48 * gw), gy + int(0.38 * gh)
+    cx, cy = gx + int(0.50 * gw), gy + int(0.45 * gh)
     return [
         (cx, cy),
-        (cx - int(0.05 * gw), cy + int(0.02 * gh)),
-        (cx + int(0.05 * gw), cy - int(0.02 * gh)),
-        (cx, cy + int(0.04 * gh)),
+        (cx - int(0.11 * gw), cy - int(0.08 * gh)),
+        (cx + int(0.11 * gw), cy - int(0.08 * gh)),
+        (cx + int(0.11 * gw), cy + int(0.08 * gh)),
+        (cx - int(0.11 * gw), cy + int(0.08 * gh)),
+        (cx, cy - int(0.12 * gh)),
+        (cx + int(0.15 * gw), cy),
+        (cx, cy + int(0.12 * gh)),
+        (cx - int(0.15 * gw), cy),
     ]
 
 
@@ -313,6 +318,7 @@ def deploy_card_units(
     check: Callable,
     filter_red: bool = True,
     randomize: bool = True,
+    use_multi_touch: bool = True,
 ):
     """Select the card and deploy all units across the given perimeter points."""
     if not points:
@@ -347,17 +353,23 @@ def deploy_card_units(
         jy = pt[1] + random.randint(-2, 2)
         taps.append((jx, jy))
 
-    batch_size = 6 if count > 25 else 4
+    batch_size = 5 if count >= 5 else max(1, count)
     for start in range(0, len(taps), batch_size):
         check()
         batch = taps[start:start + batch_size]
         if device.on():
-            device.tap_path(batch)
+            if use_multi_touch and len(batch) > 1:
+                try:
+                    device.multi_tap(batch)
+                except device.DeviceError:
+                    device.tap_path(batch)
+            else:
+                device.tap_path(batch)
         else:
             for p in batch:
                 check()
                 mouse.click_xy(*p, hold=0.035)
-        time.sleep(0.04)
+        time.sleep(0.035)
 
 
 def run(stop, pause, preset_name=SMART_SURROUND, check=None) -> bool:
@@ -439,24 +451,25 @@ def run(stop, pause, preset_name=SMART_SURROUND, check=None) -> bool:
         log.log(f"Smart Auto-Deploy retry {retry + 1}/3: {rem_total} troop(s) still in bar - dropping on {zone_label}...")
         for troop in rem_troops:
             check()
-            deploy_card_units(troop, retry_pts, check)
+            deploy_card_units(troop, retry_pts, check, use_multi_touch=False)
             time.sleep(0.1)
 
-    # Phase 4: Cast Spells
-    if spells:
-        log.log(f"Casting {len(spells)} Spell(s) into enemy core...")
+    # Phase 4: Cast Spells spread across core and inner compartments
+    if spells and core:
+        log.log(f"Casting {len(spells)} Spell(s) across enemy core compartments...")
         for spell in spells:
             check()
             count = spell.get("count") or 1
             _tap(spell["center"], hold=0.05)
             time.sleep(0.12)
+            spread_core = [core[0]] + random.sample(core[1:], len(core) - 1) if len(core) > 1 else list(core)
             for i in range(count):
                 check()
-                target_core = core[i % len(core)]
-                cx = target_core[0] + random.randint(-15, 15)
-                cy = target_core[1] + random.randint(-15, 15)
+                target_core = spread_core[i % len(spread_core)]
+                cx = target_core[0] + random.randint(-20, 20)
+                cy = target_core[1] + random.randint(-16, 16)
                 _tap((cx, cy), hold=0.05)
-                time.sleep(0.18)
+                time.sleep(0.12)
 
     # Phase 5: Activate Hero abilities after core spell drop
     if heroes:

@@ -211,6 +211,7 @@ class SmartAttackPerimeterAndRetryTests(unittest.TestCase):
         self.assertEqual(deploy.call_args_list[0].args[0]["count"], 10)
         self.assertEqual(deploy.call_args_list[1].args[0]["count"], 4)
         self.assertEqual(deploy.call_args_list[1].args[1], smart_attack.safe_fallback_points(region=(0, 0, 1000, 1000)))
+        self.assertIs(deploy.call_args_list[1].kwargs.get("use_multi_touch"), False)
         hero_taps = [c.args[0] for c in tap.call_args_list if c.args[0] == hero_card["center"]]
         self.assertEqual(len(hero_taps), 2)
 
@@ -237,6 +238,44 @@ class SmartAttackPerimeterAndRetryTests(unittest.TestCase):
         self.assertIn((100, 500), res)
         self.assertNotIn((200, 600), res)
         self.assertEqual(len(res), 2)
+
+    def test_deploy_card_units_uses_five_finger_bursts_when_many_troops(self):
+        from macroribai import smart_attack
+
+        card = {"center": (40, 840), "count": 12}
+        pts = [(100, 100), (200, 200), (300, 300), (400, 400), (500, 500)]
+
+        with mock.patch.object(smart_attack.device, "on", return_value=True), \
+             mock.patch.object(smart_attack.device, "tap"), \
+             mock.patch.object(smart_attack.device, "multi_tap") as multi_tap, \
+             mock.patch.object(smart_attack.device, "tap_path") as tap_path, \
+             mock.patch.object(smart_attack.time, "sleep"):
+            smart_attack.deploy_card_units(card, pts, lambda: None, filter_red=False)
+
+        self.assertEqual([len(c.args[0]) for c in multi_tap.call_args_list], [5, 5, 2])
+        tap_path.assert_not_called()
+
+        with mock.patch.object(smart_attack.device, "on", return_value=True), \
+             mock.patch.object(smart_attack.device, "tap"), \
+             mock.patch.object(smart_attack.device, "multi_tap") as multi_tap, \
+             mock.patch.object(smart_attack.device, "tap_path") as tap_path, \
+             mock.patch.object(smart_attack.time, "sleep"):
+            smart_attack.deploy_card_units(card, pts, lambda: None, filter_red=False, use_multi_touch=False)
+
+        multi_tap.assert_not_called()
+        self.assertEqual([len(c.args[0]) for c in tap_path.call_args_list], [5, 5, 2])
+
+    def test_core_points_spreads_across_base_compartments(self):
+        from macroribai import smart_attack
+
+        pts = smart_attack.core_points(region=(0, 0, 1000, 1000))
+        self.assertEqual(len(pts), 9)
+        self.assertEqual(len(set(pts)), 9)
+        cx, cy = pts[0]
+        self.assertTrue(any(x < cx and y < cy for x, y in pts[1:]))
+        self.assertTrue(any(x > cx and y < cy for x, y in pts[1:]))
+        self.assertTrue(any(x > cx and y > cy for x, y in pts[1:]))
+        self.assertTrue(any(x < cx and y > cy for x, y in pts[1:]))
 
 
 if __name__ == "__main__":
