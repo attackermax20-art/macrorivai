@@ -101,5 +101,43 @@ class EventSearchFlowTests(unittest.TestCase):
         deploy.assert_not_called()
 
 
+class StallTimeoutAndRecorderCleanupTests(unittest.TestCase):
+    def test_stalled_battle_seconds_default_and_clamping(self):
+        with mock.patch.object(flow.config, "get", return_value=None):
+            self.assertEqual(flow._stalled_battle_seconds(), 12.0)
+        with mock.patch.object(flow.config, "get", return_value=15):
+            self.assertEqual(flow._stalled_battle_seconds(), 15.0)
+        with mock.patch.object(flow.config, "get", return_value=2):
+            self.assertEqual(flow._stalled_battle_seconds(), 5.0)
+        with mock.patch.object(flow.config, "get", return_value=300):
+            self.assertEqual(flow._stalled_battle_seconds(), 120.0)
+        with mock.patch.object(flow.config, "get", return_value="bad"):
+            self.assertEqual(flow._stalled_battle_seconds(), 12.0)
+
+    def test_cleanup_old_recordings_keeps_only_newest_files(self):
+        import os
+        import tempfile
+        from macroribai import recorder
+
+        with tempfile.TemporaryDirectory() as tmp:
+            created = []
+            for idx in range(14):
+                ext = ".mp4" if idx % 2 else ".avi"
+                path = os.path.join(tmp, f"macroribai_20261114_{idx:06d}{ext}")
+                with open(path, "wb") as fh:
+                    fh.write(b"x")
+                os.utime(path, (1_700_000_000 + idx, 1_700_000_000 + idx))
+                created.append(os.path.basename(path))
+            unrelated = os.path.join(tmp, "keep_me.txt")
+            with open(unrelated, "w", encoding="utf-8") as fh:
+                fh.write("ok")
+
+            removed = recorder.cleanup_old_recordings(folder=tmp, keep=10)
+
+            self.assertEqual(removed, 4)
+            remaining = sorted(os.listdir(tmp))
+            self.assertEqual(remaining, sorted(created[-10:] + ["keep_me.txt"]))
+
+
 if __name__ == "__main__":
     unittest.main()

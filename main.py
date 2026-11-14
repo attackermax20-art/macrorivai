@@ -60,6 +60,14 @@ def already_running():
     return ctypes.windll.kernel32.GetLastError() == 183  # ERROR_ALREADY_EXISTS
 
 
+def release_mutex():
+    """Release the single-instance mutex so a restarted process can acquire it immediately."""
+    global _mutex
+    handle, _mutex = globals().get("_mutex"), None
+    if handle:
+        ctypes.windll.kernel32.CloseHandle(handle)
+
+
 def loot_area():
     """Current screen box (x, y, w, h) of the Attack_Loot snip, or None with a reason logged."""
     region = config.get("game_region")
@@ -118,6 +126,21 @@ if __name__ == "__main__":
             return
         settings_win = SettingsWindow(app)
 
+    def auto_select_open_device():
+        """Make the main controller follow the sole open LDPlayer before Play.
+
+        Extra controllers always remain bound to their own device.  With two
+        or more open LDPlayers we keep the saved manual choice rather than
+        guessing which account the user intended.
+        """
+        if config.INSTANCE:
+            return None
+        target = launcher.sole_running_instance()
+        if target and target["serial"] != config.get("device"):
+            config.update(device=target["serial"], device_chosen=True)
+            log.log(f"Play auto-detected {target['name']} ({target['serial']})")
+        return target
+
     def start():
         """Play: ask for minimum loot, then run. While running the button shows Stop."""
         global start_dialog
@@ -133,10 +156,14 @@ if __name__ == "__main__":
         # Settings must not cover the game while the bot runs
         if settings_win is not None and settings_win.winfo_exists():
             settings_win.destroy()
+        auto_select_open_device()
         start_dialog = StartDialog(app, start_from_dialog)
 
     def start_from_dialog(adb_mode, *run_args):
         """Apply the Play input mode; Screen + Mouse must confirm its live game area first."""
+        # The open emulator can change while the Start window is visible.  Do
+        # one final sole-device check immediately before the run begins.
+        auto_select_open_device()
         if adb_mode:
             config.update(adb_mode=True)
             device.end()
@@ -646,6 +673,37 @@ if __name__ == "__main__":
         app.set_button(1, "⏸", active=bot_running.is_set() and bot_pause.is_set())
         app.after(100, poll_results)
 
+    def restart_app():
+        """Cleanly stop active workers, release the mutex, and relaunch Macroribai in the user's desktop session."""
+        log.log("Restarting Macroribai...")
+        user_stopped.set()
+        bot_stop.set()
+        bot_pause.clear()
+        task_stop.set()
+        try:
+            recorder.stop()
+        except Exception:
+            pass
+        try:
+            device.stop_stream()
+            if device.on():
+                device.release_all()
+        except Exception:
+            pass
+        if monitor is not None:
+            try:
+                monitor.destroy()
+            except Exception:
+                pass
+        release_mutex()
+        pyw = sys.executable.replace("python.exe", "pythonw.exe")
+        if not os.path.exists(pyw):
+            pyw = sys.executable
+        subprocess.Popen([pyw, os.path.abspath(__file__), *sys.argv[1:]],
+                         cwd=config.ROOT, close_fds=True,
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        app.destroy()
+
     app = ChatHead([
         ("▶", "Start / Stop", start),
         ("⏸", "Pause / Resume", toggle_pause),
@@ -654,8 +712,10 @@ if __name__ == "__main__":
         *([] if config.get("hide_snips") else [("🐞", "Debug: record leftover deploy points",
                                                  debug_record_leftover_points)]),
         ("⚙", "Settings", open_settings),
+        ("🔄", "Restart Macroribai", restart_app),
         ("⏻", "Exit", lambda: app.destroy()),
     ])
+    app._restart_app = restart_app
     loot_hud = LootHud(app)
     home_hud = HomeLootHud(app)
     monitor = None if config.INSTANCE else SystemMonitor(app)      # one monitor for the whole PC

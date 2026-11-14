@@ -531,7 +531,17 @@ def _already_attacked(read_percent):
 
 
 FAST_SNIP = "fast_forward"       # the 1x speed button of a battle
-STALLED_BATTLE_SECONDS = 20.0
+STALLED_BATTLE_SECONDS = 12.0
+
+
+def _stalled_battle_seconds():
+    """Configured stalled-battle surrender timeout in seconds (clamped to 5..120)."""
+    raw = config.get("stalled_battle_seconds")
+    try:
+        value = float(STALLED_BATTLE_SECONDS if raw is None or raw == "" else raw)
+    except (TypeError, ValueError):
+        value = STALLED_BATTLE_SECONDS
+    return max(5.0, min(120.0, value))
 
 
 def _speed_up():
@@ -597,8 +607,9 @@ def run_battle(stop, pause, target_pct, read_percent):
                 return bool(treasure.collect(lambda: checkpoint(stop, pause)))   # then the loop finds the next screen
             pct = read_percent() if (target_pct or end_stalled) else None
             now = time.time()
+            stall_secs = _stalled_battle_seconds()
             progress_pct, progress_changed_at, stalled = _stall_update(
-                progress_pct, progress_changed_at, pct, now)
+                progress_pct, progress_changed_at, pct, now, limit=stall_secs)
             if pct is None:
                 # still a battle? (the Surrender / End Battle button is there) - if not, e.g. a popup covers it
                 if any(detect.find_snip(n)[0] for n in END_SNIPS):
@@ -625,7 +636,7 @@ def run_battle(stop, pause, target_pct, read_percent):
                     return _go_home(stop, pause)
             if end_stalled and stalled:
                 _wait_for_leftovers(stop, pause)
-                log.log(f"Destruction stayed at {pct}% for {STALLED_BATTLE_SECONDS:.0f}s - ending battle")
+                log.log(f"Destruction stayed at {pct}% for {stall_secs:.0f}s - ending battle")
                 history.battle_end("surrendered", pct)
                 if not _click_when_seen(END_SNIPS, "Surrender / End Battle", stop, pause, "surrender"):
                     return False

@@ -57,6 +57,18 @@ def list_instances():
     return result
 
 
+def sole_running_instance(rows=None):
+    """Return the only open LDPlayer, or ``None`` when zero/more than one are open.
+
+    The main Play button uses this to follow the active user automatically
+    without guessing when several LDPlayers are available.  ``rows`` keeps the
+    selection rule independently testable without starting LDPlayer.
+    """
+    rows = list_instances() if rows is None else rows
+    running = [row for row in rows if row.get("running")]
+    return running[0] if len(running) == 1 else None
+
+
 _win_cache = {"at": 0.0, "rows": []}
 
 

@@ -260,19 +260,39 @@ def walls_in(img, box, rows=None):
 REVEAL_MARGIN = 12      # px kept between the top found wall and the top of the list
 
 
+def _wall_row_fully_visible(wall, box):
+    """True only when the row has enough space to show its complete price line.
+
+    A Wall name can appear in the final few pixels above the panel navigation
+    bar while the price is clipped. OCR then turns values such as 4,000,000
+    into 406,000. Require both the normal two-line row space and a price box
+    with a safe bottom margin before the value can drive wall-count planning.
+    """
+    _bx, by, _bw, bh = box
+    bottom = by + bh
+    _x, y, _w, h = wall["box"]
+    price_box = wall.get("price_box")
+    if not price_box:
+        return False
+    _px, py, _pw, ph = price_box
+    row_space_ok = y + h * 3.1 <= bottom - 4
+    price_margin_ok = py + ph <= bottom - max(8, round(h * 0.4))
+    return row_space_ok and price_margin_ok
+
+
 def reveal_more(box, found, rows=None):
     """Scroll a little so rows below come into view, but never past the first wall we found.
-    Returns the walls on screen afterwards (with fresh positions), or `found` if no room to scroll."""
+    Returns only a fresh scan after scrolling; stale partially hidden prices
+    are never returned as a fallback."""
     top_gap = min(w["box"][1] for w in found) - box[1] - REVEAL_MARGIN
     px = min(top_gap, box[3] * 0.45)
     if px < box[3] * 0.08:            # the walls are already at the top: nothing to gain
-        return found
+        return []
     log.log("Walls found - scrolling a bit to see more below")
     if not scroll_down(box, px, rows):
-        return found
+        return []
     time.sleep(0.6)
-    again = walls_in(grab_list(box), box)
-    return again if len(again) >= len(found) else found
+    return walls_in(grab_list(box), box)
 
 
 last_search = {"no_walls": False}
@@ -408,8 +428,17 @@ def find_walls(stop=None):
             return []
         walls = walls_in(img, box, rows)
         if walls:
-            # Cost Min already orders the list. Once a wall is visible, do not scroll
-            # farther and accidentally move away from the cheapest visible wall row.
+            hidden = [wall for wall in walls if not _wall_row_fully_visible(wall, box)]
+            if hidden:
+                log.log("Wall row is partly hidden by the bottom bar - scrolling it fully into view")
+                revealed = reveal_more(box, walls, name_rows(rows, img.shape[1]))
+                safe = [wall for wall in revealed if _wall_row_fully_visible(wall, box)]
+                if safe:
+                    return safe
+                log.log("Wall price is still not fully visible - rescanning before using it")
+                continue
+            # Cost Min already orders the list. Once a complete wall row is
+            # visible, do not scroll farther and accidentally move away from it.
             return walls
         small = cv2.resize(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (120, 160)).astype(np.float32)
         if last is not None and float(np.abs(small - last).mean()) < 3.0:   # picture didn't change
@@ -696,6 +725,50 @@ def read_confirm_price(allow_ocr=True, expected=None):
     return ocr_value
 
 
+def _confirm_resource_from_text(text):
+    """Return the payment resource named in a wall-confirmation OCR result."""
+    lowered = str(text or "").lower()
+    if re.search(r"\bg[o0]ld\b", lowered):
+        return "gold"
+    # EasyOCR occasionally substitutes a neighbouring glyph in ``Elixir``.
+    if re.search(r"\beli[xk][i1l]r\b", lowered):
+        return "elixir"
+    return None
+
+
+def read_confirm_resource():
+    """Read Gold/Elixir from the final multi-wall confirmation sentence.
+
+    This is intentionally independent of the button colour check. Even if a
+    moved control resembles the other payment button, Okay is never pressed
+    until the popup itself names the requested resource.
+    """
+    region = config.get("game_region")
+    info = snips.load_all().get(CONFIRM_SNIP)
+    if not region or not info:
+        raise WallError(f"missing: snip '{CONFIRM_SNIP}'")
+    _x, y, _w, h = snips.to_screen(info["images"][0]["rel"], region)
+    gx, _gy, gw, _gh = region
+    # Include the complete sentence; the amount and resource move horizontally
+    # as the total gains digits. The vertical band remains fixed by the saved
+    # confirmation-price reference.
+    pad = int(h * 1.25)
+    line = device.grab((gx + int(gw * 0.24), y - pad,
+                        gx + int(gw * 0.76), y + h + pad))
+    line_bgr = cv2.cvtColor(np.array(line), cv2.COLOR_RGB2BGR)
+    gray = cv2.cvtColor(line_bgr, cv2.COLOR_BGR2GRAY)
+    seen = []
+    for scale in (1.5, 2.0):
+        big = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+        text = " ".join(vision.reader().readtext(big, detail=0, paragraph=True))
+        resource = _confirm_resource_from_text(text)
+        if resource:
+            seen.append(resource)
+    if seen and len(set(seen)) == 1:
+        return seen[0]
+    return None
+
+
 def _wait_confirm_price(expected, stop, attempts=4):
     """Use fast digits while the popup settles; run general OCR only on the last attempt."""
     last = None
@@ -739,6 +812,16 @@ def read_upgrade_price(with_red=False, resource="gold"):
     return (value, price_is_red(img)) if with_red else value
 
 
+def _currency_icon_counts(img):
+    """Count saturated Gold/Elixir pixels in a tightly cropped resource icon."""
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV).reshape(-1, 3)
+    vivid = hsv[(hsv[:, 1] > 120) & (hsv[:, 2] > 140)]
+    yellow = int(((vivid[:, 0] >= 15) & (vivid[:, 0] <= 40)).sum())
+    # The bright edge of the elixir drop can reach OpenCV hue 179.
+    pink = int(((vivid[:, 0] >= 130) & (vivid[:, 0] <= 179)).sum())
+    return yellow, pink
+
+
 def currency_ok(resource, center=None):
     """The Gold and Elixir upgrade buttons look the same; only the price icon above them differs
     (yellow coin / pink drop). Check that colour just above the button we are about to press.
@@ -748,17 +831,16 @@ def currency_ok(resource, center=None):
     if not region or not info:
         return True, "no button snip to check"          # nothing to compare with: as before
     x, y, w, h = snips.to_screen(info["images"][0]["rel"], region)
-    if center:                                           # the button is somewhere else than where it was snipped
-        x, y = int(center[0] - w / 2), int(center[1] - h / 2)
-    # Sample tightly around the coin/drop beside the price. The old wide patch also included nearby gold
-    # decorations, which made the moved elixir button look like gold.
-    top, bottom = max(region[1], int(y - h * 0.08)), int(y + h * 0.14)
-    left, right = int(x + w * 0.83), int(x + w)
+    cx, cy = center if center else (x + w / 2, y + h / 2)
+    # The icon sits at the top-right of either Upgrade button. Anchor this
+    # small patch to the matched button centre. The previous x=.83..1.00
+    # crop extended into the pink village decoration beside the Gold button,
+    # producing almost equal yellow/pink counts and falsely rejecting Gold.
+    left, right = int(cx + w * 0.28), int(cx + w * 0.42)
+    top = max(region[1], int(cy - h * 0.60))
+    bottom = int(cy - h * 0.38)
     img = cv2.cvtColor(np.array(device.grab((left, top, right, bottom))), cv2.COLOR_RGB2BGR)
-    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV).reshape(-1, 3)
-    vivid = hsv[(hsv[:, 1] > 120) & (hsv[:, 2] > 140)]
-    yellow = int(((vivid[:, 0] >= 15) & (vivid[:, 0] <= 40)).sum())
-    pink = int(((vivid[:, 0] >= 130) & (vivid[:, 0] <= 170)).sum())
+    yellow, pink = _currency_icon_counts(img)
     want, other = (yellow, pink) if resource == "gold" else (pink, yellow)
     if want >= 20 and want > other * 1.5:
         return True, f"{resource} icon found"
@@ -1183,6 +1265,17 @@ def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
         _invalidate_upgrade_cache()
         return 0
     log.log(f"Confirm price OK ({total:,})")
+    confirmed_resource = read_confirm_resource()
+    if confirmed_resource != resource:
+        shown = confirmed_resource or "nothing readable"
+        log.log(f"Confirm resource check failed: expected {resource}, shows {shown} - not pressing Okay")
+        if _cancel_upgrade_confirm():
+            log.log("Pressed Cancel")
+        else:
+            log.log(f"No '{CANCEL_POINT}' or Okay reference point - the confirm window stays open")
+        _invalidate_upgrade_cache()
+        return 0
+    log.log(f"Confirm resource OK ({confirmed_resource.title()})")
     _press(OKAY_POINT, 1.0, stop)
     log.log(f"Upgraded {n} wall(s) with {resource}")
     _spend_cached_walls(best, n)

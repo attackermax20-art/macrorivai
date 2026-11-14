@@ -11,7 +11,7 @@ import tkinter as tk
 import customtkinter as ctk
 from PIL import Image
 
-from .. import attacks, config, presets, snips
+from .. import attacks, config, launcher, presets, snips
 from .settings import ACCENT, ACCENT_HOVER, BORDER, LOGO, MUTED, TEXT
 
 KEY = "#010203"   # see-through colour around the rounded card
@@ -460,8 +460,14 @@ class StartDialog(ctk.CTkToplevel):
         self.hint.configure(text=MODE_HINT[self.mode.get()])
 
     def _input_mode_changed(self):
-        self.input_hint.configure(text=("On · can run in the background" if self.adb_mode.get()
-                                        else "Off · uses the visible screen and physical mouse"))
+        rows = launcher.list_instances()
+        current = next((row for row in rows if row["serial"] == config.get("device")), None)
+        sole = launcher.sole_running_instance(rows)
+        target = current.get("name") if current else config.get("device")
+        selected = (f" · {target} · auto" if sole and sole["serial"] == config.get("device")
+                    else f" · {target}" if target else "")
+        self.input_hint.configure(text=(("On · can run in the background" if self.adb_mode.get()
+                                         else "Off · uses the visible screen and physical mouse") + selected))
 
     def _auto_end_changed(self):
         on = bool(self.auto_end.get())

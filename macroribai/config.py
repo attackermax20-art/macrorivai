@@ -60,7 +60,8 @@ DEFAULTS = {
     "close_ld_on_stop": False,   # close this bot's LDPlayer (only its own, found by its ADB device) when the bot stops by itself
     "start_preset": "",          # the Start window preset this bot used last (presets: start_presets.json)
     "fast_forward": True,    # tap the 1x speed button once in every battle (plays at 2x)
-    "end_stalled_battle": True,  # surrender if a valid destruction percentage stays unchanged for 20 seconds
+    "end_stalled_battle": True,  # surrender if a valid destruction percentage stays unchanged for the stall timeout
+    "stalled_battle_seconds": 12,  # seconds of unchanged destruction % before surrendering a stalled battle
     "sounds": True,           # beeps: target found, recording saved, emergency stop
     "show_overlays": True,   # loot numbers / wall labels drawn on the screen (off for extra LDPlayers)
     "adb_mode": True,     # default: background mode; turning it off confirms the visible game area before Start

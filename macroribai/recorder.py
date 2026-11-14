@@ -26,9 +26,40 @@ VIDEO_MEMORY_LIMIT = 320 * 1024 * 1024  # hard ceiling for buffered background-v
 SIZE = (1920, 1080)
 JPEG_QUALITY = 90       # frames kept in memory
 VIDEO_QUALITY = 95      # MJPG quality in the saved file (no blurry video codec)
+MAX_RECORDINGS = 10     # keep only the newest emergency recordings per bot folder
 # every bot (every LDPlayer) keeps its videos in its own folder: recordings/emulator-5554, recordings/emulator-5560...
 BOT_KEY = config.INSTANCE or config._safe(config.get("device") or "bot")
 OUT_DIR = os.path.join(config.ROOT, "recordings", BOT_KEY)
+
+
+def cleanup_old_recordings(folder=None, keep=MAX_RECORDINGS):
+    """Keep only the newest `keep` saved recordings (.mp4 / .avi) in `folder` so disk space never fills up."""
+    target = folder or OUT_DIR
+    if keep < 1 or not os.path.isdir(target):
+        return 0
+    entries = []
+    try:
+        for name in os.listdir(target):
+            low = name.lower()
+            if not (low.startswith("macroribai_") and low.endswith((".mp4", ".avi"))):
+                continue
+            full = os.path.join(target, name)
+            try:
+                if os.path.isfile(full):
+                    entries.append((os.path.getmtime(full), name, full))
+            except OSError:
+                continue
+    except OSError:
+        return 0
+    entries.sort(reverse=True)
+    removed = 0
+    for _mtime, _name, full in entries[keep:]:
+        try:
+            os.remove(full)
+            removed += 1
+        except OSError:
+            pass
+    return removed
 
 
 class _Mp4Writer:
@@ -94,6 +125,7 @@ class Recorder:
 
     def begin(self):
         """Start a fresh recording (called on Play). Old frames are dropped."""
+        cleanup_old_recordings()
         with self._lock:
             self.frames.clear()
             self.vframes.clear()
@@ -231,7 +263,9 @@ class Recorder:
             frames = list(self.frames)
             vf = list(self.vframes)
         if vf:                                           # background mode: video
-            return self._save_video(vf)
+            path = self._save_video(vf)
+            cleanup_old_recordings()
+            return path
         if not frames:
             return None
         os.makedirs(OUT_DIR, exist_ok=True)
@@ -245,4 +279,5 @@ class Recorder:
                 out.write(cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR))
         finally:
             out.release()
+        cleanup_old_recordings()
         return path

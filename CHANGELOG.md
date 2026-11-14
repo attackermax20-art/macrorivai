@@ -6,6 +6,43 @@ full package is released, those entries are moved under that version and release
 
 ## Unreleased
 
+### 2026-11-14
+
+#### Added
+- Added a **1-click 🔄 Restart** action button directly on the Floating Controller (and in **Settings > About**) so you can cleanly stop active tasks, release the Windows single-instance mutex, and relaunch Macroribai in your interactive desktop session immediately after code updates.
+- Added automatic retention cleanup in `macroribai/recorder.py` (`MAX_RECORDINGS = 10`, `cleanup_old_recordings()`) so only the 10 newest emergency `.mp4` / `.avi` recordings per bot folder are kept on disk.
+
+#### Changed
+- Reduced the default stalled-battle surrender timeout (`STALLED_BATTLE_SECONDS` / `stalled_battle_seconds`) from `20s` to `12s` and made the timeout configurable (`5–120` seconds) under **Settings > Game Screen > End stalled battle** to speed up attack cycling when farming.
+- The main Play/Start flow now automatically targets the only open LDPlayer account before showing Start and
+  checks once more immediately before running. The detected user is shown under **Background mode (ADB)**, so
+  switching the bot manually in Settings is no longer needed when exactly one emulator is open. With multiple
+  open emulators, Macroribai keeps the saved manual target instead of guessing; extra Floating Controllers remain
+  permanently bound to their own devices.
+
+#### Fixed
+- Fixed a bottom-clipped Wall row being accepted as a complete price. In the reported case, the navigation bar
+  hid the lower pixels of `4,000,000`, OCR returned `406,000`, and the planner incorrectly attempted 76 walls.
+  A Wall row must now have enough visible space for its full second line and price margin; otherwise the list is
+  moved upward and freshly scanned before any affordability calculation or click is allowed.
+- Fixed multi-wall Gold upgrades stopping after wall selection because the payment-button colour check sampled
+  a nearby pink village decoration along with the Gold coin. The detector now reads only the small coin/drop icon
+  anchored to the matched Upgrade button, and accepts the full bright-magenta hue range used by the Elixir drop.
+- Added an independent final confirmation guard that reads `Gold` or `Elixir` from the upgrade popup before
+  pressing Okay. A missing or mismatched resource now cancels safely even when the selected-wall total is correct.
+
+#### Verified
+- Verified the stall-timeout helper (`_stalled_battle_seconds` default `12.0s`, bounds clamping `5–120s`) and recording retention cleanup (`cleanup_old_recordings` keeping the newest 10 files) with headless unit tests (`python -m unittest discover -s tests -p "test_*.py" -v`: 44 tests passing) plus `py_compile` syntax checks across all modified files. No live UI click or live battle test was run.
+- Added focused selection checks covering one open LDPlayer, multiple open LDPlayers, and no open LDPlayer.
+- Added a focused boundary check proving that a Wall/price row at the bottom-bar cutoff is rejected while the
+  same row in the fully visible list area is accepted. Static analysis of the saved failed scan confirmed that
+  its Wall name began at y=776 in an 820-pixel list and its clipped price ended only 3 pixels above the cutoff.
+- Added focused simulated checks for Gold/Elixir icon-colour separation and common confirmation OCR variants.
+- Replayed the corrected icon crop against the supplied failed-upgrade screenshot: the Gold button measured
+  284 yellow / 0 pink pixels and the Elixir button measured 0 yellow / 208 pink pixels. OCR analysis of two
+  supplied Gold confirmations and one Elixir confirmation identified the requested resource correctly. No live
+  wall purchase was performed.
+
 ### 2026-11-11
 
 #### Added

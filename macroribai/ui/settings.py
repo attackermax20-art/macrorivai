@@ -425,9 +425,12 @@ class SettingsWindow(ctk.CTkToplevel):
                      font=ctk.CTkFont("Segoe UI", 14, "bold")).grid(
             row=5, column=0, sticky="w", padx=18, pady=(0, 18))
 
-        ctk.CTkButton(card, text="Check for updates", width=150, fg_color=ACCENT,
-                      hover_color=ACCENT_HOVER, command=self._check_for_updates).grid(
-            row=2, column=1, rowspan=4, sticky="e", padx=18)
+        btns = ctk.CTkFrame(card, fg_color="transparent")
+        btns.grid(row=2, column=1, rowspan=4, sticky="e", padx=18)
+        ctk.CTkButton(btns, text="Check for updates", width=150, fg_color=ACCENT,
+                      hover_color=ACCENT_HOVER, command=self._check_for_updates).pack(pady=(0, 6))
+        ctk.CTkButton(btns, text="🔄 Restart app", width=150, **GHOST,
+                      command=self._restart_app).pack()
 
         info = self._card()
         ctk.CTkLabel(info, text="Updates are optional", text_color=TEXT,
@@ -437,6 +440,13 @@ class SettingsWindow(ctk.CTkToplevel):
                           "again before installing. Downloaded installers are verified using their size and SHA-256.",
                      text_color=MUTED, wraplength=570, justify="left",
                      font=ctk.CTkFont("Segoe UI", 11)).pack(anchor="w", padx=18, pady=(0, 14))
+
+    def _restart_app(self):
+        fn = getattr(self.master, "_restart_app", None)
+        if callable(fn):
+            fn()
+        else:
+            messagebox.showinfo("Macroribai", "Restart is available from the Floating Controller.", parent=self)
 
     def _check_for_updates(self):
         manager = getattr(self.master, "_update_manager", None)
@@ -482,10 +492,7 @@ class SettingsWindow(ctk.CTkToplevel):
                           "close_ld_on_stop", sf)
         self._switch_card("Fast forward", "Taps the 1x speed button once in every battle, so it plays at 2x.",
                           "fast_forward", sf)
-        self._switch_card("End stalled battle (20s)",
-                          "Automatically surrenders when a valid destruction percentage does not change for "
-                          "20 seconds. A failed percentage scan does not trigger it.",
-                          "end_stalled_battle", sf)
+        self._stalled_battle_card(sf)
         self._sounds_card(sf)
 
     def _switch_card(self, title, text, key, parent=None):
@@ -498,6 +505,40 @@ class SettingsWindow(ctk.CTkToplevel):
         on = tk.BooleanVar(value=bool(config.get(key)))
         ctk.CTkSwitch(card, text="", variable=on, progress_color=ACCENT, width=46,
                       command=lambda: config.update(**{key: bool(on.get())})).grid(row=0, column=1, rowspan=2, padx=14)
+
+    def _stalled_battle_card(self, parent=None):
+        card = self._card(parent)
+        card.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(card, text="End stalled battle", text_color=TEXT,
+                     font=ctk.CTkFont("Segoe UI", 14, "bold")).grid(
+            row=0, column=0, sticky="w", padx=16, pady=(14, 0))
+        ctk.CTkLabel(card,
+                     text="Automatically surrenders when a valid destruction percentage does not change for the "
+                          "configured seconds (default 12s). A failed percentage scan does not trigger it.",
+                     text_color=MUTED, wraplength=430, justify="left",
+                     font=ctk.CTkFont("Segoe UI", 11)).grid(row=1, column=0, sticky="w", padx=16, pady=(0, 8))
+        on = tk.BooleanVar(value=bool(config.get("end_stalled_battle")))
+        ctk.CTkSwitch(card, text="", variable=on, progress_color=ACCENT, width=46,
+                      command=lambda: config.update(end_stalled_battle=bool(on.get()))).grid(
+            row=0, column=1, rowspan=2, padx=14)
+        srow = ctk.CTkFrame(card, fg_color="transparent")
+        srow.grid(row=2, column=0, columnspan=2, sticky="ew", padx=16, pady=(0, 14))
+        ctk.CTkLabel(srow, text="Stall timeout (seconds):", text_color=TEXT,
+                     font=ctk.CTkFont("Segoe UI", 12)).pack(side="left")
+        entry = ctk.CTkEntry(srow, width=56, height=26, justify="right", fg_color="white",
+                             border_color="#d1d5db", text_color=TEXT)
+        entry.insert(0, str(int(config.get("stalled_battle_seconds") or 12)))
+        entry.pack(side="left", padx=(8, 0))
+
+        def save_secs(_ev=None):
+            try:
+                val = int(float(entry.get().strip()))
+            except ValueError:
+                return
+            if 5 <= val <= 120:
+                config.update(stalled_battle_seconds=val)
+
+        entry.bind("<KeyRelease>", save_secs)
 
     def _page_adb(self):
         self._header("ADB", "Background mode and more LDPlayers at the same time.")

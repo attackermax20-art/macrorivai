@@ -155,6 +155,10 @@ def _draw_icon(c, icon, x, y, bg, color="white"):
         # Lightning bolt for Smart Auto Deploy debug
         pts = [x + 1, y - 8, x - 5, y - 1, x - 1, y - 1, x - 3, y + 8, x + 5, y + 1, x + 1, y + 1]
         c.create_polygon(pts, fill="#fbbf24", outline="#f59e0b", width=1)
+    elif icon == "🔄":
+        # Circular refresh arrow for 1-click app restart
+        c.create_arc(x - 7, y - 7, x + 7, y + 7, start=45, extent=275, style="arc", outline="#38bdf8", width=2)
+        c.create_polygon(x + 5, y - 8, x + 9, y - 2, x + 2, y - 2, fill="#38bdf8", outline="#38bdf8")
     else:
         c.create_text(x, y, text=icon, fill=color, font=("Segoe UI Symbol", 12))
 
