@@ -319,7 +319,7 @@ if __name__ == "__main__":
         preset_name = config.get("start_preset")
         preset_vals = (presets.load().get(preset_name) if preset_name else None) or {}
         if preset_vals:
-            config.runtime_update(**preset_vals)
+            config.update(**preset_vals)
         mins = {key: int(config.get(f"min_{key}") or 0) for key in ("gold", "elixir", "dark")}
         stop_vals = {key: int(config.get(f"auto_stop_{key}") or 0) for key in ("gold", "elixir", "dark")}
         max_flags = {key: bool(config.get(f"auto_stop_full_{key}")) for key in ("gold", "elixir", "dark")}
@@ -752,6 +752,7 @@ if __name__ == "__main__":
     if not config.INSTANCE and not config.get("tutorial_completed"):
         from macroribai.ui.tutorial import start_tutorial
         app.after(600, lambda: start_tutorial(app, on_run_bot=start_from_dialog))
+    app.after(300, lambda: (app.deiconify(), app.lift()))
     if not config.INSTANCE:
         app_update.schedule_startup_check(app, is_running=bot_running.is_set)
     app.mainloop()

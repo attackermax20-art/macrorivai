@@ -146,7 +146,8 @@ class SmartAttackPerimeterAndRetryTests(unittest.TestCase):
         region = (0, 0, 1000, 1000)
 
         def is_outside_diamond(rx, ry):
-            return abs(rx - 0.51) / 0.28 + abs(ry - 0.43) / 0.28 >= 0.85 and ry <= 0.75
+            diamond = abs(rx - 0.505) / 0.400 + abs(ry - 0.495) / 0.500
+            return 0.99 <= diamond <= 1.16 and ry <= 0.745
 
         for style in ("surround", "two_sides", "one_side"):
             pts = smart_attack.perimeter_points(style=style, region=region)
@@ -160,10 +161,10 @@ class SmartAttackPerimeterAndRetryTests(unittest.TestCase):
 
         surround_pts = smart_attack.perimeter_points(style="surround", region=region)
         rel_pts = [(x / 1000.0, y / 1000.0) for x, y in surround_pts]
-        self.assertTrue(any(rx < 0.51 and ry < 0.43 for rx, ry in rel_pts), "missing top-left quadrant")
-        self.assertTrue(any(rx > 0.51 and ry < 0.43 for rx, ry in rel_pts), "missing top-right quadrant")
-        self.assertTrue(any(rx > 0.51 and ry > 0.43 for rx, ry in rel_pts), "missing bottom-right quadrant")
-        self.assertTrue(any(rx < 0.51 and ry > 0.43 for rx, ry in rel_pts), "missing bottom-left quadrant")
+        self.assertTrue(any(rx < 0.505 and ry < 0.495 for rx, ry in rel_pts), "missing top-left quadrant")
+        self.assertTrue(any(rx > 0.505 and ry < 0.495 for rx, ry in rel_pts), "missing top-right quadrant")
+        self.assertTrue(any(rx > 0.505 and ry > 0.495 for rx, ry in rel_pts), "missing bottom-right quadrant")
+        self.assertTrue(any(rx < 0.505 and ry > 0.495 for rx, ry in rel_pts), "missing bottom-left quadrant")
 
         safe_pts = smart_attack.safe_fallback_points(region=region)
         self.assertTrue(safe_pts)
@@ -173,6 +174,17 @@ class SmartAttackPerimeterAndRetryTests(unittest.TestCase):
                 is_outside_diamond(rx, ry),
                 f"fallback generated unsafe point inside red diamond ({rx:.3f}, {ry:.3f})",
             )
+
+        with mock.patch.object(smart_attack.leftovers, "path_screen", return_value=None):
+            for retry in range(3):
+                _label, retry_pts = smart_attack._retry_points_for_pass(retry, region=region)
+                self.assertTrue(retry_pts)
+                for x, y in retry_pts:
+                    rx, ry = x / 1000.0, y / 1000.0
+                    self.assertTrue(
+                        is_outside_diamond(rx, ry),
+                        f"retry {retry} generated unsafe point ({rx:.3f}, {ry:.3f})",
+                    )
 
     def test_run_retries_remaining_troops_on_safe_fallback_points(self):
         from macroribai import smart_attack

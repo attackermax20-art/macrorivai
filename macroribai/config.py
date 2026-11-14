@@ -38,7 +38,15 @@ SETTINGS_PATH = os.path.join(ROOT, "profiles", INSTANCE + ".json") if INSTANCE e
 # so whatever the main app has, the other bots have too.
 PER_BOT_KEYS = frozenset((
     "device", "device_chosen", "adb_mode", "game_region", "stats_total", "stats_last_run", "start_preset",
-    "pc_off_on_stop", "pc_off_on_error", "auto_shutdown_pc", "monitor_on", "monitor_pos", "monitor_alpha", "monitor_pin", "monitor_folded"))
+    "pc_off_on_stop", "pc_off_on_error", "auto_shutdown_pc", "monitor_on", "monitor_pos", "monitor_alpha",
+    "monitor_pin", "monitor_folded",
+    "min_gold", "min_elixir", "min_dark", "loot_mode", "active_attack", "event_extra_troops_enabled",
+    "auto_end_enabled", "auto_end_percent", "no_end_gold", "no_end_elixir", "no_end_dark",
+    "wall_upgrade_enabled", "wall_mode", "wall_min_gold", "wall_min_elixir",
+    "auto_stop_enabled", "auto_stop_mode", "auto_stop_gold", "auto_stop_elixir", "auto_stop_dark",
+    "auto_stop_full_gold", "auto_stop_full_elixir", "auto_stop_full_dark",
+    "auto_shutdown_enabled", "auto_shutdown_hours", "auto_shutdown_text",
+))
 
 DEFAULTS = {
     "adb_path": r"C:\LDPlayer\LDPlayer9\adb.exe",

@@ -126,13 +126,19 @@ def _interp_edge(gx: int, gy: int, gw: int, gh: int,
 
 
 def _outer_edges() -> tuple[tuple[tuple[float, float], tuple[float, float]], ...]:
-    """Four outer isometric grass/beach segments circling the base (TL -> TR -> BR -> BL)."""
+    """Four outer 2-tile grass border segments circling the 44x44 map outside the 42x42 red line."""
     return (
-        ((0.16, 0.52), (0.50, 0.095)),   # Top-Left outer grass border
-        ((0.53, 0.095), (0.88, 0.56)),   # Top-Right outer grass border
-        ((0.89, 0.60), (0.79, 0.735)),   # Bottom-Right outer grass/beach border
-        ((0.26, 0.73), (0.10, 0.49)),    # Bottom-Left outer beach border
+        ((0.105, 0.480), (0.420, 0.045)),   # Top-Left outer 2-tile grass border
+        ((0.590, 0.045), (0.905, 0.485)),   # Top-Right outer 2-tile grass border
+        ((0.905, 0.515), (0.760, 0.735)),   # Bottom-Right outer 2-tile grass border
+        ((0.285, 0.730), (0.105, 0.505)),   # Bottom-Left outer 2-tile grass border
     )
+
+
+def _is_in_outer_grass_ring(rx: float, ry: float) -> bool:
+    """True if normalized (rx, ry) sits outside the 42x42 red zone and above the troop bar."""
+    diamond = abs(rx - 0.505) / 0.400 + abs(ry - 0.495) / 0.500
+    return 0.99 <= diamond <= 1.16 and 0.03 <= ry <= 0.745 and 0.08 <= rx <= 0.93
 
 
 def perimeter_points(style="surround", region=None) -> list[tuple[int, int]]:
@@ -211,9 +217,9 @@ def filter_safe_points(
         return points
 
     fh, fw = frame_bgr.shape[:2]
-    cx, cy = gx + int(0.48 * gw), gy + int(0.38 * gh)
+    cx, cy = gx + int(0.505 * gw), gy + int(0.495 * gh)
     min_x, max_x = gx + 15, max(gx + 15, gx + gw - 15)
-    min_y, max_y = gy + 15, max(gy + 15, gy + int(gh * 0.74))
+    min_y, max_y = gy + int(gh * 0.035), max(gy + 15, gy + int(gh * 0.74))
 
     def is_red_at(sx: int, sy: int) -> bool:
         rx, ry = sx - gx, sy - gy
@@ -254,10 +260,16 @@ def _retry_points_for_pass(retry: int, region=None) -> tuple[str, list[tuple[int
             custom = leftovers.path_screen()
         except TypeError:
             custom = None
-        if custom:
-            sampled = list(custom)
-            random.shuffle(sampled)
-            return "saved custom 4-sides points", sampled
+        if custom and reg and len(reg) == 4:
+            gx, gy, gw, gh = reg
+            if gw > 0 and gh > 0:
+                safe_custom = [
+                    (x, y) for x, y in custom
+                    if _is_in_outer_grass_ring((x - gx) / gw, (y - gy) / gh)
+                ]
+                if len(safe_custom) >= 8:
+                    random.shuffle(safe_custom)
+                    return "saved custom 4-sides points", safe_custom
         return "all 4 safe outer sides", safe_fallback_points(region=reg)
     if retry == 1:
         pts = list(safe_fallback_points(region=reg))
@@ -266,12 +278,9 @@ def _retry_points_for_pass(retry: int, region=None) -> tuple[str, list[tuple[int
     if not reg or len(reg) != 4:
         return "outer 4 corners & beach edges", []
     gx, gy, gw, gh = reg
-    corners = (
-        _interp_edge(gx, gy, gw, gh, (0.09, 0.48), (0.25, 0.72), 6)
-        + _interp_edge(gx, gy, gw, gh, (0.16, 0.50), (0.48, 0.11), 6)
-        + _interp_edge(gx, gy, gw, gh, (0.54, 0.11), (0.87, 0.54), 6)
-        + _interp_edge(gx, gy, gw, gh, (0.88, 0.60), (0.78, 0.73), 6)
-    )
+    corners = []
+    for edge in _outer_edges():
+        corners.extend(_interp_edge(gx, gy, gw, gh, *edge, 8))
     random.shuffle(corners)
     return "outer 4 corners & beach edges", corners
 
@@ -333,9 +342,9 @@ def deploy_card_units(
     taps = []
     for i in range(count):
         pt = ordered_points[i % len(ordered_points)]
-        # Add slight jitter (±3 pixels) so taps stay outside narrow red boundaries
-        jx = pt[0] + random.randint(-3, 3)
-        jy = pt[1] + random.randint(-3, 3)
+        # Add slight jitter (±2 pixels) so taps stay inside the outer 2-tile grass border
+        jx = pt[0] + random.randint(-2, 2)
+        jy = pt[1] + random.randint(-2, 2)
         taps.append((jx, jy))
 
     batch_size = 6 if count > 25 else 4
