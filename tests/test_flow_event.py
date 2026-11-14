@@ -146,8 +146,8 @@ class SmartAttackPerimeterAndRetryTests(unittest.TestCase):
         region = (0, 0, 1000, 1000)
 
         def is_outside_diamond(rx, ry):
-            diamond = abs(rx - 0.505) / 0.400 + abs(ry - 0.495) / 0.500
-            return 0.99 <= diamond <= 1.16 and ry <= 0.67
+            diamond = abs(rx - 0.500) / 0.405 + abs(ry - 0.445) / 0.490
+            return 0.98 <= diamond <= 1.16 and ry <= 0.67
 
         for style in ("surround", "two_sides", "one_side"):
             pts = smart_attack.perimeter_points(style=style, region=region)
@@ -363,6 +363,59 @@ class SmartAttackPerimeterAndRetryTests(unittest.TestCase):
             any("undeployed unit card(s) still active" in c.args[0] for c in log_fn.call_args_list),
             "expected Phase 3b undeployed uncounted retry log entry",
         )
+
+    def test_deploy_card_units_extra_taps_adds_pass1_buffer(self):
+        from macroribai import smart_attack
+
+        pts = [(100, 100), (200, 200), (300, 300), (400, 400)]
+        with mock.patch.object(smart_attack.device, "on", return_value=True), \
+             mock.patch.object(smart_attack.device, "tap"), \
+             mock.patch.object(smart_attack.device, "multi_tap") as multi_tap, \
+             mock.patch.object(smart_attack.device, "tap_path") as tap_path, \
+             mock.patch.object(smart_attack.time, "sleep"):
+            smart_attack.deploy_card_units({"center": (40, 840), "count": 10}, pts, lambda: None, filter_red=False, extra_taps=2)
+        total_sent = sum(len(c.args[0]) for c in multi_tap.call_args_list) + sum(len(c.args[0]) for c in tap_path.call_args_list)
+        self.assertEqual(total_sent, 12)
+
+        with mock.patch.object(smart_attack.device, "on", return_value=True), \
+             mock.patch.object(smart_attack.device, "tap"), \
+             mock.patch.object(smart_attack.device, "multi_tap") as multi_tap, \
+             mock.patch.object(smart_attack.device, "tap_path") as tap_path, \
+             mock.patch.object(smart_attack.time, "sleep"):
+            smart_attack.deploy_card_units({"center": (40, 840), "count": 1}, pts, lambda: None, filter_red=False, extra_taps=2)
+        total_one = sum(len(c.args[0]) for c in multi_tap.call_args_list) + sum(len(c.args[0]) for c in tap_path.call_args_list)
+        self.assertEqual(total_one, 3)
+
+    def test_card_visual_state_ignores_diffuse_grass_and_detects_neon_health_bar(self):
+        import numpy as np
+        from macroribai import smart_attack
+
+        # Diffuse low-saturation green grass above card must not trigger has_health_bar
+        grass_card = np.full((100, 70, 3), (70, 175, 110), dtype=np.uint8)
+        grass_card[30:75, 10:60] = (50, 120, 220)
+        is_colored, has_hb, _ = smart_attack._card_visual_state(grass_card)
+        self.assertTrue(is_colored)
+        self.assertFalse(has_hb)
+
+        # Bright saturated neon-green HP bar across top rows must trigger has_health_bar
+        grass_card[5:10, 10:60] = (20, 235, 30)
+        is_colored2, has_hb2, _ = smart_attack._card_visual_state(grass_card)
+        self.assertTrue(is_colored2)
+        self.assertTrue(has_hb2)
+
+    def test_retry_points_for_pass_zero_spreads_all_four_sides(self):
+        from macroribai import smart_attack
+
+        region = (0, 0, 1000, 1000)
+        clustered = [(890, 540 + i * 3) for i in range(12)]
+        with mock.patch.object(smart_attack.leftovers, "path_screen", return_value=clustered):
+            label, pts = smart_attack._retry_points_for_pass(0, region=region)
+        self.assertEqual(label, "all 4 safe outer sides")
+        rel = [(x / 1000.0, y / 1000.0) for x, y in pts]
+        self.assertTrue(any(rx < 0.500 and ry < 0.445 for rx, ry in rel))
+        self.assertTrue(any(rx > 0.500 and ry < 0.445 for rx, ry in rel))
+        self.assertTrue(any(rx > 0.500 and ry > 0.445 for rx, ry in rel))
+        self.assertTrue(any(rx < 0.500 and ry > 0.445 for rx, ry in rel))
 
 
 if __name__ == "__main__":

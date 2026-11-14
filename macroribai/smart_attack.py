@@ -49,16 +49,18 @@ def _card_visual_state(card_crop: np.ndarray) -> tuple[bool, bool, float]:
     inner_s = float(inner[..., 1].mean()) if inner.size else 0.0
     inner_v = float(inner[..., 2].mean()) if inner.size else 0.0
     is_colored = inner_s >= 58.0
-    top_hsv = hsv[:max(8, int(ch * 0.16)), int(cw * 0.12):int(cw * 0.88)]
+    top_hsv = hsv[max(2, int(ch * 0.02)):max(10, int(ch * 0.22)), int(cw * 0.14):int(cw * 0.86)]
     if not top_hsv.size:
         return is_colored, False, inner_v
     hb_mask = (
-        (top_hsv[..., 0] >= 25)
-        & (top_hsv[..., 0] <= 90)
-        & (top_hsv[..., 1] > 90)
-        & (top_hsv[..., 2] > 120)
+        (top_hsv[..., 0] >= 35)
+        & (top_hsv[..., 0] <= 85)
+        & (top_hsv[..., 1] >= 175)
+        & (top_hsv[..., 2] >= 155)
     )
-    has_health_bar = bool(hb_mask.mean() >= 0.08)
+    row_cov = hb_mask.mean(axis=1)
+    # Require a contiguous neon-green horizontal bar rather than diffuse green background grass
+    has_health_bar = bool((row_cov >= 0.50).sum() >= 2)
     return is_colored, has_health_bar, inner_v
 
 
@@ -188,17 +190,17 @@ def _interp_edge(gx: int, gy: int, gw: int, gh: int,
 def _outer_edges() -> tuple[tuple[tuple[float, float], tuple[float, float]], ...]:
     """Four outer 2-tile grass border segments circling the 44x44 map outside the 42x42 red line."""
     return (
-        ((0.105, 0.480), (0.420, 0.045)),   # Top-Left outer 2-tile grass border
-        ((0.590, 0.045), (0.905, 0.485)),   # Top-Right outer 2-tile grass border
-        ((0.905, 0.515), (0.795, 0.665)),   # Bottom-Right outer 2-tile grass border
-        ((0.225, 0.665), (0.105, 0.505)),   # Bottom-Left outer 2-tile grass border
+        ((0.095, 0.440), (0.388, 0.045)),   # Top-Left outer 2-tile grass border
+        ((0.600, 0.045), (0.895, 0.435)),   # Top-Right outer 2-tile grass border
+        ((0.888, 0.472), (0.768, 0.648)),   # Bottom-Right outer 2-tile grass border
+        ((0.215, 0.650), (0.095, 0.468)),   # Bottom-Left outer 2-tile grass border
     )
 
 
 def _is_in_outer_grass_ring(rx: float, ry: float) -> bool:
     """True if normalized (rx, ry) sits outside the 42x42 red zone and above the troop bar."""
-    diamond = abs(rx - 0.505) / 0.400 + abs(ry - 0.495) / 0.500
-    return 0.99 <= diamond <= 1.16 and 0.03 <= ry <= 0.745 and 0.08 <= rx <= 0.93
+    diamond = abs(rx - 0.500) / 0.405 + abs(ry - 0.445) / 0.490
+    return 0.98 <= diamond <= 1.16 and 0.03 <= ry <= 0.67 and 0.08 <= rx <= 0.92
 
 
 def perimeter_points(style="surround", region=None) -> list[tuple[int, int]]:
@@ -246,8 +248,8 @@ def _has_red_tint(bgr_crop: np.ndarray) -> bool:
     b = bgr_crop[..., 0].astype(np.int16)
     g = bgr_crop[..., 1].astype(np.int16)
     r = bgr_crop[..., 2].astype(np.int16)
-    red_mask = (r > 150) & ((r - g) > 35) & ((r - b) > 35)
-    return bool(red_mask.mean() >= 0.12)
+    red_mask = (r > 135) & ((r - g) > 30) & ((r - b) > 30)
+    return bool(red_mask.mean() >= 0.06)
 
 
 def filter_safe_points(
@@ -277,16 +279,16 @@ def filter_safe_points(
         return points
 
     fh, fw = frame_bgr.shape[:2]
-    cx, cy = gx + int(0.505 * gw), gy + int(0.495 * gh)
+    cx, cy = gx + int(0.500 * gw), gy + int(0.445 * gh)
     min_x, max_x = gx + 15, max(gx + 15, gx + gw - 15)
-    min_y, max_y = gy + int(gh * 0.035), max(gy + 15, gy + int(gh * 0.74))
+    min_y, max_y = gy + int(gh * 0.035), max(gy + 15, gy + int(gh * 0.67))
 
     def is_red_at(sx: int, sy: int) -> bool:
         rx, ry = sx - gx, sy - gy
         if rx < 0 or ry < 0 or rx >= fw or ry >= fh:
             return False
-        x0, x1 = max(0, rx - 4), min(fw, rx + 5)
-        y0, y1 = max(0, ry - 4), min(fh, ry + 5)
+        x0, x1 = max(0, rx - 6), min(fw, rx + 7)
+        y0, y1 = max(0, ry - 6), min(fh, ry + 7)
         return _has_red_tint(frame_bgr[y0:y1, x0:x1])
 
     safe = []
@@ -299,7 +301,7 @@ def filter_safe_points(
         if dist < 1.0:
             continue
         ux, uy = dx / dist, dy / dist
-        for frac in (0.04, 0.07):
+        for frac in (0.035, 0.060):
             nx = max(min_x, min(max_x, int(round(px + ux * frac * gw))))
             ny = max(min_y, min(max_y, int(round(py + uy * frac * gh))))
             if (nx, ny) != (px, py) and not is_red_at(nx, ny):
@@ -316,20 +318,6 @@ def _retry_points_for_pass(retry: int, region=None) -> tuple[str, list[tuple[int
     """Return (zone_label, points) for the given post-deploy retry pass (0..2)."""
     reg = region or config.get("game_region")
     if retry == 0:
-        try:
-            custom = leftovers.path_screen()
-        except TypeError:
-            custom = None
-        if custom and reg and len(reg) == 4:
-            gx, gy, gw, gh = reg
-            if gw > 0 and gh > 0:
-                safe_custom = [
-                    (x, y) for x, y in custom
-                    if _is_in_outer_grass_ring((x - gx) / gw, (y - gy) / gh)
-                ]
-                if len(safe_custom) >= 8:
-                    random.shuffle(safe_custom)
-                    return "saved custom 4-sides points", safe_custom
         return "all 4 safe outer sides", safe_fallback_points(region=reg)
     if retry == 1:
         pts = list(safe_fallback_points(region=reg))
@@ -379,6 +367,7 @@ def deploy_card_units(
     filter_red: bool = True,
     randomize: bool = True,
     use_multi_touch: bool = True,
+    extra_taps: int = 0,
 ):
     """Select the card and deploy all units across the given perimeter points."""
     if not points:
@@ -386,7 +375,7 @@ def deploy_card_units(
     check()
     # 1. Tap card in troop bar so Clash of Clans draws the live red no-deploy border
     _tap(card["center"], hold=0.05)
-    time.sleep(0.12)
+    time.sleep(0.14)
     check()
 
     active_points = filter_safe_points(points) if filter_red else list(points)
@@ -394,7 +383,8 @@ def deploy_card_units(
         return
 
     count = card.get("count") or 1
-    tap_count = 3 if (count == 1 and filter_red) else count
+    extra = max(0, int(extra_taps or 0))
+    tap_count = 3 if (count == 1 and (filter_red or extra > 0)) else count + extra
     taps = []
     shuffled_points = list(active_points)
     for i in range(tap_count):
@@ -425,12 +415,30 @@ def deploy_card_units(
         time.sleep(0.042)
 
 
+def _drop_spread_spots(spots: list[tuple[int, int]], check: Callable):
+    """Drop a single card across spread points using fast slot-0 taps in ADB mode."""
+    if not spots:
+        return
+    check()
+    jittered = [(sx + random.randint(-2, 2), sy + random.randint(-2, 2)) for sx, sy in spots]
+    if device.on() and len(jittered) > 1:
+        try:
+            device.multi_tap(jittered)
+        except device.DeviceError:
+            device.tap_path(jittered)
+    else:
+        for pt in jittered:
+            check()
+            _tap(pt, hold=0.05)
+            time.sleep(0.05)
+
+
 def _deploy_uncounted_card(
     center: tuple[int, int],
     spots: list[tuple[int, int]],
     check: Callable,
     taps: int = 3,
-    select_wait: float = 0.12,
+    select_wait: float = 0.16,
 ):
     """Select an uncounted card (Siege, Hero, or fallback unit) and tap safe spots."""
     if not spots:
@@ -439,11 +447,7 @@ def _deploy_uncounted_card(
     check()
     _tap(center, hold=0.05)
     time.sleep(select_wait)
-    for base_spot in chosen:
-        check()
-        pt = (base_spot[0] + random.randint(-2, 2), base_spot[1] + random.randint(-2, 2))
-        _tap(pt, hold=0.05)
-        time.sleep(0.06)
+    _drop_spread_spots(chosen, check)
 
 
 def _cast_spells(spells_list: list[dict], core_pts: list[tuple[int, int]], check: Callable):
@@ -500,49 +504,49 @@ def run(stop, pause, preset_name=SMART_SURROUND, check=None) -> bool:
     pts = perimeter_points(style=style)
     safe_pts = safe_fallback_points()
     core = core_points()
+    verified_pts = None
 
     # Phase 1: Deploy Siege Machine (if available) on random guaranteed-safe outer spots
     if siege:
         check()
         log.log("Deploying Siege Machine / Clan Castle...")
         _tap(siege["center"], hold=0.05)
-        time.sleep(0.14)
-        siege_pool = filter_safe_points(safe_pts or pts) or safe_pts or pts or core
+        time.sleep(0.16)
+        verified_pts = filter_safe_points(pts) or pts
+        siege_pool = verified_pts or safe_pts or core
         if siege_pool:
-            spots = random.sample(siege_pool, min(3, len(siege_pool)))
-            for base_spot in spots:
-                check()
-                pt = (base_spot[0] + random.randint(-2, 2), base_spot[1] + random.randint(-2, 2))
-                _tap(pt, hold=0.05)
-                time.sleep(0.06)
+            _drop_spread_spots(random.sample(siege_pool, min(3, len(siege_pool))), check)
         time.sleep(0.14)
 
-    # Phase 2: Deploy Main Troops
-    for troop in troops:
+    # Phase 2: Deploy Main Troops immediately across all 4 perimeter sides
+    for idx, troop in enumerate(troops):
         check()
+        cnt = troop.get("count") or 1
+        extra = 2 if cnt == 1 else (1 if cnt <= 3 else min(4, max(1, cnt // 10)))
         log.log(f"Deploying troop slot {troop['slot'] + 1} (x{troop.get('count')})...")
-        deploy_card_units(troop, pts, check)
+        deploy_card_units(
+            troop,
+            verified_pts or pts,
+            check,
+            filter_red=(idx == 0 and verified_pts is None),
+            extra_taps=extra,
+        )
         time.sleep(0.1)
 
-    # Phase 3: Deploy Heroes on random safe outer spots (3 taps each for reliability)
+    # Phase 3: Deploy Heroes on random safe outer spots (3 spread taps each for reliability)
     if heroes:
         log.log(f"Deploying {len(heroes)} Hero(es)...")
-        hero_spots = filter_safe_points(safe_pts or pts) or safe_pts or pts
+        hero_spots = filter_safe_points(safe_pts or verified_pts or pts) or safe_pts or verified_pts or pts
         if hero_spots:
-            if len(hero_spots) >= len(heroes):
-                chosen_spots = random.sample(hero_spots, len(heroes))
-            else:
-                chosen_spots = [random.choice(hero_spots) for _ in heroes]
-            for hero, base_spot in zip(heroes, chosen_spots):
-                check()
-                spots = [base_spot, random.choice(hero_spots), random.choice(hero_spots)]
-                _tap(hero["center"], hold=0.05)
-                time.sleep(0.12)
-                for h_spot in spots:
-                    check()
-                    pt = (h_spot[0] + random.randint(-2, 2), h_spot[1] + random.randint(-2, 2))
-                    _tap(pt, hold=0.05)
-                    time.sleep(0.06)
+            for hero in heroes:
+                spots = random.sample(hero_spots, min(3, len(hero_spots)))
+                _deploy_uncounted_card(
+                    hero["center"],
+                    spots,
+                    check,
+                    taps=len(spots),
+                    select_wait=0.16,
+                )
                 time.sleep(0.12)
 
     # Phase 3b: Verify troop bar and retry any remaining troops, siege, or heroes across 3 safe zones

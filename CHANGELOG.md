@@ -6,6 +6,19 @@ full package is released, those entries are moved under that version and release
 
 ## Unreleased
 
+### 2026-11-15
+
+#### Changed
+- Updated `Macroribai.bat` to stop launching **Ashy | Mallow** (`emulator-5556`) and start **Main / Darwin** (`emulator-5560`) plus **Onyx | Munchkin** (`emulator-5554`, `--slot 1`) with `--autostart` so their Floating Controllers stack vertically without overlap on the interactive desktop.
+- Updated `run()` in `macroribai/smart_attack.py` to reuse a single live red-border check across Pass 1, include a small `extra_taps` safety buffer in `deploy_card_units()` during Pass 1, drop Siege Machine / Heroes cleanly across spread spots via `_drop_spread_spots()` (`device.multi_tap()`), and spread `_retry_points_for_pass(0)` across all 4 safe outer sides (`safe_fallback_points()`) instead of falling back into a clustered single-edge `leftovers.path_screen()`.
+
+#### Fixed
+- Recalibrated `_outer_edges()` and `_is_in_outer_grass_ring()` in `macroribai/smart_attack.py` to align with the zoomed-out base diamond (`(0.500, 0.445)`, half-axes `(0.405, 0.490)`), widened `_has_red_tint()` / `filter_safe_points()` (`13x13` patch, `r > 135`, `mean >= 0.06`), and tightened `_card_visual_state()` `has_health_bar` to detect contiguous neon-green horizontal bars (`S >= 175`, `V >= 155`, `>= 50%` row width across `>= 2` rows) without false triggers from background grass.
+
+#### Verified
+- Ran `python -m py_compile main.py macroribai/device.py macroribai/smart_attack.py tests/test_flow_event.py` and `python -m unittest discover -s tests -p "test_*.py" -v`: all 60 unit tests passed (`0.634s`).
+- Stopped **Ashy | Mallow** (`emulator-5556`) and verified live `--autostart` ADB execution for **Darwin** (`emulator-5560`) and **Onyx** (`emulator-5554`), confirming retries distribute across all 4 safe outer sides instead of clustering on a single edge. Interactive desktop `ChatHead` circle rendering requires launching `Macroribai.bat` directly from the Windows user desktop session rather than headless sandbox commands.
+
 ### 2026-11-14
 
 #### Added
