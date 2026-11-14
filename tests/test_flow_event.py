@@ -139,5 +139,54 @@ class StallTimeoutAndRecorderCleanupTests(unittest.TestCase):
             self.assertEqual(remaining, sorted(created[-10:] + ["keep_me.txt"]))
 
 
+class SmartAttackPerimeterAndRetryTests(unittest.TestCase):
+    def test_perimeter_and_fallback_points_stay_outside_base_red_zone(self):
+        from macroribai import smart_attack
+
+        region = (0, 0, 1000, 1000)
+        for style in ("surround", "two_sides", "one_side"):
+            pts = smart_attack.perimeter_points(style=style, region=region)
+            self.assertTrue(pts)
+            for x, y in pts:
+                rx, ry = x / 1000.0, y / 1000.0
+                self.assertFalse(0.30 <= rx <= 0.65 and ry >= 0.15,
+                                 f"{style} generated unsafe point ({rx:.3f}, {ry:.3f})")
+
+        safe_pts = smart_attack.safe_fallback_points(region=region)
+        self.assertTrue(safe_pts)
+        for x, y in safe_pts:
+            rx, ry = x / 1000.0, y / 1000.0
+            self.assertFalse(0.30 <= rx <= 0.65 and ry >= 0.15,
+                             f"fallback generated unsafe point ({rx:.3f}, {ry:.3f})")
+
+    def test_run_retries_remaining_troops_on_safe_fallback_points(self):
+        from macroribai import smart_attack
+
+        troop_initial = {"slot": 0, "box": (10, 800, 60, 80), "center": (40, 840), "count": 10}
+        troop_leftover = {"slot": 0, "box": (10, 800, 60, 80), "center": (40, 840), "count": 4}
+        hero_card = {"slot": 2, "box": (150, 800, 60, 80), "center": (180, 840), "count": None}
+
+        initial = {"troops": [troop_initial], "siege": None, "heroes": [hero_card], "spells": [], "raw": []}
+        remaining = {"troops": [troop_leftover], "siege": None, "heroes": [], "spells": [], "raw": []}
+        empty = {"troops": [], "siege": None, "heroes": [], "spells": [], "raw": []}
+
+        with mock.patch.object(smart_attack.config, "get", return_value=(0, 0, 1000, 1000)), \
+             mock.patch.object(smart_attack, "classify_bar", side_effect=[initial, remaining, empty]) as classify, \
+             mock.patch.object(smart_attack, "deploy_card_units") as deploy, \
+             mock.patch.object(smart_attack, "_tap") as tap, \
+             mock.patch.object(smart_attack.time, "sleep"), \
+             mock.patch.object(smart_attack.log, "log"):
+            ok = smart_attack.run(threading.Event(), None, preset_name=smart_attack.SMART_SURROUND)
+
+        self.assertTrue(ok)
+        self.assertEqual(classify.call_count, 3)
+        self.assertEqual(deploy.call_count, 2)
+        self.assertEqual(deploy.call_args_list[0].args[0]["count"], 10)
+        self.assertEqual(deploy.call_args_list[1].args[0]["count"], 4)
+        self.assertEqual(deploy.call_args_list[1].args[1], smart_attack.safe_fallback_points(region=(0, 0, 1000, 1000)))
+        hero_taps = [c.args[0] for c in tap.call_args_list if c.args[0] == hero_card["center"]]
+        self.assertEqual(len(hero_taps), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

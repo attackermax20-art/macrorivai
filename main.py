@@ -17,7 +17,7 @@ except (AttributeError, OSError):
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
-from macroribai import app_update, attacks, config, detect, device, firstrun, history, launcher, leftovers, log, replay, screen, smart_attack, snips, stats, vision, walls  # noqa: E402
+from macroribai import app_update, attacks, config, detect, device, firstrun, history, launcher, leftovers, log, mouse, replay, screen, smart_attack, snips, stats, vision, walls  # noqa: E402
 from macroribai.bot import flow  # noqa: E402
 from macroribai.recorder import Recorder  # noqa: E402
 from macroribai import os_popups  # noqa: E402
@@ -518,6 +518,11 @@ if __name__ == "__main__":
 
     def debug_smart_deploy():
         """Debug button: scan troop bar, show counts/labels over cards, and auto-deploy live."""
+        try:
+            mouse.zoom_out(config.get("zoom_out_steps"))
+            time.sleep(0.3)
+        except Exception:
+            pass
         log.log("⚡ Debug Smart Deploy: scanning troop bar...")
         classified = smart_attack.classify_bar()
         troops = classified["troops"]

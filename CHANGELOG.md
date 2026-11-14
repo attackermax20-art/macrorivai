@@ -21,6 +21,7 @@ full package is released, those entries are moved under that version and release
   permanently bound to their own devices.
 
 #### Fixed
+- Recalibrated **Smart Auto-Deploy** `perimeter_points()` (`macroribai/smart_attack.py`) to trace the four actual outer grass/beach border strips outside the base instead of connecting across the hidden bottom diamond vertex (`ry=0.74`) where taps hit the red area, reduced tap jitter (`±3px`), deployed Siege/Heroes on guaranteed-safe outer beach/forest spots (`safe_fallback_points()`), added a post-deploy bar re-scan & retry loop (up to 2 retries) for any remaining troops plus a post-spell Hero ability tap, and added `mouse.zoom_out()` before `debug_smart_deploy()` (`main.py`).
 - Fixed a bottom-clipped Wall row being accepted as a complete price. In the reported case, the navigation bar
   hid the lower pixels of `4,000,000`, OCR returned `406,000`, and the planner incorrectly attempted 76 walls.
   A Wall row must now have enough visible space for its full second line and price margin; otherwise the list is
@@ -32,6 +33,7 @@ full package is released, those entries are moved under that version and release
   pressing Okay. A missing or mismatched resource now cancels safely even when the selected-wall total is correct.
 
 #### Verified
+- Verified `SmartAutoDeploy` outer perimeter generation (`perimeter_points`, `safe_fallback_points`) against red-zone bounds and mocked post-deploy retry + Hero ability tap (`SmartAttackPerimeterAndRetryTests`) in `tests/test_flow_event.py`.
 - Verified the stall-timeout helper (`_stalled_battle_seconds` default `12.0s`, bounds clamping `5–120s`) and recording retention cleanup (`cleanup_old_recordings` keeping the newest 10 files) with headless unit tests (`python -m unittest discover -s tests -p "test_*.py" -v`: 44 tests passing) plus `py_compile` syntax checks across all modified files. No live UI click or live battle test was run.
 - Added focused selection checks covering one open LDPlayer, multiple open LDPlayers, and no open LDPlayer.
 - Added a focused boundary check proving that a Wall/price row at the bottom-bar cutoff is rejected while the
