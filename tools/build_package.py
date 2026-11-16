@@ -73,7 +73,7 @@ def main():
     if os.path.exists(OUT):
         os.remove(OUT)
     with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as z:
-        for name in ("main.py", "requirements.txt", "VERSION", "Setup.bat", "debug_tutorial.py", "debug_tutorial.bat"):
+        for name in ("main.py", "requirements.txt", "VERSION", "Setup.bat"):
             p = os.path.join(ROOT, name)
             if os.path.exists(p):
                 z.write(p, os.path.join("Macroribai", name))

@@ -92,7 +92,7 @@ STEPS = [
             "• Ctrl + Shift + R: Saves the last 5 minutes of video.\n\n"
             "• You're Ready: Open LDPlayer and click Play (▶)!"
         ),
-        "tip": "🎉 You can replay this tour anytime with the Debug (🐞) button.",
+        "tip": "🎉 You can replay this tour anytime by pressing Ctrl+Shift+T or F1.",
         "btn_text": "Get Started! 🎉",
     },
 ]
