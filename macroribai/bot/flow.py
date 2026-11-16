@@ -3,11 +3,15 @@
 Each step waits until its snip is visible, then clicks the click point assigned to
 that snip (Settings > Click Points > Snip). Stops early if `stop` is set.
 """
+import re
 import threading
 import time
 
+import cv2
+import numpy as np
+
 from .. import (attacks, config, detect, device, history, leftovers, log, mouse, points, replay, smart_attack, snips, stats,
-                treasure, verify, walls)
+                treasure, verify, vision, walls)
 
 # (what the user sees, snip that proves we're on that screen, what we click)
 START_STEPS = [
@@ -133,19 +137,23 @@ def _wait_home_or_chest(stop, pause=None, timeout=STEP_TIMEOUT):
         if found:
             return True, score
         now = time.time()
-        if score < 0.65 and now >= next_chest_check and treasure.ready():
+        if score < 0.65 and now >= next_chest_check:
             next_chest_check = now + 1.2
-            check = lambda: checkpoint(stop, pause)
-            if treasure.tap_visible():
-                if not treasure.tap_chest(check):
-                    return False, best
+            if dismiss_popups():
                 end = time.time() + timeout
                 continue
-            if treasure.continue_visible():
-                if not treasure.finish(check):
-                    return False, best
-                end = time.time() + timeout
-                continue
+            if treasure.ready():
+                check = lambda: checkpoint(stop, pause)
+                if treasure.tap_visible():
+                    if not treasure.tap_chest(check):
+                        return False, best
+                    end = time.time() + timeout
+                    continue
+                if treasure.continue_visible():
+                    if not treasure.finish(check):
+                        return False, best
+                    end = time.time() + timeout
+                    continue
         time.sleep(POLL)
     return False, best
 
@@ -744,6 +752,27 @@ MAX_FAILS = 3           # steps in a row that may fail (each followed by a fresh
 POPUP_PREFIX = "popup_"   # any snip named popup_... is a popup to close: its centre (the button) is clicked
 
 
+def _find_star_bonus_button(region):
+    """Locate the green Claim/Okay button on the updated 'Star Bonus received!' modal when the old snip misses."""
+    gx, gy, gw, gh = region
+    hdr_img = device.grab((gx + int(gw * 0.28), gy + int(gh * 0.13), gx + int(gw * 0.72), gy + int(gh * 0.26)))
+    btn_img = device.grab((gx + int(gw * 0.38), gy + int(gh * 0.71), gx + int(gw * 0.62), gy + int(gh * 0.86)))
+    if hdr_img is None or btn_img is None:
+        return None
+    hdr = cv2.cvtColor(np.array(hdr_img), cv2.COLOR_RGB2BGR)
+    btn = cv2.cvtColor(np.array(btn_img), cv2.COLOR_RGB2BGR)
+    hhsv = cv2.cvtColor(hdr, cv2.COLOR_BGR2HSV)
+    bhsv = cv2.cvtColor(btn, cv2.COLOR_BGR2HSV)
+    white_cov = float(((hhsv[:, :, 1] < 55) & (hhsv[:, :, 2] > 210)).mean())
+    gmask = ((bhsv[:, :, 0] >= 35) & (bhsv[:, :, 0] <= 85) & (bhsv[:, :, 1] >= 120) & (bhsv[:, :, 2] >= 120))
+    if white_cov < 0.05 or float(gmask.mean()) < 0.12:
+        return None
+    if not re.search(r"star\s*bonus", vision.read_text(hdr) or "", re.I):
+        return None
+    ys, xs = np.where(gmask)
+    return (int(gx + gw * 0.38 + (xs.min() + xs.max()) / 2), int(gy + gh * 0.71 + (ys.min() + ys.max()) / 2))
+
+
 def dismiss_popups():
     """Close one visible popup using a shared frame.
 
@@ -760,11 +789,14 @@ def dismiss_popups():
     # Detect all candidates on one frame, then close one. The screen changes
     # after that click, so the next detect_stage cycle handles another popup.
     visible = None
+    star_btn = None
     with device.look():
         for name, info in candidates:
             if detect.find_snip(name)[0]:
                 visible = (name, info)
                 break
+        if not visible and ("star_bonus" in listed or not listed):
+            star_btn = _find_star_bonus_button(region)
     if visible:
         name, info = visible
         label = name[len(POPUP_PREFIX):] if name.startswith(POPUP_PREFIX) else name
@@ -777,6 +809,11 @@ def dismiss_popups():
             mouse.click_xy(x + w / 2, y + h / 2)
         time.sleep(AFTER_CLICK)
         closed.append(name)
+    elif star_btn:
+        log.log("Closing popup: star_bonus (Claim)")
+        mouse.click_xy(*star_btn)
+        time.sleep(AFTER_CLICK)
+        closed.append("star_bonus")
     return closed
 
 

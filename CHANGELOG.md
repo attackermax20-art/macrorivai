@@ -16,6 +16,7 @@ full package is released, those entries are moved under that version and release
   - Added center-screen fallback clicking (`_tap_chest_once()`, `CHEST_CENTER_REL`) when no manual `Treasure_chest` click point is saved.
 
 #### Fixed
+- Added fallback detection and dynamic button-center clicking for Clash of Clans' updated `Star Bonus received!` modal (`[lunchbox] Claim`) in `macroribai/bot/flow.py` (`_find_star_bonus_button()`, `dismiss_popups()`, `_wait_home_or_chest()`), since the old `star_bonus` snip (`0.29` match) and `Okay` click point (`ry=0.856`) miss the shifted header and higher `Claim` button (`ry≈0.786`).
 - Prevented `Checking Home village...` from stalling 10s+ and failing when a `Tap!` / `Continue` chest screen pops up right after returning home (`macroribai/bot/flow.py` `_wait_home_or_chest()`, `run_start_sequence()`), and widened `treasure.tap_visible()` (`macroribai/treasure.py`) header crop (`0.36..0.64, 0.08..0.28`), vignette tolerance (`< 95`), and `"Tap !"` OCR punctuation/raw fallback matching.
 - Prevented Smart Auto-Deploy (`macroribai/smart_attack.py`) from re-tapping an already-deployed Siege Machine card (which prematurely releases Clan Castle troops):
   - Updated `_card_visual_state()` to keep detecting damaged green health bars inside their dark HP track (`row_cov >= 0.12`) as well as the deployed Siege Machine's bottom-right neon-green CC release arrow (`arrow_cov >= 0.06`).
@@ -26,7 +27,8 @@ full package is released, those entries are moved under that version and release
   - Updated `run_search()`'s 24-second loot-stability loop in `macroribai/bot/flow.py` to use real `time.monotonic()` deadlines instead of a fixed `+0.4` counter that stretched to ~75 seconds on ADB connections.
 
 #### Verified
-- Ran `python -m py_compile macroribai/treasure.py macroribai/bot/flow.py tests/test_treasure_update.py` and `python -m unittest tests.test_flow_event.SmartAttackPerimeterAndRetryTests tests.test_treasure_update tests.test_os_popups tests.test_autostart_shutdown -v`: all 31 unit tests passed (including `_wait_home_or_chest()` clearing a mid-home `Tap!` chest screen and `tap_visible()` on the `Darwin | Macha` screenshot).
+- Verified `flow.dismiss_popups()` on the uploaded `Star Bonus received!` (`[lunchbox] Claim`) screenshot (located green `Claim` center cleanly while skipping non-Star-Bonus screens without OCR overhead).
+- Ran `python -m py_compile macroribai/treasure.py macroribai/bot/flow.py tests/test_treasure_update.py` and `python -m unittest tests.test_flow_event.SmartAttackPerimeterAndRetryTests tests.test_treasure_update tests.test_os_popups tests.test_autostart_shutdown -v`: all 32 unit tests passed (including `_wait_home_or_chest()` clearing a mid-home `Tap!` chest screen and `tap_visible()` on the `Darwin | Macha` screenshot).
 - Verified `smart_attack._card_visual_state()` against the uploaded deployed Siege Machine card screenshot (both as captured and with the top HP bar masked out, confirming the bottom-right green CC release arrow prevents re-tapping).
 - Verified shifted-box `read_loot` + `has_top_header()` on `Attack_Loot_1.png` (normal `1x` untouched -> `G 989,081 · E 830,031 · D 10,443`) and both Battle Bake `2x` screenshots (`G 1,588,022 · E 1,932,734 · D 10,666` and `G 206,336 · E 765,138 · D 17,932`).
 - Verified `loot.detect_loot_multiplier()` against the uploaded Battle Bake search screenshot (`Loot Available 2x:` / `2x` badges -> returns `2`).

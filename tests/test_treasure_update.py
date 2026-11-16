@@ -101,6 +101,7 @@ class TreasureUpdateTests(unittest.TestCase):
         find_results = [(False, 0.35), (False, 0.35), (False, 0.35), (True, 0.98)]
         with mock.patch.object(flow.time, "time", side_effect=advance_time), \
              mock.patch.object(flow.time, "sleep"), \
+             mock.patch.object(flow, "dismiss_popups", return_value=[]), \
              mock.patch.object(flow.detect, "find_snip", side_effect=find_results), \
              mock.patch.object(flow.treasure, "ready", return_value=True), \
              mock.patch.object(flow.treasure, "tap_visible", side_effect=[True, False, False]), \
@@ -111,6 +112,31 @@ class TreasureUpdateTests(unittest.TestCase):
         self.assertTrue(found)
         self.assertGreaterEqual(score, 0.95)
         tap_chest.assert_called_once()
+
+    def test_dismiss_popups_handles_updated_star_bonus_claim_modal(self):
+        region = [0, 0, 1000, 500]
+        canvas = np.full((500, 1000, 3), (40, 70, 110), dtype=np.uint8)
+        # Bright white header letters in (0.28..0.72, 0.13..0.26)
+        canvas[75:115, 340:660] = (255, 255, 255)
+        # Green Claim button in (0.38..0.62, 0.71..0.86) -> center ~(500, 392)
+        canvas[368:418, 430:570] = (30, 210, 45)
+        pil = Image.fromarray(cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB))
+
+        with mock.patch.object(flow.config, "get", side_effect=lambda k, d=None: region if k == "game_region" else (["star_bonus"] if k == "popups" else d)), \
+             mock.patch.object(flow.snips, "load_all", return_value={}), \
+             mock.patch.object(flow.device, "look", side_effect=lambda *a, **k: contextlib.nullcontext()), \
+             mock.patch.object(flow.device, "grab", side_effect=lambda box, **k: pil.crop(box)), \
+             mock.patch.object(flow.vision, "read_text", return_value="Star Bonus received!"), \
+             mock.patch.object(flow.mouse, "click_xy") as click_xy, \
+             mock.patch.object(flow.time, "sleep"), \
+             mock.patch.object(flow.log, "log"):
+            closed = flow.dismiss_popups()
+
+        self.assertEqual(closed, ["star_bonus"])
+        click_xy.assert_called_once()
+        cx, cy = click_xy.call_args.args
+        self.assertAlmostEqual(cx, 500, delta=4)
+        self.assertAlmostEqual(cy, 392, delta=4)
 
     def test_flow_detect_stage_recognizes_treasure_tap(self):
         with mock.patch.object(flow.device, "look", side_effect=lambda *a, **k: contextlib.nullcontext()), \
