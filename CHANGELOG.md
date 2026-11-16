@@ -6,6 +6,18 @@ full package is released, those entries are moved under that version and release
 
 ## Unreleased
 
+### 2026-11-16
+
+#### Changed
+- Updated `macroribai/treasure.py` and `macroribai/bot/flow.py` for Clash of Clans' updated Battle Bake / chest reward screens:
+  - Added `_locate_button()` wider lower-center band + multi-scale matching (`BUTTON_BAND_REL`, `BAND_SCALE_MULTS`) and live matched-center clicking in `_continue()` and `collect()` so the shifted `Continue` button (`2x Battle Bake` / `Temporary Storage`) is detected and clicked reliably without re-snipping.
+  - Added direct **`Tap!`** chest screen detection and recovery (`tap_visible()`, `tap_chest()`, `"treasure_tap"` stage in `STAGES` / `detect_stage()` / `do_stage()` / `_go_home()`) using a fast dark-vignette pre-filter + `"Tap!"` OCR check.
+  - Added center-screen fallback clicking (`_tap_chest_once()`, `CHEST_CENTER_REL`) when no manual `Treasure_chest` click point is saved.
+
+#### Verified
+- Verified `treasure.tap_visible()`, `treasure.continue_visible()`, and `treasure._locate_button('Treasure_continue')` against both uploaded Clash of Clans update screenshots via mocked `device.grab`/`current_region`.
+- Ran `python -m py_compile macroribai/treasure.py macroribai/bot/flow.py tests/test_treasure_update.py` and `python -m unittest tests.test_treasure_update tests.test_os_popups tests.test_autostart_shutdown -v`: all 12 unit tests passed.
+
 ### 2026-11-15
 
 #### Changed

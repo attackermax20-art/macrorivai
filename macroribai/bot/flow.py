@@ -499,6 +499,10 @@ def _go_home(stop, pause):
         checkpoint(stop, pause)
         if treasure.claim_visible():
             return bool(treasure.collect(lambda: checkpoint(stop, pause)))
+        if treasure.tap_visible():
+            return bool(treasure.tap_chest(lambda: checkpoint(stop, pause)))
+        if treasure.continue_visible():
+            return bool(treasure.finish(lambda: checkpoint(stop, pause)))
         if any(detect.find_snip(n)[0] for n in RETURN_SNIPS):
             break
         sleep(0.4, stop, pause)
@@ -669,11 +673,12 @@ STAGES = [
     ("home", ("Home_screen",)),
     ("battle_new", ("end_battle",)),     # in battle, nothing deployed yet (button says End Battle)
     ("battle", ("surrender",)),          # troops deployed (button says Surrender)
+    ("treasure_tap", ()),                # 'Tap!' chest/rolling-pin screen (checked after normal stages)
 ]
 STAGE_LABEL = {"reload": "Connection lost", "surrender_confirm": "Surrender confirm",
                "return_home": "Battle over", "battle": "In battle", "battle_new": "In battle (not deployed yet)",
                "search": "Enemy base (searching)", "treasure_claim": "Treasure Hunt: claim reward",
-               "treasure_continue": "Treasure Hunt: item",
+               "treasure_tap": "Treasure Hunt: chest", "treasure_continue": "Treasure Hunt: item",
                "confirm": "Confirm attack", "find_match": "Find a Match",
                "buildings": "Buildings & Heroes open", "home": "Home village"}
 DETECT_TIMEOUT = 30.0   # e.g. clouds or loading screens
@@ -857,6 +862,21 @@ def detect_stage(stop, pause=None, timeout=DETECT_TIMEOUT):
             for stage, names in STAGES:
                 if stage in treasure.STAGES and not use_treasure:
                     continue
+                if stage == "treasure_claim":
+                    if treasure.claim_visible():
+                        matched = stage
+                        break
+                    continue
+                if stage == "treasure_continue":
+                    if treasure.continue_visible():
+                        matched = stage
+                        break
+                    continue
+                if stage == "treasure_tap":
+                    if treasure.tap_visible():
+                        matched = stage
+                        break
+                    continue
                 for name in names:
                     if detect.find_snip(name)[0]:
                         if stage == "surrender_confirm" and detect.find_snip(HOME_SNIP)[0]:
@@ -919,6 +939,8 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
             return bool(_go_home(stop, pause))
         if stage == "treasure_claim":
             return bool(treasure.collect(lambda: checkpoint(stop, pause)))
+        if stage == "treasure_tap":
+            return bool(treasure.tap_chest(lambda: checkpoint(stop, pause)))
         if stage == "treasure_continue":
             return bool(treasure.finish(lambda: checkpoint(stop, pause)))
         if stage == "buildings":

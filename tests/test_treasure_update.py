@@ -1,0 +1,101 @@
+import contextlib
+import threading
+import unittest
+from unittest import mock
+
+import cv2
+import numpy as np
+from PIL import Image
+
+from macroribai import treasure
+from macroribai.bot import flow
+
+
+class TreasureUpdateTests(unittest.TestCase):
+    def test_tap_chest_uses_center_fallback_when_chest_point_missing(self):
+        region = [100, 200, 1000, 500]
+        with mock.patch.object(treasure.device, "current_region", return_value=region), \
+             mock.patch.object(treasure.points, "for_snip", return_value=None), \
+             mock.patch.object(treasure.config, "get", return_value={}), \
+             mock.patch.object(treasure.mouse, "click_xy") as click_xy:
+            treasure._tap_chest_once()
+
+        click_xy.assert_called_once_with(590.0, 430.0)
+
+    def test_tap_chest_collects_box_without_claim_screen(self):
+        taps = []
+        clicks = []
+        # After 4 taps, Continue appears and is clicked once.
+        spots = [(500, 600), (500, 600)]
+
+        with mock.patch.object(treasure, "_tap_chest_once", side_effect=lambda: taps.append(1)), \
+             mock.patch.object(treasure, "_wait"), \
+             mock.patch.object(treasure, "MORE_ITEMS", 1), \
+             mock.patch.object(treasure.time, "sleep"), \
+             mock.patch.object(treasure, "_locate_button", side_effect=spots), \
+             mock.patch.object(treasure.mouse, "click_xy", side_effect=lambda x, y: clicks.append((x, y))), \
+             mock.patch.object(treasure.history, "event") as hist_event, \
+             mock.patch.object(treasure.log, "log"):
+            ok = treasure.tap_chest(lambda: None)
+
+        self.assertTrue(ok)
+        self.assertEqual(len(taps), treasure.TAPS)
+        self.assertEqual(clicks, [(500, 600)])
+        hist_event.assert_called_once_with("🧰", "Treasure chest", "claimed")
+
+    def test_locate_button_finds_shifted_continue_in_wider_band(self):
+        region = [0, 0, 1000, 500]
+        tpl = np.full((40, 120, 3), 255, dtype=np.uint8)
+        # Put a distinct gradient inside the template so TM_CCOEFF_NORMED is well-defined
+        tpl[:, :, 0] = np.tile(np.arange(120, dtype=np.uint8), (40, 1))
+        tpl[10:30, 20:100, 1] = 200
+
+        canvas = np.zeros((500, 1000, 3), dtype=np.uint8)
+        # Place the button higher than old spot (y=400 vs 450, well inside BUTTON_BAND_REL)
+        canvas[400:440, 430:550] = tpl
+        pil_canvas = Image.fromarray(cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB))
+
+        info = {"images": [{"file": "Treasure_continue_1.png", "rel": [0.43, 0.88, 0.12, 0.08], "base": [1000, 500]}]}
+        with mock.patch.object(treasure.snips, "load_all", return_value={"Treasure_continue": info}), \
+             mock.patch.object(treasure.device, "current_region", return_value=region), \
+             mock.patch.object(treasure.detect, "find_snip_match", return_value=(False, 0.2, None, None)), \
+             mock.patch.object(treasure.detect, "_load", return_value=tpl), \
+             mock.patch.object(treasure.device, "grab", side_effect=lambda box, **k: pil_canvas.crop(box)):
+            spot = treasure._locate_button("Treasure_continue")
+
+        self.assertIsNotNone(spot)
+        self.assertAlmostEqual(spot[0], 490, delta=3)
+        self.assertAlmostEqual(spot[1], 420, delta=3)
+
+    def test_tap_visible_skips_ocr_on_bright_screen_and_detects_dark_tap_banner(self):
+        region = [0, 0, 500, 300]
+        bright = Image.new("RGB", (500, 300), (220, 220, 220))
+        with mock.patch.object(treasure, "ready", return_value=True), \
+             mock.patch.object(treasure.device, "current_region", return_value=region), \
+             mock.patch.object(treasure.device, "grab", side_effect=lambda box, **k: bright.crop(box)), \
+             mock.patch.object(treasure.vision, "read_text") as read_text:
+            self.assertFalse(treasure.tap_visible())
+        read_text.assert_not_called()
+
+        dark = Image.new("RGB", (500, 300), (30, 30, 30))
+        with mock.patch.object(treasure, "ready", return_value=True), \
+             mock.patch.object(treasure.device, "current_region", return_value=region), \
+             mock.patch.object(treasure.device, "grab", side_effect=lambda box, **k: dark.crop(box)), \
+             mock.patch.object(treasure.vision, "read_text", return_value="Tap!"):
+            self.assertTrue(treasure.tap_visible())
+
+    def test_flow_detect_stage_recognizes_treasure_tap(self):
+        with mock.patch.object(flow.device, "look", side_effect=lambda *a, **k: contextlib.nullcontext()), \
+             mock.patch.object(flow.detect, "find_snip", return_value=(False, 0.0)), \
+             mock.patch.object(flow, "dismiss_popups", return_value=[]), \
+             mock.patch.object(flow.treasure, "ready", return_value=True), \
+             mock.patch.object(flow.treasure, "claim_visible", return_value=False), \
+             mock.patch.object(flow.treasure, "continue_visible", return_value=False), \
+             mock.patch.object(flow.treasure, "tap_visible", return_value=True):
+            stage = flow.detect_stage(threading.Event())
+
+        self.assertEqual(stage, "treasure_tap")
+
+
+if __name__ == "__main__":
+    unittest.main()
