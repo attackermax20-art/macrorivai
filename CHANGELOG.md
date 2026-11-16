@@ -6,9 +6,16 @@ full package is released, those entries are moved under that version and release
 
 ## Unreleased
 
+## Macroribai v1.2.0 — 2026-11-16
+
+- Release artifact: `Macroribai-Update-v1.2.0.exe`
+- SHA-256: `4D313E0D1F69D4E7CB2012D56F6DCD223AC8D38E0FCF75C764529BD4331C112E`
+- Size: `97684730` bytes
+
 ### 2026-11-16
 
 #### Changed
+- Updated `tools/build_package.py` to write a clean generic `Macroribai.bat` into release packages without leaking local multi-instance launcher arguments.
 - Added automatic **2x Loot Boost (Battle Bake)** target scaling across `macroribai/loot.py`, `macroribai/bot/flow.py`, and `main.py` (`detect_loot_multiplier()`, `read_enemy_loot_multiplier()`, `_scale_mins()`): when `"Loot Available 2x:"` or `2x` badges appear on the enemy search screen, non-zero target minimum loot values (`mins`) automatically scale by `2x` (or detected multiplier).
 - Updated `macroribai/treasure.py` and `macroribai/bot/flow.py` for Clash of Clans' updated Battle Bake / chest reward screens:
   - Added `_locate_button()` wider lower-center band + multi-scale matching (`BUTTON_BAND_REL`, `BAND_SCALE_MULTS`) and live matched-center clicking in `_continue()` and `collect()` so the shifted `Continue` button (`2x Battle Bake` / `Temporary Storage`) is detected and clicked reliably without re-snipping.
@@ -36,6 +43,7 @@ full package is released, those entries are moved under that version and release
   - Updated `run_search()`'s 24-second loot-stability loop in `macroribai/bot/flow.py` to use real `time.monotonic()` deadlines instead of a fixed `+0.4` counter that stretched to ~75 seconds on ADB connections.
 
 #### Verified
+- Built `release/Macroribai-v1.2.0.zip` and `release/Macroribai-Update-v1.2.0.exe` (`97,684,730` bytes, SHA-256 `4D313E0D1F69D4E7CB2012D56F6DCD223AC8D38E0FCF75C764529BD4331C112E`) via `python tools/build_installer.py` (ISCC exit code `0`); verified `Macroribai-v1.2.0.zip` contains `VERSION=1.2.0`, `hide_snips=True`, `151` managed files, generic `Macroribai.bat`, and `0` personal profiles/logs/presets/recordings. Ran `80` unit tests across `test_app_update`, `test_updater`, `test_autostart_shutdown`, `test_settings`, `test_treasure_update`, `test_os_popups`, `test_leftovers`, `test_walls_currency`, `test_launcher_selection`, `test_replay_event`, and `SmartAttackPerimeterAndRetryTests` (`80/80` passed). Live installer execution was not run in this step.
 - Verified `smart_attack.classify_bar()` against all 4 `Ashy | Mallow` screenshots (`Panker`, `Nikupon`, `CRAWLEY`, `Ma3stro`) via mocked `device.grab`/`bar_box`: `Valkyrie x42` / `Wizard x1` / `Baby Dragon x1` / `Earthquake x11` and all 4 Heroes (`Royal Champion`, `Archer Queen`, `Minion Prince`, `Dragon Duke`) classify with zero Hero false positives.
 - Ran `python -m py_compile macroribai/smart_attack.py tests/test_flow_event.py` and `python -m unittest tests.test_autostart_shutdown tests.test_flow_event.SmartAttackPerimeterAndRetryTests tests.test_leftovers tests.test_treasure_update tests.test_os_popups -v`: all 53 unit tests passed.
 - Ran `python -m py_compile main.py tests/test_autostart_shutdown.py` and `python -m unittest tests.test_autostart_shutdown tests.test_flow_event.SmartAttackPerimeterAndRetryTests tests.test_leftovers tests.test_treasure_update tests.test_os_popups -v`: all 52 unit tests passed (including `RestartAutostartTests`).
