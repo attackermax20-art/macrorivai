@@ -146,6 +146,25 @@ class LootMultiplierTests(unittest.TestCase):
         self.assertEqual(result, base2)
         click_next.assert_called_once()
 
+    def test_pick_raw_number_drops_top_header_and_trailing_badge(self):
+        # Simulate EasyOCR boxes: low-conf header at top y=0..25, real loot y=50..105, trailing cupcake badge far right
+        detections = [
+            ([[10, 0], [180, 0], [180, 25], [10, 25]], "2", 0.15),
+            ([[10, 50], [140, 50], [140, 105], [10, 105]], "1 588 022", 0.85),
+            ([[210, 55], [250, 55], [250, 100], [210, 100]], "2", 0.70),
+        ]
+        self.assertEqual(loot._pick_raw_number(detections, height=108), 1588022)
+
+    def test_has_top_header_distinguishes_yellow_header_from_white_digits(self):
+        normal = np.zeros((100, 160, 3), dtype=np.uint8)
+        normal[:16, 40:120] = (255, 255, 255)   # bright white Gold digits right at top
+        self.assertFalse(loot.has_top_header(normal))
+
+        shifted = np.zeros((100, 160, 3), dtype=np.uint8)
+        shifted[:16, 40:140] = (40, 200, 245)   # yellow/amber 'Loot Available 2x:' header in BGR
+        shifted[24:56, 40:130] = (255, 255, 255)
+        self.assertTrue(loot.has_top_header(shifted))
+
 
 if __name__ == "__main__":
     unittest.main()

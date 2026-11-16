@@ -15,10 +15,17 @@ full package is released, those entries are moved under that version and release
   - Added direct **`Tap!`** chest screen detection and recovery (`tap_visible()`, `tap_chest()`, `"treasure_tap"` stage in `STAGES` / `detect_stage()` / `do_stage()` / `_go_home()`) using a fast dark-vignette pre-filter + `"Tap!"` OCR check.
   - Added center-screen fallback clicking (`_tap_chest_once()`, `CHEST_CENTER_REL`) when no manual `Treasure_chest` click point is saved.
 
+#### Fixed
+- Fixed Battle Bake (`Loot Available 2x:`) enemy loot scan failures (`macroribai/loot.py`, `main.py`, `macroribai/bot/flow.py`):
+  - Added `has_top_header()` in `macroribai/loot.py` and automatic downward/rightward crop adjustment (`+0.12h`, `1.08w`) in `main.py`'s `read_enemy_loot()` when yellow `"Loot Available 2x:"` text intrudes into the top of `Attack_Loot` and pushes the 3 loot rows down.
+  - Added `_pick_raw_number()` line and horizontal-gap filtering to `_read_number_raw()` so header glyphs or trailing cupcake/`2x` badges can no longer merge onto loot digits.
+  - Updated `run_search()`'s 24-second loot-stability loop in `macroribai/bot/flow.py` to use real `time.monotonic()` deadlines instead of a fixed `+0.4` counter that stretched to ~75 seconds on ADB connections.
+
 #### Verified
+- Verified shifted-box `read_loot` + `has_top_header()` on `Attack_Loot_1.png` (normal `1x` untouched -> `G 989,081 · E 830,031 · D 10,443`) and both Battle Bake `2x` screenshots (`G 1,588,022 · E 1,932,734 · D 10,666` and `G 206,336 · E 765,138 · D 17,932`).
 - Verified `loot.detect_loot_multiplier()` against the uploaded Battle Bake search screenshot (`Loot Available 2x:` / `2x` badges -> returns `2`).
 - Verified `treasure.tap_visible()`, `treasure.continue_visible()`, and `treasure._locate_button('Treasure_continue')` against both uploaded Clash of Clans update screenshots via mocked `device.grab`/`current_region`.
-- Ran `python -m py_compile main.py macroribai/loot.py macroribai/treasure.py macroribai/bot/flow.py tests/test_treasure_update.py` and `python -m unittest tests.test_treasure_update tests.test_os_popups tests.test_autostart_shutdown -v`: all 14 unit tests passed.
+- Ran `python -m py_compile main.py macroribai/loot.py macroribai/treasure.py macroribai/bot/flow.py tests/test_treasure_update.py` and `python -m unittest tests.test_treasure_update tests.test_os_popups tests.test_autostart_shutdown -v`: all 16 unit tests passed.
 
 ### 2026-11-15
 

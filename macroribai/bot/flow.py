@@ -368,20 +368,24 @@ def run_search(stop, pause, mins, mode, read_loot, show_loot, skip_first_base=Fa
             sleep(0.15, stop, pause)
             values = ready_loot(fresh=True)
             stable = None
-            waited, pressed_again = 0.0, False
-            while waited < 24.0:              # OCR miss, or still showing the previous base (a slow search)
+            deadline = time.monotonic() + 24.0
+            retry_at = time.monotonic() + 8.0
+            pressed_again = False
+            while time.monotonic() < deadline:   # OCR miss, or still showing the previous base (a slow search)
+                if checkpoint(stop, pause):
+                    deadline = time.monotonic() + 24.0
+                    retry_at = time.monotonic() + 8.0
                 complete = values is not None and None not in values.values()
                 if complete and values != last and values == stable:
                     break                       # two fresh, complete, identical base-ready frames
                 stable = dict(values) if complete and values != last else None
-                if last is not None and values == last and waited >= 8.0 and not pressed_again:
+                if last is not None and values == last and time.monotonic() >= retry_at and not pressed_again:
                     pressed_again = True      # the first Next may not have registered
                     if detect.find_snip(SEARCH_SNIP)[0]:
                         log.log("Still the previous base - pressing Next again")
                         verify.click(point, lambda: checkpoint(stop, pause), timeout=3.0, label="Next",
                                      snip=SEARCH_SNIP)
                 sleep(0.4, stop, pause)
-                waited += 0.4
                 values = ready_loot(fresh=True)
             else:
                 log.log("No new base after 24 s - using what the screen shows")

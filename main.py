@@ -21,7 +21,7 @@ from macroribai import app_update, attacks, config, detect, device, firstrun, hi
 from macroribai.bot import flow  # noqa: E402
 from macroribai.recorder import Recorder  # noqa: E402
 from macroribai import os_popups  # noqa: E402
-from macroribai.loot import detect_loot_multiplier, read_loot, read_number_area, read_percent  # noqa: E402
+from macroribai.loot import detect_loot_multiplier, has_top_header, read_loot, read_number_area, read_percent  # noqa: E402
 from macroribai.ui.chathead import ChatHead  # noqa: E402
 from macroribai.ui.loot_hud import HomeLootHud, LootHud  # noqa: E402
 from macroribai.ui.monitor import SystemMonitor  # noqa: E402
@@ -380,12 +380,23 @@ if __name__ == "__main__":
     def read_enemy_loot():
         """Worker thread: OCR the loot area -> {"gold", "elixir", "dark"}."""
         area = loot_area()
+        region = config.get("game_region")
         if not area:
             raise RuntimeError("loot area missing")
         x, y, w, h = area
         bgr = cv2.cvtColor(np.array(device.grab((x, y, x + w, y + h))), cv2.COLOR_RGB2BGR)
         layout = {}
+        dy = 0
+        if region and has_top_header(bgr):
+            gx, gy, gw, gh = region
+            dy = int(h * 0.12)
+            sx1 = min(gx + gw, x + int(w * 1.08))
+            sy1 = min(gy + gh, y + int(h * 1.12))
+            if sx1 > x and sy1 > y + dy:
+                bgr = cv2.cvtColor(np.array(device.grab((x, y + dy, sx1, sy1))), cv2.COLOR_RGB2BGR)
         values = read_loot(bgr, layout)
+        if dy:
+            layout = {k: (cy + dy, dh) for k, (cy, dh) in layout.items()}
         last_layout.clear()
         last_layout.update(layout)   # where each number sits, for the HUD
         return values
