@@ -504,6 +504,38 @@ class SmartAttackPerimeterAndRetryTests(unittest.TestCase):
         boxes = leftovers.card_boxes_from_image(bar, (0, 0, 1650, 160))
         self.assertTrue(any(bx >= 145 and bx <= 165 for bx, _by, _bw, _bh in boxes))
 
+    def test_has_x_prefix_rejects_hero_artifact_and_classify_bar_pads_top(self):
+        import numpy as np
+        from macroribai import smart_attack
+
+        # Textured Hero card artwork with a bare white vertical stripe (no black-outlined 'x' prefix)
+        rng = np.random.default_rng(7)
+        patch = rng.integers(75, 165, size=(60, 120, 3), dtype=np.uint8)
+        patch[12:36, 95:103] = (255, 255, 255)
+        self.assertFalse(smart_attack._has_x_prefix(patch, 95, 12, 103, 36, 1, 1))
+
+        # Add a dark-outlined white 'x' immediately to the left of the digit -> now accepted as x1
+        patch[14:34, 70:90] = (15, 15, 15)
+        patch[16:32, 74:86] = (255, 255, 255)
+        self.assertTrue(smart_attack._has_x_prefix(patch, 95, 12, 103, 36, 1, 1))
+
+        # Live capture in classify_bar grabs above box[1] so raised battle xN counts aren't top-clipped
+        captured_rects = []
+        full_frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+
+        def fake_grab(rect, fresh=True):
+            captured_rects.append(rect)
+            return full_frame[rect[1]:rect[3], rect[0]:rect[2]]
+
+        with mock.patch.object(smart_attack.leftovers, "bar_box", return_value=(100, 892, 1600, 175)), \
+             mock.patch.object(smart_attack.device, "grab", side_effect=fake_grab), \
+             mock.patch.object(smart_attack.leftovers, "card_boxes_from_image", return_value=[]):
+            smart_attack.classify_bar()
+
+        self.assertEqual(len(captured_rects), 1)
+        self.assertLess(captured_rects[0][1], 892)
+        self.assertEqual(captured_rects[0][3], 892 + 175)
+
 
 if __name__ == "__main__":
     unittest.main()
