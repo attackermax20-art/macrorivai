@@ -120,6 +120,36 @@ def wait_for(snip, stop, pause=None, timeout=STEP_TIMEOUT):
     return False, best
 
 
+def _wait_home_or_chest(stop, pause=None, timeout=STEP_TIMEOUT):
+    """Wait for Home_screen, clearing any unexpected Treasure/Battle Bake chest overlay if it pops up on Home."""
+    end = time.time() + timeout
+    next_chest_check = time.time() + 1.2
+    best = 0.0
+    while time.time() < end:
+        if checkpoint(stop, pause):
+            end = time.time() + timeout
+        found, score = detect.find_snip(HOME_SNIP)
+        best = max(best, score)
+        if found:
+            return True, score
+        now = time.time()
+        if score < 0.65 and now >= next_chest_check and treasure.ready():
+            next_chest_check = now + 1.2
+            check = lambda: checkpoint(stop, pause)
+            if treasure.tap_visible():
+                if not treasure.tap_chest(check):
+                    return False, best
+                end = time.time() + timeout
+                continue
+            if treasure.continue_visible():
+                if not treasure.finish(check):
+                    return False, best
+                end = time.time() + timeout
+                continue
+        time.sleep(POLL)
+    return False, best
+
+
 def walls_to_upgrade(mine, wall):
     """[(resource, target)] to upgrade now. The upgrade is triggered when any ('any') or every ('all')
     set target is met; once triggered, every resource with a target is spent (gold first, then elixir),
@@ -149,7 +179,8 @@ def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_
                 log.log(f"No click point assigned to '{snip}' (Settings > Click Points)")
                 return False
             log.log(f"Checking {label}...")
-            found, score = wait_for(snip, stop, pause)
+            found, score = (_wait_home_or_chest(stop, pause) if snip == HOME_SNIP
+                            else wait_for(snip, stop, pause))
             if not found:
                 log.log(f"{label} not detected ({score:.2f}) - stopped")
                 return False

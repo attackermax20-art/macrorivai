@@ -84,6 +84,34 @@ class TreasureUpdateTests(unittest.TestCase):
              mock.patch.object(treasure.vision, "read_text", return_value="Tap!"):
             self.assertTrue(treasure.tap_visible())
 
+        with mock.patch.object(treasure, "ready", return_value=True), \
+             mock.patch.object(treasure.device, "current_region", return_value=region), \
+             mock.patch.object(treasure.device, "grab", side_effect=lambda box, **k: dark.crop(box)), \
+             mock.patch.object(treasure.vision, "read_text", return_value=""), \
+             mock.patch.object(treasure.vision, "reader", return_value=mock.MagicMock(readtext=lambda *_a, **_k: [(None, "Tap !", 0.9)])):
+            self.assertTrue(treasure.tap_visible())
+
+    def test_wait_home_or_chest_clears_tap_popup_during_home_wait(self):
+        fake_now = [100.0]
+
+        def advance_time():
+            fake_now[0] += 0.7
+            return fake_now[0]
+
+        find_results = [(False, 0.35), (False, 0.35), (False, 0.35), (True, 0.98)]
+        with mock.patch.object(flow.time, "time", side_effect=advance_time), \
+             mock.patch.object(flow.time, "sleep"), \
+             mock.patch.object(flow.detect, "find_snip", side_effect=find_results), \
+             mock.patch.object(flow.treasure, "ready", return_value=True), \
+             mock.patch.object(flow.treasure, "tap_visible", side_effect=[True, False, False]), \
+             mock.patch.object(flow.treasure, "continue_visible", return_value=False), \
+             mock.patch.object(flow.treasure, "tap_chest", return_value=True) as tap_chest:
+            found, score = flow._wait_home_or_chest(threading.Event(), timeout=10.0)
+
+        self.assertTrue(found)
+        self.assertGreaterEqual(score, 0.95)
+        tap_chest.assert_called_once()
+
     def test_flow_detect_stage_recognizes_treasure_tap(self):
         with mock.patch.object(flow.device, "look", side_effect=lambda *a, **k: contextlib.nullcontext()), \
              mock.patch.object(flow.detect, "find_snip", return_value=(False, 0.0)), \

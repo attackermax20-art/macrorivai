@@ -92,17 +92,20 @@ def tap_visible():
     if not region:
         return False
     gx, gy, gw, gh = region
-    # Fast vignette guard: both upper corners are dark (< 85) on the chest table, skipping clouds/daylight screens.
+    # Fast vignette guard: both upper corners are dark (< 95) on the chest table, skipping clouds/daylight screens.
     for rx0, rx1 in ((0.04, 0.18), (0.82, 0.96)):
         corner = device.grab((gx + int(gw * rx0), gy + int(gh * 0.05), gx + int(gw * rx1), gy + int(gh * 0.18)))
-        if corner is None or float(np.array(corner).mean()) >= 85.0:
+        if corner is None or float(np.array(corner).mean()) >= 95.0:
             return False
-    header = device.grab((gx + int(gw * 0.40), gy + int(gh * 0.10), gx + int(gw * 0.58), gy + int(gh * 0.25)))
+    header = device.grab((gx + int(gw * 0.36), gy + int(gh * 0.08), gx + int(gw * 0.64), gy + int(gh * 0.28)))
     if header is None:
         return False
     crop = cv2.cvtColor(np.array(header), cv2.COLOR_RGB2BGR)
     text = (vision.read_text(crop) or "").strip().lower()
-    return bool(re.fullmatch(r"tap[!1|.]*", text))
+    if re.fullmatch(r"[t7]ap[\s!1|il.,:'`\-]*", text):
+        return True
+    raw = " ".join(r[1] for r in vision.reader().readtext(crop, detail=1, paragraph=False)).strip().lower()
+    return bool(re.fullmatch(r"[t7]ap[\s!1|il.,:'`\-]*", raw))
 
 
 def _tap_chest_once():
