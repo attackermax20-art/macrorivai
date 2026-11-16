@@ -113,5 +113,29 @@ class RestartAutostartTests(unittest.TestCase):
         )
 
 
+class ChatHeadButtonsTests(unittest.TestCase):
+    def _build(self, hide_snips):
+        noop = lambda: None
+        return main.build_chathead_buttons(
+            hide_snips,
+            start_cb=noop,
+            pause_cb=noop,
+            debug_deploy_cb=noop,
+            scan_cb=noop,
+            debug_leftovers_cb=noop,
+            settings_cb=noop,
+            restart_cb=noop,
+            exit_cb=noop,
+        )
+
+    def test_customer_mode_hides_lightning_bug_and_restart_buttons(self):
+        icons = [icon for icon, _tip, _cb in self._build(hide_snips=True)]
+        self.assertEqual(icons, ["▶", "⏸", "🔍", "⚙", "⏻"])
+
+    def test_developer_mode_keeps_lightning_bug_and_restart_buttons(self):
+        icons = [icon for icon, _tip, _cb in self._build(hide_snips=False)]
+        self.assertEqual(icons, ["▶", "⏸", "⚡", "🔍", "🐞", "⚙", "🔄", "⏻"])
+
+
 if __name__ == "__main__":
     unittest.main()

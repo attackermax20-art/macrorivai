@@ -140,6 +140,25 @@ def build_restart_args(argv_rest, autostart=None, hide_snips=False, was_running=
     return args
 
 
+def build_chathead_buttons(hide_snips, *, start_cb, pause_cb, debug_deploy_cb, scan_cb,
+                           debug_leftovers_cb, settings_cb, restart_cb, exit_cb):
+    """Build Floating Controller buttons, hiding developer/debug actions in customer builds."""
+    buttons = [
+        ("▶", "Start / Stop", start_cb),
+        ("⏸", "Pause / Resume", pause_cb),
+    ]
+    if not hide_snips:
+        buttons.append(("⚡", "Debug: Smart Auto-Deploy (Scan & Deploy)", debug_deploy_cb))
+    buttons.append(("🔍", "Scan screen", scan_cb))
+    if not hide_snips:
+        buttons.append(("🐞", "Debug: record leftover deploy points", debug_leftovers_cb))
+    buttons.append(("⚙", "Settings", settings_cb))
+    if not hide_snips:
+        buttons.append(("🔄", "Restart Macroribai", restart_cb))
+    buttons.append(("⏻", "Exit", exit_cb))
+    return buttons
+
+
 if __name__ == "__main__":
     suppress_child_error_dialogs()
     if already_running():
@@ -815,17 +834,17 @@ if __name__ == "__main__":
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         app.destroy()
 
-    app = ChatHead([
-        ("▶", "Start / Stop", start),
-        ("⏸", "Pause / Resume", toggle_pause),
-        ("⚡", "Debug: Smart Auto-Deploy (Scan & Deploy)", lambda: run_in_background(debug_smart_deploy)),
-        ("🔍", "Scan screen", lambda: run_in_background(scan_screen)),
-        *([] if config.get("hide_snips") else [("🐞", "Debug: record leftover deploy points",
-                                                 debug_record_leftover_points)]),
-        ("⚙", "Settings", open_settings),
-        ("🔄", "Restart Macroribai", restart_app),
-        ("⏻", "Exit", lambda: app.destroy()),
-    ])
+    app = ChatHead(build_chathead_buttons(
+        bool(config.get("hide_snips")),
+        start_cb=start,
+        pause_cb=toggle_pause,
+        debug_deploy_cb=lambda: run_in_background(debug_smart_deploy),
+        scan_cb=lambda: run_in_background(scan_screen),
+        debug_leftovers_cb=debug_record_leftover_points,
+        settings_cb=open_settings,
+        restart_cb=restart_app,
+        exit_cb=lambda: app.destroy(),
+    ))
     app._restart_app = restart_app
     loot_hud = LootHud(app)
     home_hud = HomeLootHud(app)

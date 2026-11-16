@@ -15,7 +15,11 @@ full package is released, those entries are moved under that version and release
 #### Changed
 - Changed the default `active_attack` for fresh setups and new release packages (`macroribai/config.py`, `tools/build_package.py`) from `"4 valk eq"` to `"⚡ Smart Auto Deploy (4-Sides Surround)"` (`smart_attack.SMART_SURROUND`), while preserving any custom/recorded attack already saved by the user without forcing it back to Smart Auto Deploy.
 
+#### Fixed
+- Hid developer-only Floating Controller and Settings controls (`⚡` Debug Smart Auto-Deploy, `🐞` Debug leftovers, and `🔄` Restart) in packaged user builds (`hide_snips == True`) via `build_chathead_buttons()` in `main.py` and `_page_about()` in `macroribai/ui/settings.py`, keeping customer Floating Controllers clean (`▶`, `⏸`, `🔍`, `⚙`, `⏻`) while preserving full debug/restart buttons in developer mode (`hide_snips == False`).
+
 #### Verified
+- Ran `python -m py_compile main.py macroribai/app_update.py macroribai/config.py macroribai/ui/settings.py tools/build_package.py tests/test_autostart_shutdown.py tests/test_app_update.py tests/test_settings.py` and `python -m unittest tests.test_app_update tests.test_settings tests.test_updater tests.test_autostart_shutdown tests.test_flow_event.SmartAttackPerimeterAndRetryTests tests.test_leftovers tests.test_treasure_update tests.test_os_popups -v`: all 79 unit tests passed (including `ChatHeadButtonsTests`).
 - Ran `python -m py_compile macroribai/app_update.py macroribai/config.py macroribai/ui/settings.py tools/build_package.py tests/test_app_update.py tests/test_settings.py` and `python -m unittest tests.test_app_update tests.test_settings tests.test_updater tests.test_autostart_shutdown tests.test_flow_event.SmartAttackPerimeterAndRetryTests tests.test_leftovers tests.test_treasure_update tests.test_os_popups -v`: all 77 unit tests passed.
 - Ran `python -m py_compile macroribai/app_update.py tests/test_app_update.py` and `python -m unittest tests.test_app_update tests.test_updater tests.test_autostart_shutdown tests.test_flow_event.SmartAttackPerimeterAndRetryTests tests.test_leftovers tests.test_treasure_update tests.test_os_popups -v`: all 73 unit tests passed (including 4 new version-aware changelog tests in `tests/test_app_update.py`).
 

@@ -432,8 +432,9 @@ class SettingsWindow(ctk.CTkToplevel):
         btns.grid(row=2, column=1, rowspan=4, sticky="e", padx=18)
         ctk.CTkButton(btns, text="Check for updates", width=150, fg_color=ACCENT,
                       hover_color=ACCENT_HOVER, command=self._check_for_updates).pack(pady=(0, 6))
-        ctk.CTkButton(btns, text="🔄 Restart app", width=150, **GHOST,
-                      command=self._restart_app).pack()
+        if not config.get("hide_snips"):
+            ctk.CTkButton(btns, text="🔄 Restart app", width=150, **GHOST,
+                          command=self._restart_app).pack()
 
         info = self._card(sf)
         ctk.CTkLabel(info, text="Updates are optional", text_color=TEXT,
