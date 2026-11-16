@@ -21,7 +21,7 @@ from macroribai import app_update, attacks, config, detect, device, firstrun, hi
 from macroribai.bot import flow  # noqa: E402
 from macroribai.recorder import Recorder  # noqa: E402
 from macroribai import os_popups  # noqa: E402
-from macroribai.loot import read_loot, read_number_area, read_percent  # noqa: E402
+from macroribai.loot import detect_loot_multiplier, read_loot, read_number_area, read_percent  # noqa: E402
 from macroribai.ui.chathead import ChatHead  # noqa: E402
 from macroribai.ui.loot_hud import HomeLootHud, LootHud  # noqa: E402
 from macroribai.ui.monitor import SystemMonitor  # noqa: E402
@@ -289,7 +289,8 @@ if __name__ == "__main__":
                               read_battle_percent, on_target=lambda: beep(winsound.MB_ICONASTERISK),
                               read_home_loot=read_home_loot, show_home_loot=show_home_loot, stop_at=stop_at,
                               wall_gold=wall_gold, show_walls=show_walls,
-                              no_end=no_end, event_extra_troops=event_extra_troops)
+                              no_end=no_end, event_extra_troops=event_extra_troops,
+                              read_loot_multiplier=read_enemy_loot_multiplier)
             except Exception as e:  # show the problem instead of failing silently
                 log.log(f"Error: {e}")
             finally:
@@ -388,6 +389,25 @@ if __name__ == "__main__":
         last_layout.clear()
         last_layout.update(layout)   # where each number sits, for the HUD
         return values
+
+    def read_enemy_loot_multiplier():
+        """Detect an active loot boost (e.g. Battle Bake 'Loot Available 2x:') on the search screen."""
+        area = loot_area()
+        region = config.get("game_region")
+        if not area or not region:
+            return 1
+        gx, gy, gw, gh = region
+        x, y, w, h = area
+        hx0, hy0 = max(gx, x), max(gy, y - int(h * 0.35))
+        hx1, hy1 = min(gx + gw, x + int(w * 1.85)), min(gy + gh, y + int(h * 0.25))
+        bx0, by0 = min(gx + gw, x + int(w * 0.95)), max(gy, y)
+        bx1, by1 = min(gx + gw, x + int(w * 1.95)), min(gy + gh, y + h)
+        with device.look():
+            hdr = (cv2.cvtColor(np.array(device.grab((hx0, hy0, hx1, hy1))), cv2.COLOR_RGB2BGR)
+                   if hx1 > hx0 and hy1 > hy0 else None)
+            badge = (cv2.cvtColor(np.array(device.grab((bx0, by0, bx1, by1))), cv2.COLOR_RGB2BGR)
+                     if bx1 > bx0 and by1 > by0 else None)
+        return detect_loot_multiplier(badge_bgr=badge, header_bgr=hdr)
 
     def read_home_loot():
         """Worker thread: your own Gold / Elixir / Dark. Read twice (and again if they differ);

@@ -160,3 +160,25 @@ def read_loot(bgr, layout=None):
         if layout is not None and pos:
             layout[name] = (i * rh + pos[0], pos[1])
     return out
+
+
+def detect_loot_multiplier(badge_bgr=None, header_bgr=None):
+    """Return active enemy loot multiplier (e.g. 2 during Battle Bake 'Loot Available 2x:'), else 1."""
+    if header_bgr is not None and header_bgr.size > 0:
+        header_text = vision.read_text(header_bgr) or ""
+        m = re.search(r"loot\s*available\s*([2-9])\s*[x×*]?", header_text, re.I)
+        if m:
+            return int(m.group(1))
+    if badge_bgr is not None and badge_bgr.size > 0:
+        big = cv2.resize(badge_bgr, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+        hits = []
+        for _box, text, conf in vision.reader().readtext(
+                big, detail=1, paragraph=False, allowlist="0123456789xX"):
+            if float(conf) < 0.35:
+                continue
+            m = re.fullmatch(r"([2-9])\s*[xX]", (text or "").strip())
+            if m:
+                hits.append(int(m.group(1)))
+        if len(hits) >= 2:
+            return max(set(hits), key=hits.count)
+    return 1

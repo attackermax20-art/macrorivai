@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from macroribai import treasure
+from macroribai import loot, treasure
 from macroribai.bot import flow
 
 
@@ -95,6 +95,56 @@ class TreasureUpdateTests(unittest.TestCase):
             stage = flow.detect_stage(threading.Event())
 
         self.assertEqual(stage, "treasure_tap")
+
+
+class LootMultiplierTests(unittest.TestCase):
+    def test_detect_loot_multiplier_from_header_and_badges(self):
+        img = np.zeros((40, 120, 3), dtype=np.uint8)
+        with mock.patch.object(loot.vision, "read_text", return_value="Loot Available 2x:"):
+            self.assertEqual(loot.detect_loot_multiplier(header_bgr=img), 2)
+
+        with mock.patch.object(loot.vision, "read_text", return_value="Available Loot:"):
+            fake_reader = mock.MagicMock()
+            fake_reader.readtext.return_value = [
+                (None, "2x", 0.72),
+                (None, "2X", 0.65),
+            ]
+            with mock.patch.object(loot.vision, "reader", return_value=fake_reader):
+                self.assertEqual(loot.detect_loot_multiplier(badge_bgr=img, header_bgr=img), 2)
+
+        with mock.patch.object(loot.vision, "read_text", return_value="Available Loot:"):
+            fake_reader = mock.MagicMock()
+            fake_reader.readtext.return_value = [(None, "80X", 0.13)]
+            with mock.patch.object(loot.vision, "reader", return_value=fake_reader):
+                self.assertEqual(loot.detect_loot_multiplier(badge_bgr=img, header_bgr=img), 1)
+
+    def test_run_search_scales_minimum_loot_when_boost_active(self):
+        base1 = {"gold": 700_000, "elixir": 700_000, "dark": 2_000}
+        base2 = {"gold": 1_100_000, "elixir": 1_050_000, "dark": 4_000}
+        # Two identical reads per base for stability check
+        reads = [base1, base1, base2, base2]
+
+        with mock.patch.object(flow.points, "for_snip", return_value="Next point"), \
+             mock.patch.object(flow.detect, "find_snip", side_effect=lambda n: (True, 1.0) if n == flow.SEARCH_SNIP else (False, 0.0)), \
+             mock.patch.object(flow.device, "look", side_effect=lambda *a, **k: contextlib.nullcontext()), \
+             mock.patch.object(flow, "checkpoint", return_value=False), \
+             mock.patch.object(flow, "sleep"), \
+             mock.patch.object(flow.mouse, "zoom_out"), \
+             mock.patch.object(flow.verify, "click", return_value=True) as click_next, \
+             mock.patch.object(flow.history, "base_seen"), \
+             mock.patch.object(flow.log, "log"):
+            result = flow.run_search(
+                threading.Event(),
+                None,
+                {"gold": 500_000, "elixir": 500_000, "dark": 0},
+                "all",
+                lambda **_k: reads.pop(0),
+                mock.Mock(),
+                read_loot_multiplier=lambda: 2,
+            )
+
+        self.assertEqual(result, base2)
+        click_next.assert_called_once()
 
 
 if __name__ == "__main__":

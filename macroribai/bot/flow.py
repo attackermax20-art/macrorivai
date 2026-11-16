@@ -261,6 +261,13 @@ def loot_ok(values, mins, mode):
     return all(hits) if mode == "all" else any(hits)
 
 
+def _scale_mins(mins, multiplier):
+    """Multiply non-zero loot targets by an active loot boost (e.g. 2x Battle Bake)."""
+    if not multiplier or multiplier <= 1:
+        return mins
+    return {k: (v * multiplier if v else 0) for k, v in mins.items()}
+
+
 def fmt_stop(stop_at):
     """'G Max · E 22,000,000 · D -' for the log: the 'Stop when my loot reaches' targets of a run."""
     targets, _mode, *rest = stop_at
@@ -275,7 +282,7 @@ def fmt_loot(values):
                       for k in ("gold", "elixir", "dark"))
 
 
-def run_search(stop, pause, mins, mode, read_loot, show_loot, skip_first_base=False):
+def run_search(stop, pause, mins, mode, read_loot, show_loot, skip_first_base=False, read_loot_multiplier=None):
     """On the enemy base: read loot; good enough -> stop with 'Target found', else click Next.
 
     read_loot() -> {"gold", "elixir", "dark"} (int or None); show_loot(values) draws the HUD.
@@ -288,6 +295,7 @@ def run_search(stop, pause, mins, mode, read_loot, show_loot, skip_first_base=Fa
             log.log(f"No click point assigned to '{SEARCH_SNIP}' (Settings > Click Points)")
             return False
         last = None
+        last_mult = 1
         bases = 0
         first_base_skipped = False
         while True:
@@ -383,7 +391,20 @@ def run_search(stop, pause, mins, mode, read_loot, show_loot, skip_first_base=Fa
             history.base_seen()
             show_loot(values)
             log.log(f"Base {bases}: {fmt_loot(values)}")
-            if loot_ok(values, mins, mode):
+            mult = 1
+            if read_loot_multiplier is not None:
+                try:
+                    mult = max(1, int(read_loot_multiplier() or 1))
+                except Exception:
+                    mult = 1
+            target_mins = _scale_mins(mins, mult)
+            if mult != last_mult:
+                if mult > 1:
+                    log.log(f"{mult}x loot boost active - looking for {fmt_loot(target_mins)} ({mode})")
+                else:
+                    log.log(f"Loot boost ended - looking for {fmt_loot(target_mins)} ({mode})")
+                last_mult = mult
+            if loot_ok(values, target_mins, mode):
                 log.log("Target found!")
                 return values or True        # the base's loot (used by "don't auto end if ...")
             checkpoint(stop, pause)
@@ -902,7 +923,7 @@ def detect_stage(stop, pause=None, timeout=DETECT_TIMEOUT):
 
 def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, read_percent, on_target=None,
              read_home_loot=None, show_home_loot=None, stop_at=None, wall_gold=None, show_walls=None,
-             no_end=None, event_extra_troops=False):
+             no_end=None, event_extra_troops=False, read_loot_multiplier=None):
     """Keep attacking until Stop. Returns when stopped or when a screen can't be recognised.
 
     no_end = {"gold": n, ...}: when the base found has at least this much of any one, don't auto end."""
@@ -959,7 +980,7 @@ def run_loop(stop, pause, mins, mode, attack, end_pct, read_loot, show_loot, rea
                                       wall_gold=wall_gold, show_walls=show_walls):
                 return False
         found = run_search(stop, pause, mins, mode, read_loot, show_loot,
-                           skip_first_base=event_extra_troops)
+                           skip_first_base=event_extra_troops, read_loot_multiplier=read_loot_multiplier)
         if found is SEARCH_BATTLE:
             # The game can enter the battle screen before the Next button ever becomes visible.
             # Do not leave the selected attack idle while run_search waits only for Next.

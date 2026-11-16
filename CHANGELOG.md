@@ -9,14 +9,16 @@ full package is released, those entries are moved under that version and release
 ### 2026-11-16
 
 #### Changed
+- Added automatic **2x Loot Boost (Battle Bake)** target scaling across `macroribai/loot.py`, `macroribai/bot/flow.py`, and `main.py` (`detect_loot_multiplier()`, `read_enemy_loot_multiplier()`, `_scale_mins()`): when `"Loot Available 2x:"` or `2x` badges appear on the enemy search screen, non-zero target minimum loot values (`mins`) automatically scale by `2x` (or detected multiplier).
 - Updated `macroribai/treasure.py` and `macroribai/bot/flow.py` for Clash of Clans' updated Battle Bake / chest reward screens:
   - Added `_locate_button()` wider lower-center band + multi-scale matching (`BUTTON_BAND_REL`, `BAND_SCALE_MULTS`) and live matched-center clicking in `_continue()` and `collect()` so the shifted `Continue` button (`2x Battle Bake` / `Temporary Storage`) is detected and clicked reliably without re-snipping.
   - Added direct **`Tap!`** chest screen detection and recovery (`tap_visible()`, `tap_chest()`, `"treasure_tap"` stage in `STAGES` / `detect_stage()` / `do_stage()` / `_go_home()`) using a fast dark-vignette pre-filter + `"Tap!"` OCR check.
   - Added center-screen fallback clicking (`_tap_chest_once()`, `CHEST_CENTER_REL`) when no manual `Treasure_chest` click point is saved.
 
 #### Verified
+- Verified `loot.detect_loot_multiplier()` against the uploaded Battle Bake search screenshot (`Loot Available 2x:` / `2x` badges -> returns `2`).
 - Verified `treasure.tap_visible()`, `treasure.continue_visible()`, and `treasure._locate_button('Treasure_continue')` against both uploaded Clash of Clans update screenshots via mocked `device.grab`/`current_region`.
-- Ran `python -m py_compile macroribai/treasure.py macroribai/bot/flow.py tests/test_treasure_update.py` and `python -m unittest tests.test_treasure_update tests.test_os_popups tests.test_autostart_shutdown -v`: all 12 unit tests passed.
+- Ran `python -m py_compile main.py macroribai/loot.py macroribai/treasure.py macroribai/bot/flow.py tests/test_treasure_update.py` and `python -m unittest tests.test_treasure_update tests.test_os_popups tests.test_autostart_shutdown -v`: all 14 unit tests passed.
 
 ### 2026-11-15
 
