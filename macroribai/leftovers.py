@@ -172,6 +172,30 @@ def card_boxes_from_image(bgr, screen_box=(0, 0, 1, 1)):
 
     expected = max(36.0, (w / SLOTS) * 0.90)
     min_width, max_width = expected * 0.72, expected * 1.23
+    common_top = 0
+    common_bottom = h - 1
+
+    def longest_run_with_small_gaps(values, max_gap=2):
+        indices = np.flatnonzero(values)
+        if not indices.size:
+            return 0
+        current_start = previous = int(indices[0])
+        best = 1
+        for value in indices[1:]:
+            value = int(value)
+            if value - previous > max_gap + 1:
+                current_start = value
+            previous = value
+            best = max(best, previous - current_start + 1)
+        return best
+
+    bottom_band = edges[max(0, common_bottom - 14):common_bottom + 1]
+    bottom_columns = (bottom_band > 0).any(axis=0)
+
+    def has_solid_bottom(x0: int, x1: int) -> bool:
+        width = x1 - x0 + 1
+        return longest_run_with_small_gaps(bottom_columns[x0:x0 + width]) >= width * 0.68
+
     candidates = []
     for i, x0 in enumerate(lines):
         for x1 in lines[i + 1:]:
@@ -180,6 +204,8 @@ def card_boxes_from_image(bgr, screen_box=(0, 0, 1, 1)):
                 continue
             if width > max_width:
                 break
+            if not has_solid_bottom(x0, x1):
+                continue
             score = float(projection[x0] + projection[x1] - abs(width - expected) * 2.0)
             candidates.append((score, x0, x1))
     pairs = []
@@ -202,40 +228,16 @@ def card_boxes_from_image(bgr, screen_box=(0, 0, 1, 1)):
     refined = []
     for index, left in enumerate(starts):
         limit = starts[index + 1] - 4 if index + 1 < len(starts) else left + expected * 1.75
-        rights = [x for x in solid_lines if left + min_width <= x <= limit]
+        rights = [x for x in solid_lines if left + min_width <= x <= limit and has_solid_bottom(left, x)]
         refined.append((left, max(rights) if rights else pairs[index][1]))
     pairs = refined
 
-    common_top = 0
-    common_bottom = h - 1
-
-    def longest_run_with_small_gaps(values, max_gap=2):
-        indices = np.flatnonzero(values)
-        if not indices.size:
-            return 0
-        current_start = previous = int(indices[0])
-        best = 1
-        for value in indices[1:]:
-            value = int(value)
-            if value - previous > max_gap + 1:
-                current_start = value
-            previous = value
-            best = max(best, previous - current_start + 1)
-        return best
     sx, sy, _sw, _sh = screen_box
     found = []
     for x0, x1 in pairs:
         x, width = x0, x1 - x0 + 1
         crop = bgr[common_top:common_bottom + 1, x:x + width]
-        crop_edges = edges[common_top:common_bottom + 1, x:x + width]
-        bottom_band = crop_edges[max(0, crop_edges.shape[0] - 15):]
-        bottom_columns = (bottom_band > 0).any(axis=0)
-        solid_bottom = longest_run_with_small_gaps(bottom_columns)
-        # Real troop, siege, hero, and spell cards all have a solid lower
-        # frame. Empty deployment slots deliberately use a dashed outline.
-        # This remains stable across forest, snow, stadium, and other scenery.
-        occupied = solid_bottom >= width * 0.68
-        if crop.size and occupied:
+        if crop.size and has_solid_bottom(x0, x1):
             found.append((int(sx + x), int(sy + common_top), int(width),
                           int(common_bottom - common_top + 1)))
     return found

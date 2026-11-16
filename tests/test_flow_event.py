@@ -465,6 +465,45 @@ class SmartAttackPerimeterAndRetryTests(unittest.TestCase):
         # Hero selected once in Phase 3 + once for ability in Phase 5
         self.assertEqual(len(hero_taps), 2)
 
+    def test_filter_safe_points_falls_back_to_far_rim_on_max_red_zone_base(self):
+        import numpy as np
+        from macroribai import smart_attack
+
+        # Simulate a full-map maxed-out red zone covering everything inside diamond <= 1.08
+        img = np.full((1000, 1000, 3), (60, 160, 80), dtype=np.uint8)
+        yy, xx = np.mgrid[0:1000, 0:1000]
+        diamond = np.abs(xx / 1000.0 - 0.500) / 0.405 + np.abs(yy / 1000.0 - 0.445) / 0.490
+        img[diamond <= 1.07] = (30, 30, 220)
+
+        inner_pts = smart_attack.perimeter_points(region=(0, 0, 1000, 1000))
+        res = smart_attack.filter_safe_points(inner_pts, region=(0, 0, 1000, 1000), frame_bgr=img)
+        self.assertGreaterEqual(len(res), 8)
+        # All returned points must land outside the simulated maxed red zone
+        for px, py in res:
+            self.assertFalse(
+                smart_attack._has_red_tint(img[max(0, py - 6):py + 7, max(0, px - 6):px + 7]),
+                f"point {(px, py)} landed inside red zone",
+            )
+
+    def test_card_boxes_from_image_finds_cards_next_to_partial_dashed_slot(self):
+        import numpy as np
+        from macroribai import leftovers
+
+        # Build a 1080p-width troop bar with a partial empty slot at x=10..150 and a solid-bottom card at x=156..296
+        bar = np.zeros((160, 1650, 3), dtype=np.uint8)
+        # Slot 0: dashed bottom (fails 0.68 solid check), strong side borders
+        bar[10:150, 10:150] = (90, 90, 90)
+        bar[145:159, 20:40] = (200, 200, 200)
+        bar[10:150, 150:154] = (220, 220, 220)
+        # Card 1: solid bottom + side borders at x=156..296
+        bar[10:150, 156:296] = (180, 90, 200)
+        bar[152:157, 156:296] = (230, 230, 230)
+        bar[10:158, 156:160] = (230, 230, 230)
+        bar[10:158, 293:297] = (230, 230, 230)
+
+        boxes = leftovers.card_boxes_from_image(bar, (0, 0, 1650, 160))
+        self.assertTrue(any(bx >= 145 and bx <= 165 for bx, _by, _bw, _bh in boxes))
+
 
 if __name__ == "__main__":
     unittest.main()

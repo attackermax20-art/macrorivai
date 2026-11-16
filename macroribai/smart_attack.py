@@ -211,6 +211,28 @@ def _outer_edges() -> tuple[tuple[tuple[float, float], tuple[float, float]], ...
     )
 
 
+def _far_outer_edges() -> tuple[tuple[tuple[float, float], tuple[float, float]], ...]:
+    """Outermost forest/beach rim for max-size bases whose red border pushes all the way to the edge."""
+    return (
+        ((0.082, 0.415), (0.365, 0.045)),   # Top-Left far rim
+        ((0.635, 0.045), (0.918, 0.415)),   # Top-Right far rim
+        ((0.918, 0.475), (0.770, 0.665)),   # Bottom-Right far rim (clear of Overall Damage HUD)
+        ((0.230, 0.665), (0.082, 0.475)),   # Bottom-Left far rim (clear of Surrender HUD)
+    )
+
+
+def far_fallback_points(region=None) -> list[tuple[int, int]]:
+    """Outermost perimeter coordinates outside max-size red zones."""
+    reg = region or config.get("game_region")
+    if not reg:
+        return []
+    gx, gy, gw, gh = reg
+    pts = []
+    for edge in _far_outer_edges():
+        pts.extend(_interp_edge(gx, gy, gw, gh, *edge, 6))
+    return pts
+
+
 def _is_in_outer_grass_ring(rx: float, ry: float) -> bool:
     """True if normalized (rx, ry) sits outside the 42x42 red zone and above the troop bar."""
     diamond = abs(rx - 0.500) / 0.405 + abs(ry - 0.445) / 0.490
@@ -256,13 +278,13 @@ def safe_fallback_points(region=None) -> list[tuple[int, int]]:
 
 
 def _has_red_tint(bgr_crop: np.ndarray) -> bool:
-    """Return True if a local screen patch shows Clash of Clans' red no-deploy border."""
+    """Return True if a local screen patch shows Clash of Clans' red (solid or pale translucent) no-deploy border."""
     if bgr_crop is None or not getattr(bgr_crop, "size", 0):
         return False
     b = bgr_crop[..., 0].astype(np.int16)
     g = bgr_crop[..., 1].astype(np.int16)
     r = bgr_crop[..., 2].astype(np.int16)
-    red_mask = (r > 135) & ((r - g) > 30) & ((r - b) > 30)
+    red_mask = (r > 125) & ((r - g) > 18) & ((r - b) > 24)
     return bool(red_mask.mean() >= 0.06)
 
 
@@ -295,7 +317,13 @@ def filter_safe_points(
     fh, fw = frame_bgr.shape[:2]
     cx, cy = gx + int(0.500 * gw), gy + int(0.445 * gh)
     min_x, max_x = gx + 15, max(gx + 15, gx + gw - 15)
-    min_y, max_y = gy + int(gh * 0.035), max(gy + 15, gy + int(gh * 0.67))
+    min_y = gy + int(gh * 0.022)
+
+    def clamp_y(sx: int, sy: int) -> int:
+        # Middle bottom (0.22..0.76) reaches 0.70 cleanly; corners above Surrender/Damage HUD cap at 0.66.
+        rx = (sx - gx) / gw
+        bottom_cap = 0.70 if 0.22 <= rx <= 0.76 else 0.66
+        return max(min_y, min(gy + int(gh * bottom_cap), sy))
 
     def is_red_at(sx: int, sy: int) -> bool:
         rx, ry = sx - gx, sy - gy
@@ -315,17 +343,21 @@ def filter_safe_points(
         if dist < 1.0:
             continue
         ux, uy = dx / dist, dy / dist
-        for frac in (0.035, 0.060):
+        for frac in (0.025, 0.050, 0.078, 0.105):
             nx = max(min_x, min(max_x, int(round(px + ux * frac * gw))))
-            ny = max(min_y, min(max_y, int(round(py + uy * frac * gh))))
+            ny = clamp_y(nx, int(round(py + uy * frac * gh)))
             if (nx, ny) != (px, py) and not is_red_at(nx, ny):
                 safe.append((nx, ny))
                 break
 
+    if len(safe) < max(1, len(points) // 2) and len(points) >= 8:
+        for fx, fy in far_fallback_points(region=reg):
+            if not is_red_at(fx, fy) and (fx, fy) not in safe:
+                safe.append((fx, fy))
+
     if safe:
         return safe
-    fallback = safe_fallback_points(region=reg)
-    return fallback or points
+    return far_fallback_points(region=reg) or safe_fallback_points(region=reg) or points
 
 
 def _retry_points_for_pass(retry: int, region=None) -> tuple[str, list[tuple[int, int]]]:
@@ -334,17 +366,17 @@ def _retry_points_for_pass(retry: int, region=None) -> tuple[str, list[tuple[int
     if retry == 0:
         return "all 4 safe outer sides", safe_fallback_points(region=reg)
     if retry == 1:
-        pts = list(safe_fallback_points(region=reg))
+        pts = list(far_fallback_points(region=reg) or safe_fallback_points(region=reg))
         random.shuffle(pts)
-        return "all 4 safe outer sides (shuffled)", pts
+        return "outermost forest & beach rim (shuffled)", pts
     if not reg or len(reg) != 4:
         return "outer 4 corners & beach edges", []
     gx, gy, gw, gh = reg
     corners = []
-    for edge in _outer_edges():
+    for edge in _far_outer_edges():
         corners.extend(_interp_edge(gx, gy, gw, gh, *edge, 8))
     random.shuffle(corners)
-    return "outer 4 corners & beach edges", corners
+    return "outermost 4 corners & beach edges", corners
 
 
 def core_points(region=None) -> list[tuple[int, int]]:
@@ -453,15 +485,18 @@ def _deploy_uncounted_card(
     check: Callable,
     taps: int = 3,
     select_wait: float = 0.16,
+    filter_red: bool = False,
 ):
     """Select an uncounted card (Siege, Hero, or fallback unit) and tap safe spots."""
     if not spots:
-        return
-    chosen = random.sample(spots, min(taps, len(spots)))
+        return spots
     check()
     _tap(center, hold=0.05)
     time.sleep(select_wait)
+    active = (filter_safe_points(spots) or spots) if filter_red else spots
+    chosen = random.sample(active, min(taps, len(active)))
     _drop_spread_spots(chosen, check)
+    return active
 
 
 def _cast_spells(spells_list: list[dict], core_pts: list[tuple[int, int]], check: Callable):
@@ -496,10 +531,14 @@ def run(stop, pause, preset_name=SMART_SURROUND, check=None) -> bool:
         style = "one_side"
 
     log.log(f"Smart Auto-Deploy: analyzing troop bar ({style} mode)...")
-    time.sleep(0.4)
+    time.sleep(0.55)
     check()
 
     classified = classify_bar()
+    if not classified["troops"]:
+        time.sleep(0.35)
+        check()
+        classified = classify_bar()
     troops = classified["troops"]
     siege = classified["siege"]
     heroes = classified["heroes"]
@@ -547,20 +586,23 @@ def run(stop, pause, preset_name=SMART_SURROUND, check=None) -> bool:
         )
         time.sleep(0.1)
 
-    # Phase 3: Deploy Heroes on random safe outer spots (3 spread taps each for reliability)
+    # Phase 3: Deploy Heroes on random safe outer spots (5 spread taps on live red-filtered spots for max bases)
     if heroes:
         log.log(f"Deploying {len(heroes)} Hero(es)...")
-        hero_spots = filter_safe_points(safe_pts or verified_pts or pts) or safe_pts or verified_pts or pts
+        hero_spots = verified_pts or safe_pts or pts
         if hero_spots:
-            for hero in heroes:
-                spots = random.sample(hero_spots, min(3, len(hero_spots)))
-                _deploy_uncounted_card(
+            for idx, hero in enumerate(heroes):
+                spots = random.sample(hero_spots, min(5, len(hero_spots))) if idx > 0 else hero_spots
+                active = _deploy_uncounted_card(
                     hero["center"],
                     spots,
                     check,
-                    taps=len(spots),
+                    taps=min(5, len(spots)),
                     select_wait=0.16,
+                    filter_red=(idx == 0 and verified_pts is None),
                 )
+                if idx == 0 and active:
+                    hero_spots = active
                 time.sleep(0.12)
 
     # Phase 3b: Verify troop bar and retry any remaining troops, siege, or heroes across 3 safe zones
@@ -601,16 +643,19 @@ def run(stop, pause, preset_name=SMART_SURROUND, check=None) -> bool:
                 deploy_card_units(troop, retry_pts, check, use_multi_touch=False)
                 time.sleep(0.1)
         if rem_uncounted:
-            safe_retry = filter_safe_points(retry_pts) or retry_pts
+            retry_pool = retry_pts or safe_pts or pts
             log.log(f"Smart Auto-Deploy retry {retry + 1}/3: {len(rem_uncounted)} undeployed unit card(s) still active - dropping on {zone_label}...")
-            for u_card in rem_uncounted:
-                _deploy_uncounted_card(
+            for u_idx, u_card in enumerate(rem_uncounted):
+                active = _deploy_uncounted_card(
                     u_card["center"],
-                    safe_retry,
+                    retry_pool,
                     check,
-                    taps=min(3, len(safe_retry)) if safe_retry else 0,
-                    select_wait=0.12,
+                    taps=min(5, len(retry_pool)) if retry_pool else 0,
+                    select_wait=0.14,
+                    filter_red=(u_idx == 0),
                 )
+                if u_idx == 0 and active:
+                    retry_pool = active
                 if u_card.get("slot") == siege_slot:
                     siege_locked = True
                 time.sleep(0.1)
