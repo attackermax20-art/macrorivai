@@ -43,6 +43,7 @@ class Release:
     sha256: str
     size: int
     notes: str = ""
+    changelog: tuple[tuple[str, str], ...] = ()
 
     @property
     def filename(self):
@@ -52,6 +53,33 @@ class Release:
     def download_url(self):
         """Return the preferred mirror for compatibility with older callers."""
         return self.download_urls[0]
+
+    def notes_for(self, installed_version):
+        """Return release notes covering all versions newer than `installed_version`."""
+        if not self.changelog:
+            return self.notes
+        try:
+            installed_t = version_tuple(str(installed_version or "").strip().lstrip("v"))
+            latest_t = version_tuple(self.version)
+        except ValueError:
+            return self.notes
+        entries = []
+        seen = set()
+        for ver, text in self.changelog:
+            ver_t = version_tuple(ver)
+            if installed_t < ver_t <= latest_t and ver not in seen:
+                entries.append((ver_t, ver, text))
+                seen.add(ver)
+        if self.version not in seen and self.notes:
+            entries.append((latest_t, self.version, self.notes))
+        if not entries:
+            return self.notes
+        entries.sort(key=lambda item: item[0], reverse=True)
+        if len(entries) == 1:
+            return entries[0][2]
+        sections = [f"v{ver}:\n{text}" for _ver_t, ver, text in entries]
+        installed_label = ".".join(str(part) for part in installed_t)
+        return f"What's new since v{installed_label}:\n\n" + "\n\n".join(sections)
 
 
 def current_version():
@@ -108,7 +136,22 @@ def parse_manifest(data):
     notes = str(data.get("notes", "")).strip()
     if not notes:
         raise ValueError("update description is missing")
-    return Release(version, urls, digest, size, notes)
+    raw_changelog = data.get("changelog")
+    changelog = ()
+    if raw_changelog is not None:
+        if not isinstance(raw_changelog, dict):
+            raise ValueError("update changelog must be an object")
+        parsed_entries = []
+        for raw_ver, raw_text in raw_changelog.items():
+            ver = str(raw_ver).strip().lstrip("v")
+            ver_t = version_tuple(ver)
+            text = str(raw_text or "").strip()
+            if not text:
+                raise ValueError(f"changelog notes missing for v{ver}")
+            parsed_entries.append((ver_t, ver, text))
+        parsed_entries.sort(key=lambda item: item[0], reverse=True)
+        changelog = tuple((ver, text) for _ver_t, ver, text in parsed_entries)
+    return Release(version, urls, digest, size, notes, changelog)
 
 
 def _fetch_release_url(url, timeout):
@@ -314,7 +357,8 @@ class UpdateManager:
         if verify_installer(cached, release):
             self._offer_install(release, cached)
             return
-        notes = f"\n\n{release.notes}" if release.notes else ""
+        notes_text = release.notes_for(current_version())
+        notes = f"\n\n{notes_text}" if notes_text else ""
         if not messagebox.askyesno(
                 "Macroribai update",
                 f"Macroribai {release.version} is available.{notes}\n\nDownload it now?\n"

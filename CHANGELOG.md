@@ -6,6 +6,14 @@ full package is released, those entries are moved under that version and release
 
 ## Unreleased
 
+### 2026-11-16
+
+#### Added
+- Added version-aware update notes in `macroribai/app_update.py` (`Release.changelog`, `Release.notes_for()`, `parse_manifest()`, `UpdateManager._offer_download()`): when `latest.json` includes an optional `"changelog": {"X.Y.Z": "..."}` map, users skipping intermediate releases automatically see the combined changelog for every missed version above their installed `VERSION` (e.g. `v1.1.3` updating directly to `v1.2.1` sees both `v1.2.1` and `v1.2.0` notes), while staying backwards-compatible with plain `"notes"` manifests.
+
+#### Verified
+- Ran `python -m py_compile macroribai/app_update.py tests/test_app_update.py` and `python -m unittest tests.test_app_update tests.test_updater tests.test_autostart_shutdown tests.test_flow_event.SmartAttackPerimeterAndRetryTests tests.test_leftovers tests.test_treasure_update tests.test_os_popups -v`: all 73 unit tests passed (including 4 new version-aware changelog tests in `tests/test_app_update.py`).
+
 ## Macroribai v1.2.0 — 2026-11-16
 
 - Release artifact: `Macroribai-Update-v1.2.0.exe`

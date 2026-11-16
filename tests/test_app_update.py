@@ -201,6 +201,70 @@ class AppUpdateTests(unittest.TestCase):
             root.run_next()
             asked.assert_called_once()
 
+    def test_notes_for_shows_all_missed_versions_since_installed_version(self):
+        data = manifest_for(version="1.2.1")
+        data["notes"] = "• Fixed rare troop deploy bug."
+        data["changelog"] = {
+            "1.1.3": "• Event troops mode.",
+            "1.2.0": "• Added Smart Auto-Deploy and 2x Battle Bake.",
+            "1.2.1": "• Fixed rare troop deploy bug.",
+        }
+        release = app_update.parse_manifest(data)
+
+        from_113 = release.notes_for("1.1.3")
+        self.assertIn("What's new since v1.1.3:", from_113)
+        self.assertIn("v1.2.1:\n• Fixed rare troop deploy bug.", from_113)
+        self.assertIn("v1.2.0:\n• Added Smart Auto-Deploy and 2x Battle Bake.", from_113)
+        self.assertNotIn("Event troops mode.", from_113)
+        self.assertLess(from_113.index("v1.2.1:"), from_113.index("v1.2.0:"))
+
+        from_120 = release.notes_for("1.2.0")
+        self.assertEqual("• Fixed rare troop deploy bug.", from_120)
+
+    def test_notes_for_includes_latest_notes_when_omitted_from_changelog_map(self):
+        data = manifest_for(version="1.2.1")
+        data["notes"] = "• Latest patch."
+        data["changelog"] = {"1.2.0": "• Earlier feature release."}
+        release = app_update.parse_manifest(data)
+
+        combined = release.notes_for("1.1.3")
+        self.assertIn("v1.2.1:\n• Latest patch.", combined)
+        self.assertIn("v1.2.0:\n• Earlier feature release.", combined)
+
+    def test_offer_download_uses_version_filtered_notes_in_prompt(self):
+        data = manifest_for(version="1.2.1")
+        data["notes"] = "• v1.2.1 hotfix"
+        data["changelog"] = {
+            "1.2.0": "• v1.2.0 big update",
+            "1.2.1": "• v1.2.1 hotfix",
+        }
+        release = app_update.parse_manifest(data)
+        manager = app_update.UpdateManager(FakeRoot())
+
+        with mock.patch.object(app_update, "current_version", return_value="1.1.3"), \
+             mock.patch.object(app_update, "verify_installer", return_value=False), \
+             mock.patch.object(app_update.messagebox, "askyesno", return_value=False) as asked:
+            manager._offer_download(release)
+
+        asked.assert_called_once()
+        prompt_text = asked.call_args.args[1]
+        self.assertIn("v1.2.1:", prompt_text)
+        self.assertIn("v1.2.0:", prompt_text)
+
+    def test_manifest_rejects_invalid_changelog_entries(self):
+        data = manifest_for(version="1.2.1")
+        data["changelog"] = ["not-a-dict"]
+        with self.assertRaises(ValueError):
+            app_update.parse_manifest(data)
+
+        data["changelog"] = {"1.2": "• missing patch"}
+        with self.assertRaises(ValueError):
+            app_update.parse_manifest(data)
+
+        data["changelog"] = {"1.2.0": "   "}
+        with self.assertRaises(ValueError):
+            app_update.parse_manifest(data)
+
 
 if __name__ == "__main__":
     unittest.main()
