@@ -1,11 +1,11 @@
 {
-  "version": "1.1.3",
-  "download_url": "https://www.dropbox.com/scl/fi/rt630dxvsln9fq258v0tp/Macroribai-Update-v1.1.3.exe?rlkey=yq5q7n8fzt56zwuni7sy06fpy&st=b1b40o2p&dl=1",
+  "version": "1.2.0",
+  "download_url": "https://www.dropbox.com/scl/fi/9d19pomrr23n84l9xph66/Macroribai-Update-v1.2.0.exe?rlkey=h7hsfs81iwqxn0mqeyfcynwbf&st=cv3c7wbm&dl=1",
   "download_urls": [
-    "https://www.dropbox.com/scl/fi/rt630dxvsln9fq258v0tp/Macroribai-Update-v1.1.3.exe?rlkey=yq5q7n8fzt56zwuni7sy06fpy&st=b1b40o2p&dl=1"
+    "https://www.dropbox.com/scl/fi/9d19pomrr23n84l9xph66/Macroribai-Update-v1.2.0.exe?rlkey=h7hsfs81iwqxn0mqeyfcynwbf&st=cv3c7wbm&dl=1"
   ],
-  "sha256": "d55fcbd995aa48d1a3064932686427b2edca320c232575e06d8edefd343fe4d8",
-  "size": 97667090,
-  "notes": "What's new:\n• Added Event troops / Deploy leftover troops mode with first-base skip and shifted recorded troop slots.\n• After replay, remaining numbered troop cards before the heroes are detected, deployed, and verified automatically.\n• Added a Debug multi-point recorder for choosing many safe leftover deployment spots.\n• Leftover troops deploy at random saved spots in fast batches of four, then rescan and retry only the remaining count.\n• Auto-end now waits until leftover deployment and verification are complete before surrendering.\n• Loot scanning and enemy-base zoom-out now run together, while attack playback waits for zoom completion.\n• Improved dynamic troop-card detection across changing layouts, spacing, scenery, ADB, and resized emulator windows.\n• Includes wall-upgrade, screen-detection, input reliability, installer cleanup, and update-checking fixes.",
-  "published_at": "2026-11-10"
+  "sha256": "4d313e0d1f69d4e7cb2012d56f6dcd223ac8d38e0fcf75c764529bd4331c112e",
+  "size": 97684730,
+  "notes": "What's new:\n• Added Smart Auto-Deploy (4-Sides Surround) — attack without recordings, with red-zone avoidance, retries, Siege/Hero handling, and core spells.\n• Added automatic 2x minimum loot scaling during Battle Bake boosts and fixed shifted loot scanning.\n• Updated reward handling for Tap!, Continue, and Star Bonus Claim screens.\n• Added automatic LDPlayer detection, independent Multi-LDPlayer settings, and Windows Security Alert auto-dismissal.\n• Added 1-click Restart on the Floating Controller, 12s stalled-battle surrender, and an interactive onboarding tutorial.\n• Improved wall-upgrade accuracy, recording/ADB stability, and redesigned the update installer UI.",
+  "published_at": "2026-11-16"
 }
