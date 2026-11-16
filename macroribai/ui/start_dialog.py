@@ -115,6 +115,24 @@ def _loot_icons(size=26):
     return out
 
 
+def fit_dialog_bounds(screen_w, screen_h, req_body_w, req_body_h, chrome_h, scale=1.0):
+    """Compute logical (width, height) for the scrollable body so Start fits inside small laptop screens."""
+    scale = max(0.5, float(scale or 1.0))
+    usable_w = max(320, int(screen_w) - 36)
+    usable_h = max(320, int(screen_h) - 64)
+    max_body_px = max(140, usable_h - max(0, int(chrome_h)))
+    body_px = min(max(140, int(req_body_h)), max_body_px)
+    body_w_px = min(max(300, int(req_body_w)), max(280, usable_w - 48))
+    return (max(260, int(round(body_w_px / scale))), max(120, int(round(body_px / scale))))
+
+
+def clamp_window_position(x, y, win_w, win_h, screen_w, screen_h, bottom_margin=48):
+    """Keep a floating window inside the visible screen work area."""
+    max_x = max(8, int(screen_w) - int(win_w) - 8)
+    max_y = max(8, int(screen_h) - int(win_h) - int(bottom_margin))
+    return (max(8, min(int(x), max_x)), max(8, min(int(y), max_y)))
+
+
 class StartDialog(ctk.CTkToplevel):
     def __init__(self, master, on_start):
         """Settings for the bot that owns this chathead."""
@@ -158,8 +176,11 @@ class StartDialog(ctk.CTkToplevel):
 
         self._icons = _loot_icons()
         self.entries = {}
-        body = ctk.CTkFrame(card, fg_color="transparent")
-        body.pack(fill="x", padx=18, pady=(4, 0))
+        body = ctk.CTkScrollableFrame(card, fg_color="transparent",
+                                      scrollbar_button_color="#d1d5db", scrollbar_button_hover_color="#b8bec6")
+        body.pack(fill="both", expand=True, padx=14, pady=(4, 0))
+        self._head = head
+        self._body = body
 
         # Input mode belongs to this chathead.  Keeping it in the Play window lets every
         # bot (including extra LDPlayer chatheads) choose ADB or Screen + Mouse at start.
@@ -390,6 +411,7 @@ class StartDialog(ctk.CTkToplevel):
         # actions
         btns = ctk.CTkFrame(card, fg_color="transparent")
         btns.pack(fill="x", padx=14, pady=(14, 16))
+        self._btns = btns
         ctk.CTkButton(btns, text="Cancel", width=100, height=40, corner_radius=10, fg_color="transparent",
                       border_width=1, border_color="#d6dbe1", text_color=TEXT, hover_color="#eef2f5",
                       font=ctk.CTkFont("Segoe UI", 13), command=self.destroy).pack(side="left", padx=4)
@@ -409,12 +431,29 @@ class StartDialog(ctk.CTkToplevel):
         self.after(50, self._center)
 
     # ---------- window ----------
-    def _center(self):
+    def _fit_to_screen(self, recenter=False):
+        if not hasattr(self, "_body"):
+            return
         self.update_idletasks()
-        w, h = self.winfo_width(), self.winfo_height()
-        x = (self.winfo_screenwidth() - w) // 2
-        y = (self.winfo_screenheight() - h) // 3
+        scale = ctk.ScalingTracker.get_widget_scaling(self)
+        screen_w, screen_h = self.winfo_screenwidth(), self.winfo_screenheight()
+        chrome_h = self._head.winfo_reqheight() + self._btns.winfo_reqheight() + int(round(60 * scale))
+        req_w = max(self._body.winfo_reqwidth(), int(round(370 * scale)))
+        req_h = self._body.winfo_reqheight()
+        logical_w, logical_h = fit_dialog_bounds(screen_w, screen_h, req_w, req_h, chrome_h, scale=scale)
+        self._body.configure(width=logical_w, height=logical_h)
+        self.update_idletasks()
+        w, h = self.winfo_reqwidth(), self.winfo_reqheight()
+        if recenter:
+            x = (screen_w - w) // 2
+            y = (screen_h - h) // 3
+        else:
+            x, y = self.winfo_x(), self.winfo_y()
+        x, y = clamp_window_position(x, y, w, h, screen_w, screen_h)
         self.geometry(f"+{x}+{y}")
+
+    def _center(self):
+        self._fit_to_screen(recenter=True)
         self.focus_force()
         first = self.entries["min_gold"]
         first.focus_set()
@@ -704,6 +743,8 @@ class StartDialog(ctk.CTkToplevel):
                 extra.pack(fill="x", pady=(6, 0))
             else:
                 extra.pack_forget()
+        if self.winfo_viewable():
+            self._fit_to_screen(recenter=False)
 
     def _preset_chosen(self, value):
         current = config.get("start_preset")

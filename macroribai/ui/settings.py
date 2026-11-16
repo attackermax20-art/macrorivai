@@ -237,8 +237,14 @@ class SettingsWindow(ctk.CTkToplevel):
                            if not (config.get("hide_snips") and p in ("Snips", "Click Points")))
         self.title("Macroribai — Settings")
         self.overrideredirect(True)      # no title bar; our own close button instead
-        w, h = 880, 620
-        self.geometry(f"{w}x{h}+{(self.winfo_screenwidth() - w) // 2}+{(self.winfo_screenheight() - h) // 3}")
+        scale = max(0.5, float(ctk.ScalingTracker.get_widget_scaling(self) or 1.0))
+        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+        w = min(880, max(540, int((sw - 24) / scale)))
+        h = min(620, max(420, int((sh - 60) / scale)))
+        px_w, px_h = int(w * scale), int(h * scale)
+        x = max(8, (sw - px_w) // 2)
+        y = max(8, min((sh - px_h) // 3, max(8, sh - px_h - 48)))
+        self.geometry(f"{w}x{h}+{x}+{y}")
         self.configure(fg_color=CONTENT_BG)
         self.attributes("-alpha", 0.92)  # slightly see-through
         self.attributes("-topmost", True)  # always on top
