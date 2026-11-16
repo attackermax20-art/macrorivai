@@ -52,6 +52,18 @@ def add_tree(z, src, dst):
             z.write(full, os.path.join("Macroribai", dst, os.path.relpath(full, src)))
 
 
+GENERIC_BAT = (
+    '@echo off\r\n'
+    'cd /d "%~dp0"\r\n'
+    'if not exist "venv\\Scripts\\pythonw.exe" (\r\n'
+    '  echo Run Setup.bat first.\r\n'
+    '  pause\r\n'
+    '  exit /b 1\r\n'
+    ')\r\n'
+    'start "" "venv\\Scripts\\pythonw.exe" main.py\r\n'
+)
+
+
 def main():
     with open(os.path.join(ROOT, "macroribai_settings.json"), encoding="utf-8") as f:
         mine = json.load(f)
@@ -60,10 +72,11 @@ def main():
     if os.path.exists(OUT):
         os.remove(OUT)
     with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as z:
-        for name in ("main.py", "requirements.txt", "VERSION", "Setup.bat", "Macroribai.bat", "debug_tutorial.py", "debug_tutorial.bat"):
+        for name in ("main.py", "requirements.txt", "VERSION", "Setup.bat", "debug_tutorial.py", "debug_tutorial.bat"):
             p = os.path.join(ROOT, name)
             if os.path.exists(p):
                 z.write(p, os.path.join("Macroribai", name))
+        z.writestr("Macroribai/Macroribai.bat", GENERIC_BAT)
         add_tree(z, os.path.join(ROOT, "macroribai"), "macroribai")
         add_tree(z, os.path.join(ROOT, "docs"), "docs")
         add_tree(z, os.path.join(config.get("attacks_dir"), ATTACK), os.path.join("attacks", ATTACK))

@@ -78,18 +78,16 @@ Type: files; Name: "{app}\install.ok"
 
 [Code]
 const
-  EstTotalKB = 350000;     // about what pip downloads in total (the wheels)
   cTeal = $B8B812;
-  cGray = $808080;
-  cDark = $37291F;
+  cGray = $606060;
+  cDark = $202020;
   cGreen = $509D2E;
 
 var
   Running, Finished, UserCancelled: Boolean;
   StageTick: Integer;
-  lblPct, lblStep, lblInfo: TNewStaticText;
-  vDown, vSpeed, vLeft, vElapsed, vTotal, vDisk: TNewStaticText;
-  StepLbl: array[0..3] of TNewStaticText;
+  lblStatus, lblFile, lblPct: TNewStaticText;
+  lblDownVal, lblSpeedVal, lblLeftVal, lblElapsedVal: TNewStaticText;
   Bar: TNewProgressBar;
 
 function IsTestMode: Boolean;
@@ -108,12 +106,6 @@ begin
   if Bold then
     Result.Font.Style := [fsBold];
   Result.Font.Color := Col;
-end;
-
-function MakeStat(L, T: Integer; Head: String): TNewStaticText;
-begin
-  MakeLabel(L, T, Head, 8, False, cGray);
-  Result := MakeLabel(L, T + ScaleY(14), '-', 10, True, cDark);
 end;
 
 function AppReady: Boolean;
@@ -248,7 +240,36 @@ begin
   if KB >= 1048576 then
     Result := IntToStr(KB div 1048576) + '.' + IntToStr((KB mod 1048576) * 10 div 1048576) + ' GB'
   else
-    Result := IntToStr(KB div 1024) + ' MB';
+    Result := IntToStr(KB div 1024) + '.' + IntToStr((KB mod 1024) * 10 div 1024) + ' MB';
+end;
+
+function FormatSpeed(KB: Integer): String;
+begin
+  if KB <= 0 then
+    Result := '-'
+  else if KB >= 1024 then
+    Result := IntToStr(KB div 1024) + '.' + IntToStr((KB mod 1024) * 10 div 1024) + ' MB/s'
+  else
+    Result := IntToStr(KB) + ' KB/s';
+end;
+
+function FormatTime(Secs: Integer): String;
+begin
+  if Secs <= 0 then
+    Result := '-'
+  else if Secs < 5 then
+    Result := 'a few seconds'
+  else if Secs < 60 then
+    Result := IntToStr(Secs) + ' seconds'
+  else if Secs < 3600 then
+    Result := IntToStr(Secs div 60) + ' min ' + IntToStr(Secs mod 60) + ' sec'
+  else
+    Result := IntToStr(Secs div 3600) + ' hr ' + IntToStr((Secs mod 3600) div 60) + ' min';
+end;
+
+function FormatElapsed(Secs: Integer): String;
+begin
+  Result := TwoDigits(Secs div 60) + ':' + TwoDigits(Secs mod 60);
 end;
 
 procedure KillInstall;
@@ -279,76 +300,71 @@ end;
 
 procedure BuildDashboard;
 var
-  W, i: Integer;
+  W, Col1, Col2, RowY, SpacingY: Integer;
+  isUp: Boolean;
 begin
   W := WizardForm.InstallingPage.ClientWidth;
   WizardForm.StatusLabel.Visible := False;
   WizardForm.FilenameLabel.Visible := False;
   WizardForm.ProgressGauge.Visible := False;
-  WizardForm.PageNameLabel.Caption := 'Installing Macroribai';
-  WizardForm.PageDescriptionLabel.Caption := 'Please keep this window open. You can cancel any time.';
-  lblPct := MakeLabel(0, 0, '0%', 26, True, cTeal);
-  lblStep := MakeLabel(ScaleX(110), ScaleY(14), 'Starting...', 10, True, cDark);
+
+  isUp := FileExists(ExpandConstant('{app}\VERSION')) or
+          FileExists(ExpandConstant('{app}\venv\Scripts\python.exe'));
+  if isUp then
+  begin
+    WizardForm.PageNameLabel.Caption := 'Updating Macroribai';
+    WizardForm.PageDescriptionLabel.Caption := 'Please wait while Setup updates Macroribai on your computer.';
+  end
+  else
+  begin
+    WizardForm.PageNameLabel.Caption := 'Installing Macroribai';
+    WizardForm.PageDescriptionLabel.Caption := 'Please wait while Setup installs Macroribai on your computer.';
+  end;
+
+  lblStatus := MakeLabel(0, ScaleY(8), 'Preparing...', 9, True, cDark);
+  lblFile := MakeLabel(0, ScaleY(30), 'Starting background setup...', 8, False, cGray);
+
   Bar := TNewProgressBar.Create(WizardForm);
   Bar.Parent := WizardForm.InstallingPage;
   Bar.Left := 0;
-  Bar.Top := ScaleY(52);
-  Bar.Width := W;
-  Bar.Height := ScaleY(18);
+  Bar.Top := ScaleY(54);
+  Bar.Width := W - ScaleX(52);
+  Bar.Height := ScaleY(20);
   Bar.Min := 0;
   Bar.Max := 100;
-  for i := 0 to 3 do
-    StepLbl[i] := MakeLabel(0, ScaleY(82) + i * ScaleY(20), '', 9, False, cGray);
-  vDown := MakeStat(0, ScaleY(176), 'DOWNLOADED');
-  vSpeed := MakeStat(W div 3, ScaleY(176), 'SPEED');
-  vLeft := MakeStat((W div 3) * 2, ScaleY(176), 'TIME LEFT (download)');
-  vElapsed := MakeStat(0, ScaleY(222), 'TIME ELAPSED');
-  vTotal := MakeStat(W div 3, ScaleY(222), 'TOTAL DOWNLOAD');
-  vDisk := MakeStat((W div 3) * 2, ScaleY(222), 'DISK SPACE');
-  lblInfo := MakeLabel(0, ScaleY(272), '', 8, False, cGray);
-end;
+  Bar.Position := 0;
 
-procedure ShowSteps(Cur: Integer; AllDone: Boolean);
-var
-  i: Integer;
-  names: array[0..3] of String;
-begin
-  names[0] := 'Python';
-  names[1] := 'App environment';
-  names[2] := 'Download the libraries';
-  names[3] := 'Install the libraries';
-  for i := 0 to 3 do
-  begin
-    if AllDone or (i + 1 < Cur) then
-    begin
-      StepLbl[i].Caption := '[ OK ]   ' + names[i];
-      StepLbl[i].Font.Color := cGreen;
-      StepLbl[i].Font.Style := [];
-    end
-    else if i + 1 = Cur then
-    begin
-      StepLbl[i].Caption := '[  >>  ]   ' + names[i];
-      StepLbl[i].Font.Color := cTeal;
-      StepLbl[i].Font.Style := [fsBold];
-    end
-    else
-    begin
-      StepLbl[i].Caption := '[      ]   ' + names[i];
-      StepLbl[i].Font.Color := cGray;
-      StepLbl[i].Font.Style := [];
-    end;
-  end;
+  lblPct := MakeLabel(W - ScaleX(46), ScaleY(56), '0%', 9, True, cTeal);
+
+  Col1 := 0;
+  Col2 := ScaleX(150);
+  RowY := ScaleY(92);
+  SpacingY := ScaleY(22);
+
+  MakeLabel(Col1, RowY, 'Downloaded:', 8, False, cGray);
+  lblDownVal := MakeLabel(Col2, RowY, '-', 8, True, cDark);
+
+  MakeLabel(Col1, RowY + SpacingY, 'Transfer speed:', 8, False, cGray);
+  lblSpeedVal := MakeLabel(Col2, RowY + SpacingY, '-', 8, True, cDark);
+
+  MakeLabel(Col1, RowY + SpacingY * 2, 'Estimated time left:', 8, False, cGray);
+  lblLeftVal := MakeLabel(Col2, RowY + SpacingY * 2, '-', 8, True, cDark);
+
+  MakeLabel(Col1, RowY + SpacingY * 3, 'Time elapsed:', 8, False, cGray);
+  lblElapsedVal := MakeLabel(Col2, RowY + SpacingY * 3, '00:00', 8, False, cDark);
 end;
 
 procedure InstallLibraries;
 var
-  rc, pct, step, secs, i, t0, st3, p, doneKB, totalKB, cachedKB, dlDoneKB, lastDlKB, curKB, netKB, speedKB, leftSecs: Integer;
-  app, log, done, last: String;
+  rc, pct, secs, i, t0, sampleT, elapsed: Integer;
+  curKB: Integer;
+  sampleBytes, curTotalBytes, curFileDoneBytes, curFileTotalBytes, diffBytes: Int64;
+  liveSpeedKB, leftSecs: Integer;
+  app, log, done, last, curWheel, prog: String;
   L: TArrayOfString;
-  prog: String;
-  dn: Int64;
-  inProgress: Boolean;
-  FreeB, TotalB: Int64;
+  p, p2: Integer;
+  dn, tot: Int64;
+  isUp: Boolean;
 begin
   app := ExpandConstant('{app}');
   log := app + '\install.log';
@@ -357,123 +373,202 @@ begin
   DeleteFile(done);
   DeleteFile(app + '\install.ok');
   BuildDashboard;
-  if GetSpaceOnDisk64(ExtractFileDrive(app), FreeB, TotalB) then
-    vDisk.Caption := 'needs 1.3 GB  (free: ' + IntToStr(FreeB div 1073741824) + ' GB)'
-  else
-    vDisk.Caption := 'needs 1.3 GB';
-  vTotal.Caption := 'about ' + FmtMB(EstTotalKB);
+
+  isUp := FileExists(app + '\VERSION') or FileExists(app + '\venv\Scripts\python.exe');
+
   WizardForm.CancelButton.Visible := True;
   WizardForm.CancelButton.Enabled := True;
   Running := True;
   t0 := NowSecs;
+  sampleT := t0;
+  sampleBytes := 0;
+  liveSpeedKB := 0;
   StageTick := -1;
-  st3 := -1;
+
   Exec(ExpandConstant('{cmd}'), '/c ""' + app + '\Setup.bat" auto > "' + log + '" 2>&1 & echo x > "' + done + '""',
     app, SW_HIDE, ewNoWait, rc);
   try
     while (not FileExists(done)) and (not UserCancelled) do
     begin
       pct := 2;
-      step := 1;
       last := '';
+      curWheel := '';
+      curFileDoneBytes := 0;
+      curFileTotalBytes := 0;
+
       if ReadLog(log, L) then
       begin
         last := LastLine(L);
+
+        // Stage 1: Python detection
+        if isUp then
+          lblStatus.Caption := 'Updating Macroribai...'
+        else
+          lblStatus.Caption := 'Locating Python 3.10...';
+        lblFile.Caption := 'Checking Python runtime';
+        pct := 5;
+
+        // Stage 2: Environment setup
         if CountContaining(L, 'Python: ') > 0 then
         begin
-          pct := 6;
-          step := 2;
+          if isUp then
+            lblStatus.Caption := 'Checking application environment...'
+          else
+            lblStatus.Caption := 'Setting up application environment...';
+          lblFile.Caption := 'Preparing virtual environment';
+          pct := 15;
         end;
-        if CountContaining(L, 'Installing the libraries') > 0 then
+
+        // Stage 3: Libraries / Pip
+        if (CountContaining(L, 'Installing the libraries') > 0) or
+           (CountContaining(L, 'Installing from the bundled offline') > 0) then
         begin
-          step := 3;
-          if st3 < 0 then
-            st3 := NowSecs;
-          cachedKB := 0;
-          dlDoneKB := 0;
-          lastDlKB := 0;
-          for i := 0 to GetArrayLength(L) - 1 do
-            if (Pos('metadata', L[i]) = 0) and (Pos('(', L[i]) > 0) then
+          curKB := 0;
+          for i := GetArrayLength(L) - 1 downto 0 do
+          begin
+            if (Pos('metadata', L[i]) = 0) and (Pos('Downloading ', L[i]) = 1) and (Pos('(', L[i]) > 0) then
             begin
-              if Pos('Using cached ', L[i]) = 1 then
-                cachedKB := cachedKB + WheelKB(L[i])
-              else if Pos('Downloading ', L[i]) = 1 then
-              begin
-                dlDoneKB := dlDoneKB + lastDlKB;
-                lastDlKB := WheelKB(L[i]);
-              end;
+              p2 := Pos(' (', L[i]);
+              if p2 > 13 then
+                curWheel := Copy(L[i], 13, p2 - 13)
+              else
+                curWheel := Copy(L[i], 13, Length(L[i]));
+              curKB := WheelKB(L[i]);
+              curFileTotalBytes := Int64(curKB) * 1024;
+              Break;
             end;
-          inProgress := (Pos('Progress ', last) = 1) or (Pos('Downloading ', last) = 1);
-          curKB := lastDlKB;
+          end;
+
           prog := LastStarting(L, 'Progress ');
-          if inProgress and (prog <> '') then
+          if prog <> '' then
           begin
             Delete(prog, 1, 9);
             p := Pos(' of ', prog);
-            dn := StrToInt64Def(Copy(prog, 1, p - 1), 0);
-            curKB := dn div 1024;
-          end;
-          netKB := dlDoneKB + curKB;
-          doneKB := cachedKB + netKB;
-          totalKB := cachedKB + dlDoneKB + lastDlKB;
-          if totalKB < EstTotalKB then
-            totalKB := EstTotalKB;
-          pct := 12 + (doneKB * 46) div totalKB;
-          if pct > 58 then
-            pct := 58;
-          vDown.Caption := FmtMB(doneKB) + ' of ' + FmtMB(totalKB);
-          vTotal.Caption := 'about ' + FmtMB(totalKB);
-          if Since(st3) >= 3 then
-          begin
-            speedKB := netKB div Since(st3);
-            vSpeed.Caption := IntToStr(speedKB div 1024) + '.' + IntToStr((speedKB mod 1024) * 10 div 1024) + ' MB/s';
-            if speedKB > 0 then
+            if p > 0 then
             begin
-              leftSecs := (totalKB - doneKB) div speedKB;
-              if leftSecs < 60 then
-                vLeft.Caption := 'less than a minute'
-              else
-                vLeft.Caption := 'about ' + IntToStr(leftSecs div 60 + 1) + ' min';
+              dn := StrToInt64Def(Copy(prog, 1, p - 1), 0);
+              tot := StrToInt64Def(Copy(prog, p + 4, Length(prog)), 0);
+              curFileDoneBytes := dn;
+              if tot > 0 then
+                curFileTotalBytes := tot;
             end;
           end;
+
+          curTotalBytes := curFileDoneBytes;
+
+          // Rolling live speed calculation
+          elapsed := NowSecs - sampleT;
+          if elapsed < 0 then
+            elapsed := elapsed + 86400;
+          if elapsed >= 1 then
+          begin
+            diffBytes := curTotalBytes - sampleBytes;
+            if diffBytes > 0 then
+              liveSpeedKB := (diffBytes div elapsed) div 1024
+            else if diffBytes = 0 then
+              liveSpeedKB := 0;
+            sampleBytes := curTotalBytes;
+            sampleT := NowSecs;
+          end;
+
+          // Labels & Progress
+          if CountContaining(L, 'Requirement already satisfied') > 3 then
+          begin
+            lblStatus.Caption := 'Checking dependencies (up to date)...';
+            lblFile.Caption := 'Components already verified';
+            lblDownVal.Caption := 'No download needed';
+            lblSpeedVal.Caption := '-';
+            lblLeftVal.Caption := 'Finishing update';
+            pct := 70;
+          end
+          else if curWheel <> '' then
+          begin
+            lblStatus.Caption := 'Downloading libraries...';
+            lblFile.Caption := curWheel;
+            if curFileTotalBytes > 0 then
+              lblDownVal.Caption := FmtMB(curFileDoneBytes div 1024) + ' of ' + FmtMB(curFileTotalBytes div 1024)
+            else
+              lblDownVal.Caption := 'Connecting...';
+
+            lblSpeedVal.Caption := FormatSpeed(liveSpeedKB);
+
+            if (liveSpeedKB > 0) and (curFileTotalBytes > curFileDoneBytes) then
+            begin
+              leftSecs := ((curFileTotalBytes - curFileDoneBytes) div 1024) div liveSpeedKB;
+              lblLeftVal.Caption := FormatTime(leftSecs);
+            end
+            else if (curFileTotalBytes > 0) and (curFileDoneBytes >= curFileTotalBytes) then
+              lblLeftVal.Caption := 'Finishing download...'
+            else if liveSpeedKB > 0 then
+              lblLeftVal.Caption := 'Calculating...'
+            else
+              lblLeftVal.Caption := '-';
+
+            if curFileTotalBytes > 0 then
+            begin
+              pct := 20 + Integer((curFileDoneBytes * 55) div curFileTotalBytes);
+              if pct > 75 then
+                pct := 75;
+            end
+            else
+              pct := 25;
+          end
+          else
+          begin
+            lblStatus.Caption := 'Checking libraries...';
+            lblFile.Caption := 'Resolving dependencies';
+            lblDownVal.Caption := '-';
+            lblSpeedVal.Caption := '-';
+            lblLeftVal.Caption := '-';
+            pct := 25;
+          end;
         end;
+
+        // Stage 4: Installing packages
         if CountContaining(L, 'Installing collected packages: ') > 0 then
         begin
           if StageTick < 0 then
             StageTick := NowSecs;
-          step := 4;
-          pct := 58 + Since(StageTick) div 5;
-          if pct > 96 then
-            pct := 96;
-          vDown.Caption := 'all downloaded';
-          vLeft.Caption := 'installing (a few minutes)';
-          vSpeed.Caption := '-';
+          lblStatus.Caption := 'Installing libraries into application...';
+          lblFile.Caption := 'Configuring packages (this may take 1-2 minutes)';
+          lblDownVal.Caption := 'All downloaded';
+          lblSpeedVal.Caption := '-';
+          lblLeftVal.Caption := 'Installing...';
+          pct := 78 + (Since(StageTick) mod 16);
+          if pct > 94 then
+            pct := 94;
+        end;
+
+        // Stage 5: Validation
+        if CountContaining(L, 'Checking the install ...') > 0 then
+        begin
+          lblStatus.Caption := 'Validating installation...';
+          lblFile.Caption := 'Checking OpenCV, PyTorch, and UI modules';
+          lblDownVal.Caption := 'Completed';
+          lblSpeedVal.Caption := '-';
+          lblLeftVal.Caption := 'Almost done';
+          pct := 96;
         end;
       end;
+
       secs := Since(t0);
-      ShowSteps(step, False);
       lblPct.Caption := IntToStr(pct) + '%';
       Bar.Position := pct;
-      if step = 1 then
-        lblStep.Caption := 'Step 1 of 4 - Looking for Python'
-      else if step = 2 then
-        lblStep.Caption := 'Step 2 of 4 - Preparing the app environment'
-      else if step = 3 then
-        lblStep.Caption := 'Step 3 of 4 - Downloading the libraries'
-      else
-        lblStep.Caption := 'Step 4 of 4 - Installing (it can look stuck, it is working)';
-      vElapsed.Caption := TwoDigits(secs div 60) + ':' + TwoDigits(secs mod 60) + '   (usually 10-20 min)';
-      lblInfo.Caption := Copy(last, 1, 80);
+      lblElapsedVal.Caption := FormatElapsed(secs);
       Pause;
     end;
+
     if UserCancelled then
       KillInstall
     else if ReadLog(log, L) and (CountContaining(L, 'SETUP_OK') > 0) then
     begin
       Bar.Position := 100;
       lblPct.Caption := '100%';
-      ShowSteps(4, True);
-      lblStep.Caption := 'Installed and verified';
+      lblStatus.Caption := 'Installation completed and verified!';
+      lblFile.Caption := 'Ready to use';
+      lblDownVal.Caption := 'Completed';
+      lblSpeedVal.Caption := '-';
+      lblLeftVal.Caption := '0 seconds';
       SaveStringToFile(app + '\install.ok', 'Macroribai @VERSION@ verified', False);
       Finished := True;
     end;
