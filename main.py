@@ -127,6 +127,19 @@ def resolve_auto_shutdown(enabled, text, hours, shutdown_pc, now=None):
     return (max(minimum, float(resolved_hours)), bool(shutdown_pc))
 
 
+def build_restart_args(argv_rest, autostart=None, hide_snips=False, was_running=False):
+    """Build CLI arguments for relaunching Macroribai, enabling --autostart in dev or active runs."""
+    args = list(argv_rest)
+    if autostart is False:
+        return [arg for arg in args if arg != "--autostart"]
+    should_autostart = bool(autostart) if autostart is not None else (
+        not hide_snips or was_running or "--autostart" in args
+    )
+    if should_autostart and "--autostart" not in args:
+        args.append("--autostart")
+    return args
+
+
 if __name__ == "__main__":
     suppress_child_error_dialogs()
     if already_running():
@@ -764,8 +777,9 @@ if __name__ == "__main__":
         app.set_button(1, "⏸", active=bot_running.is_set() and bot_pause.is_set())
         app.after(100, poll_results)
 
-    def restart_app(autostart=False):
+    def restart_app(autostart=None):
         """Cleanly stop active workers, release the mutex, and relaunch Macroribai in the user's desktop session."""
+        was_running = bot_running.is_set()
         log.log("Restarting Macroribai...")
         user_stopped.set()
         bot_stop.set()
@@ -790,9 +804,12 @@ if __name__ == "__main__":
         pyw = sys.executable.replace("python.exe", "pythonw.exe")
         if not os.path.exists(pyw):
             pyw = sys.executable
-        args = list(sys.argv[1:])
-        if autostart and "--autostart" not in args:
-            args.append("--autostart")
+        args = build_restart_args(
+            sys.argv[1:],
+            autostart=autostart,
+            hide_snips=bool(config.get("hide_snips")),
+            was_running=was_running,
+        )
         subprocess.Popen([pyw, os.path.abspath(__file__), *args],
                          cwd=config.ROOT, close_fds=True,
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -834,7 +851,7 @@ if __name__ == "__main__":
     log.log("Macroribai ready · Shift+Esc = stop · Ctrl+Shift+R = save last 5 min")
     if "--autostart" in sys.argv:
         app.after(700, start_saved)
-    if not config.INSTANCE and not config.get("tutorial_completed"):
+    elif not config.INSTANCE and not config.get("tutorial_completed"):
         from macroribai.ui.tutorial import start_tutorial
         app.after(600, lambda: start_tutorial(app, on_run_bot=start_from_dialog))
     app.after(300, lambda: (app.deiconify(), app.lift()))

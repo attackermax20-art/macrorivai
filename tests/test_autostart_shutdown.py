@@ -74,5 +74,44 @@ class RecorderWriterFallbackTests(unittest.TestCase):
                     writer.close()
 
 
+class RestartAutostartTests(unittest.TestCase):
+    def test_dev_mode_restart_adds_autostart_even_when_idle(self):
+        self.assertEqual(
+            main.build_restart_args([], autostart=None, hide_snips=False, was_running=False),
+            ["--autostart"],
+        )
+
+    def test_dev_mode_extra_instance_preserves_flags_without_duplicating_autostart(self):
+        base = ["--instance", "Darwin  Macha", "--device", "emulator-5560", "--slot", "3"]
+        self.assertEqual(
+            main.build_restart_args(base, autostart=None, hide_snips=False, was_running=False),
+            base + ["--autostart"],
+        )
+        self.assertEqual(
+            main.build_restart_args(base + ["--autostart"], autostart=None, hide_snips=False, was_running=False),
+            base + ["--autostart"],
+        )
+
+    def test_running_bot_in_non_dev_mode_resumes_autostart_on_restart(self):
+        self.assertEqual(
+            main.build_restart_args([], autostart=None, hide_snips=True, was_running=True),
+            ["--autostart"],
+        )
+        self.assertEqual(
+            main.build_restart_args([], autostart=None, hide_snips=True, was_running=False),
+            [],
+        )
+
+    def test_explicit_autostart_overrides_default_policy(self):
+        self.assertEqual(
+            main.build_restart_args(["--autostart"], autostart=False, hide_snips=False, was_running=True),
+            [],
+        )
+        self.assertEqual(
+            main.build_restart_args([], autostart=True, hide_snips=True, was_running=False),
+            ["--autostart"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
