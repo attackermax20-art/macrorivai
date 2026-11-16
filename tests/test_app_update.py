@@ -265,6 +265,20 @@ class AppUpdateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             app_update.parse_manifest(data)
 
+    def test_version_history_lists_per_version_updates_and_statuses(self):
+        data = manifest_for(version="1.2.1")
+        data["notes"] = "• Latest patch note."
+        data["changelog"] = {"1.2.1": "• Latest patch note."}
+        rel = app_update.parse_manifest(data)
+
+        items = app_update.version_history(extra_release=rel, installed_version="1.2.0")
+        by_ver = {item["version"]: item for item in items}
+        self.assertEqual("1.2.1", items[0]["version"])
+        self.assertEqual("available", by_ver["1.2.1"]["status"])
+        self.assertEqual("installed", by_ver["1.2.0"]["status"])
+        self.assertEqual("", by_ver["1.1.3"]["status"])
+        self.assertIn("Smart Auto-Deploy", by_ver["1.2.0"]["notes"])
+
 
 if __name__ == "__main__":
     unittest.main()

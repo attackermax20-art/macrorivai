@@ -9,9 +9,14 @@ full package is released, those entries are moved under that version and release
 ### 2026-11-16
 
 #### Added
+- Added a **Updates by version** release-history feed inside **Settings > About** (`macroribai/ui/settings.py` `_page_about()`, `macroribai/app_update.py` `VERSION_HISTORY` / `version_history()`), displaying clean per-version update notes (`v1.2.0`, `v1.1.3`, `v1.1.2`, `v1.1.0`, `v1.0.0`) with `Installed` / `Update available` status badges and merging fetched online `changelog` entries.
 - Added version-aware update notes in `macroribai/app_update.py` (`Release.changelog`, `Release.notes_for()`, `parse_manifest()`, `UpdateManager._offer_download()`): when `latest.json` includes an optional `"changelog": {"X.Y.Z": "..."}` map, users skipping intermediate releases automatically see the combined changelog for every missed version above their installed `VERSION` (e.g. `v1.1.3` updating directly to `v1.2.1` sees both `v1.2.1` and `v1.2.0` notes), while staying backwards-compatible with plain `"notes"` manifests.
 
+#### Changed
+- Changed the default `active_attack` for fresh setups and new release packages (`macroribai/config.py`, `tools/build_package.py`) from `"4 valk eq"` to `"⚡ Smart Auto Deploy (4-Sides Surround)"` (`smart_attack.SMART_SURROUND`), while preserving any custom/recorded attack already saved by the user without forcing it back to Smart Auto Deploy.
+
 #### Verified
+- Ran `python -m py_compile macroribai/app_update.py macroribai/config.py macroribai/ui/settings.py tools/build_package.py tests/test_app_update.py tests/test_settings.py` and `python -m unittest tests.test_app_update tests.test_settings tests.test_updater tests.test_autostart_shutdown tests.test_flow_event.SmartAttackPerimeterAndRetryTests tests.test_leftovers tests.test_treasure_update tests.test_os_popups -v`: all 77 unit tests passed.
 - Ran `python -m py_compile macroribai/app_update.py tests/test_app_update.py` and `python -m unittest tests.test_app_update tests.test_updater tests.test_autostart_shutdown tests.test_flow_event.SmartAttackPerimeterAndRetryTests tests.test_leftovers tests.test_treasure_update tests.test_os_popups -v`: all 73 unit tests passed (including 4 new version-aware changelog tests in `tests/test_app_update.py`).
 
 ## Macroribai v1.2.0 — 2026-11-16

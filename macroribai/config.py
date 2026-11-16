@@ -113,7 +113,7 @@ DEFAULTS = {
     "snips": {},  # name -> {"file", "rel": [rx, ry, rw, rh] of game area, "base": [w, h]}
     "points": {},  # name -> {"rel": [rx, ry] of game area, "file": thumbnail}
     "wall_grid": None,  # {"x", "y", "w", "h", "rows", "split_pct"} in emulator pixels
-    "active_attack": "4 valk eq",  # folder name inside attacks_dir
+    "active_attack": "⚡ Smart Auto Deploy (4-Sides Surround)",  # default Smart Auto-Deploy; saved custom attacks stay preserved
     # Manually calibrated debug troop-card boxes. Values are relative to the
     # current game area so they survive emulator moves and resizes.
     "attack_slot_box_overrides": {},

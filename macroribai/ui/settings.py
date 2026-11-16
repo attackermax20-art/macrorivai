@@ -401,9 +401,12 @@ class SettingsWindow(ctk.CTkToplevel):
 
     # ---------- page: About ----------
     def _page_about(self):
-        self._header("About Macroribai", "Version, creator and update information.")
+        self._header("About Macroribai", "Version, creator, and per-version update history.")
+        sf = ctk.CTkScrollableFrame(self.content, fg_color="transparent",
+                                    scrollbar_button_color="#d1d5db", scrollbar_button_hover_color="#b8bec6")
+        sf.pack(fill="both", expand=True)
 
-        card = self._card()
+        card = self._card(sf)
         card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(card, text="Macroribai", text_color=TEXT,
                      font=ctk.CTkFont("Segoe UI", 22, "bold")).grid(
@@ -432,7 +435,7 @@ class SettingsWindow(ctk.CTkToplevel):
         ctk.CTkButton(btns, text="🔄 Restart app", width=150, **GHOST,
                       command=self._restart_app).pack()
 
-        info = self._card()
+        info = self._card(sf)
         ctk.CTkLabel(info, text="Updates are optional", text_color=TEXT,
                      font=ctk.CTkFont("Segoe UI", 14, "bold")).pack(anchor="w", padx=18, pady=(14, 2))
         ctk.CTkLabel(info,
@@ -440,6 +443,29 @@ class SettingsWindow(ctk.CTkToplevel):
                           "again before installing. Downloaded installers are verified using their size and SHA-256.",
                      text_color=MUTED, wraplength=570, justify="left",
                      font=ctk.CTkFont("Segoe UI", 11)).pack(anchor="w", padx=18, pady=(0, 14))
+
+        ctk.CTkLabel(sf, text="Updates by version", text_color=TEXT,
+                     font=ctk.CTkFont("Segoe UI", 15, "bold")).pack(anchor="w", pady=(8, 6))
+        for entry in app_update.version_history():
+            ver_card = self._card(sf)
+            head = ctk.CTkFrame(ver_card, fg_color="transparent")
+            head.pack(fill="x", padx=18, pady=(14, 4))
+            ctk.CTkLabel(head, text=f"v{entry['version']}", text_color=TEXT,
+                         font=ctk.CTkFont("Consolas", 14, "bold")).pack(side="left")
+            if entry.get("date"):
+                ctk.CTkLabel(head, text=entry["date"], text_color=MUTED,
+                             font=ctk.CTkFont("Segoe UI", 11)).pack(side="left", padx=(10, 0))
+            status = entry.get("status")
+            if status in ("installed", "available"):
+                badge_bg = "#dcfce7" if status == "installed" else "#e0f2fe"
+                badge_fg = "#166534" if status == "installed" else "#0369a1"
+                badge_txt = "Installed" if status == "installed" else "Update available"
+                ctk.CTkLabel(head, text=badge_txt, fg_color=badge_bg, text_color=badge_fg,
+                             corner_radius=8, padx=8, pady=2,
+                             font=ctk.CTkFont("Segoe UI", 10, "bold")).pack(side="right")
+            ctk.CTkLabel(ver_card, text=entry["notes"], text_color=MUTED, wraplength=560,
+                         justify="left", anchor="w",
+                         font=ctk.CTkFont("Segoe UI", 11)).pack(anchor="w", padx=18, pady=(0, 14))
 
     def _restart_app(self):
         fn = getattr(self.master, "_restart_app", None)

@@ -1,5 +1,6 @@
 import unittest
 
+from macroribai import config, smart_attack
 from macroribai.ui.settings import SettingsWindow
 
 
@@ -22,6 +23,11 @@ class SettingsWindowTests(unittest.TestCase):
     def test_automation_replaces_halloween_page(self):
         self.assertIn("Automation", SettingsWindow.PAGES)
         self.assertNotIn("Halloween Event", SettingsWindow.PAGES)
+
+    def test_default_attack_is_smart_deploy_while_saved_custom_attack_stays_preserved(self):
+        self.assertEqual(smart_attack.SMART_SURROUND, config.DEFAULTS["active_attack"])
+        merged = config._merge(config.DEFAULTS, {"active_attack": "4 valk eq"})
+        self.assertEqual("4 valk eq", merged["active_attack"])
 
 
 if __name__ == "__main__":

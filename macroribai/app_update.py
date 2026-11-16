@@ -165,14 +165,100 @@ def _fetch_release_url(url, timeout):
     return parse_manifest(json.loads(payload.decode("utf-8")))
 
 
+_last_release: list[Release | None] = [None]
+
+VERSION_HISTORY = (
+    (
+        "1.2.0",
+        "2026-11-16",
+        "• Added Smart Auto-Deploy (4-Sides Surround) as the default attack — farm without recordings, with red-zone avoidance, retries, Siege/Hero handling, and core spells.\n"
+        "• Added automatic 2x minimum loot scaling during Battle Bake boosts and fixed shifted loot scanning.\n"
+        "• Updated reward handling for Tap!, Continue, and Star Bonus Claim screens.\n"
+        "• Added automatic sole-LDPlayer detection, independent Multi-LDPlayer settings, and Windows Security Alert auto-dismissal.\n"
+        "• Added 1-click Restart on the Floating Controller, 12s configurable stalled-battle surrender, and an interactive onboarding tutorial.\n"
+        "• Improved wall-upgrade accuracy, recording/ADB stability, and redesigned the update installer UI.",
+    ),
+    (
+        "1.1.3",
+        "2026-11-09",
+        "• Added Event troops / Deploy leftover troops mode with first-base skip and shifted recorded troop slots.\n"
+        "• Automatic detection, fast 4-spot batch deployment, and verification for remaining troops before heroes.\n"
+        "• Simultaneous loot scanning and enemy-base zoom-out, plus wall-upgrade and screen-detection fixes.",
+    ),
+    (
+        "1.1.2",
+        "2026-11-09",
+        "• Added in-app auto-update checking, download verification, and safer settings/preset preservation during updates.",
+    ),
+    (
+        "1.1.0",
+        "2026-11-08",
+        "• Added Multi-LDPlayer Floating Controllers, Start presets, smart wall upgrades, and background ADB streaming/recording.",
+    ),
+    (
+        "1.0.0",
+        "2026-10-18",
+        "• Initial release with Clash of Clans base searching, ADB/screen modes, recorded attacks, and wall upgrading.",
+    ),
+)
+
+
+def _strip_whats_new_prefix(text: str) -> str:
+    text = str(text or "").strip()
+    if text.lower().startswith("what's new:"):
+        text = text.split(":", 1)[1].lstrip()
+    return text
+
+
+def version_history(extra_release: Release | None = None, installed_version: str | None = None) -> list[dict]:
+    """Return user-facing update notes grouped per version, newest first."""
+    installed = str(installed_version or current_version()).strip().lstrip("v")
+    try:
+        installed_t = version_tuple(installed)
+    except ValueError:
+        installed_t = None
+
+    by_ver: dict[str, dict] = {}
+    for ver, date, notes in VERSION_HISTORY:
+        by_ver[ver] = {"version": ver, "date": date, "notes": notes.strip()}
+
+    rel = extra_release or _last_release[0]
+    if rel is not None:
+        for ver, text in rel.changelog:
+            existing = by_ver.get(ver, {"version": ver, "date": ""})
+            by_ver[ver] = {"version": ver, "date": existing.get("date", ""), "notes": _strip_whats_new_prefix(text)}
+        if rel.version not in by_ver and rel.notes:
+            by_ver[rel.version] = {"version": rel.version, "date": "", "notes": _strip_whats_new_prefix(rel.notes)}
+
+    out = []
+    for ver, item in by_ver.items():
+        try:
+            ver_t = version_tuple(ver)
+        except ValueError:
+            continue
+        status = ""
+        if installed_t is not None:
+            if ver_t == installed_t:
+                status = "installed"
+            elif ver_t > installed_t:
+                status = "available"
+        out.append((ver_t, {**item, "status": status}))
+    out.sort(key=lambda pair: pair[0], reverse=True)
+    return [item for _ver_t, item in out]
+
+
 def fetch_release(url=None, timeout=CHECK_TIMEOUT):
     """Read the preferred feed, falling back to Dropbox when it is unavailable."""
     if url:
-        return _fetch_release_url(url, timeout)
+        rel = _fetch_release_url(url, timeout)
+        _last_release[0] = rel
+        return rel
     failures = []
     for manifest_url in MANIFEST_URLS:
         try:
-            return _fetch_release_url(manifest_url, timeout)
+            rel = _fetch_release_url(manifest_url, timeout)
+            _last_release[0] = rel
+            return rel
         except Exception as exc:
             host = urllib.parse.urlsplit(manifest_url).netloc or "unknown feed"
             failures.append(f"{host}: {exc}")

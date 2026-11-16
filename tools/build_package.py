@@ -16,6 +16,7 @@ RELEASE = os.path.join(ROOT, "release")
 os.makedirs(RELEASE, exist_ok=True)
 OUT = os.path.join(RELEASE, f"Macroribai-v{VERSION}.zip")
 ATTACK = "4 valk eq"
+DEFAULT_ATTACK = "⚡ Smart Auto Deploy (4-Sides Surround)"
 KEEP = ("snips", "points", "wall_grid", "zoom_out_steps", "screen_w", "record_size", "game_region")   # tuned, not personal
 SKIP_DIRS = {"__pycache__"}
 MANAGED_EXCLUDED_FILES = {
@@ -68,7 +69,7 @@ def main():
     with open(os.path.join(ROOT, "macroribai_settings.json"), encoding="utf-8") as f:
         mine = json.load(f)
     clean = {k: mine[k] for k in KEEP if k in mine}
-    clean.update(adb_mode=True, active_attack=ATTACK, device="emulator-5554", device_chosen=False, hide_snips=True, tutorial_completed=False)      # ADB (background) mode from the start
+    clean.update(adb_mode=True, active_attack=DEFAULT_ATTACK, device="emulator-5554", device_chosen=False, hide_snips=True, tutorial_completed=False)      # ADB (background) mode from the start
     if os.path.exists(OUT):
         os.remove(OUT)
     with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as z:
