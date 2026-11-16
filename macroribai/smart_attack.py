@@ -59,9 +59,23 @@ def _card_visual_state(card_crop: np.ndarray) -> tuple[bool, bool, float]:
         & (top_hsv[..., 2] >= 155)
     )
     row_cov = hb_mask.mean(axis=1)
-    # Require a contiguous neon-green horizontal bar rather than diffuse green background grass
-    has_health_bar = bool((row_cov >= 0.50).sum() >= 2)
-    return is_colored, has_health_bar, inner_v
+    # Require a contiguous neon-green horizontal bar (even when damaged inside its dark HP track)
+    # rather than diffuse green background grass, OR detect a deployed Siege Machine's green CC arrow.
+    has_health_bar = bool(
+        (row_cov >= 0.50).sum() >= 2
+        or ((row_cov >= 0.12).sum() >= 2 and float((top_hsv[..., 2] <= 65).mean()) >= 0.12)
+    )
+    arrow_hsv = hsv[int(ch * 0.55):int(ch * 0.92), int(cw * 0.42):int(cw * 0.92)]
+    has_siege_arrow = bool(
+        arrow_hsv.size
+        and float((
+            (arrow_hsv[..., 0] >= 35)
+            & (arrow_hsv[..., 0] <= 85)
+            & (arrow_hsv[..., 1] >= 160)
+            & (arrow_hsv[..., 2] >= 150)
+        ).mean()) >= 0.06
+    )
+    return is_colored, (has_health_bar or has_siege_arrow), inner_v
 
 
 def _has_counted_then_uncounted(seq: list[Optional[int]]) -> bool:
@@ -550,10 +564,16 @@ def run(stop, pause, preset_name=SMART_SURROUND, check=None) -> bool:
                 time.sleep(0.12)
 
     # Phase 3b: Verify troop bar and retry any remaining troops, siege, or heroes across 3 safe zones
+    siege_slot = siege["slot"] if siege else None
+    siege_locked = False
     for retry in range(3):
         check()
         time.sleep(0.25)
         remaining = classify_bar()
+        if siege_slot is not None:
+            for c in remaining.get("raw", []):
+                if c.get("slot") == siege_slot and not c.get("undeployed"):
+                    siege_locked = True
         rem_troops = [t for t in remaining.get("troops", []) if (t.get("count") or 0) > 0]
         seen_slots = {t.get("slot") for t in rem_troops}
         for card in remaining.get("raw", []):
@@ -566,6 +586,7 @@ def run(stop, pause, preset_name=SMART_SURROUND, check=None) -> bool:
             if c.get("box") and c["box"][0] < spell_min_x
             and (c.get("count") or 0) == 0
             and c.get("undeployed") is True
+            and not (siege_locked and c.get("slot") == siege_slot)
         ]
         if not rem_troops and not rem_uncounted:
             break
@@ -590,6 +611,8 @@ def run(stop, pause, preset_name=SMART_SURROUND, check=None) -> bool:
                     taps=min(3, len(safe_retry)) if safe_retry else 0,
                     select_wait=0.12,
                 )
+                if u_card.get("slot") == siege_slot:
+                    siege_locked = True
                 time.sleep(0.1)
 
     # Phase 4: Cast Spells spread across core and inner compartments, then verify any leftovers
@@ -605,9 +628,11 @@ def run(stop, pause, preset_name=SMART_SURROUND, check=None) -> bool:
             log.log(f"Smart Auto-Deploy spell retry: {rem_spell_total} spell(s) still in bar - casting into core...")
             _cast_spells(rem_spells, core, check)
 
-    # Phase 5: Activate Hero abilities after core spell drop
+    # Phase 5: Activate Hero abilities after core spell drop (never tap deployed Siege Machine)
     if heroes:
         for hero in heroes:
+            if hero.get("slot") == siege_slot:
+                continue
             check()
             _tap(hero["center"], hold=0.04)
             time.sleep(0.08)

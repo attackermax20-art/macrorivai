@@ -417,6 +417,54 @@ class SmartAttackPerimeterAndRetryTests(unittest.TestCase):
         self.assertTrue(any(rx > 0.500 and ry > 0.445 for rx, ry in rel))
         self.assertTrue(any(rx < 0.500 and ry > 0.445 for rx, ry in rel))
 
+    def test_card_visual_state_detects_damaged_bar_and_siege_release_arrow(self):
+        import numpy as np
+        from macroribai import smart_attack
+
+        # Damaged unit (<50% green HP bar inside dark track) must still count as deployed
+        damaged = np.full((120, 80, 3), (40, 140, 210), dtype=np.uint8)
+        damaged[6:14, 12:68] = (10, 10, 10)        # dark HP track border
+        damaged[8:12, 14:26] = (20, 235, 30)       # ~21% remaining neon green HP
+        is_col, has_hb, _ = smart_attack._card_visual_state(damaged)
+        self.assertTrue(is_col)
+        self.assertTrue(has_hb)
+
+        # Deployed Siege card with green CC release arrow at bottom-right must count as deployed
+        siege_deployed = np.full((120, 80, 3), (200, 160, 40), dtype=np.uint8)
+        siege_deployed[72:102, 42:68] = (20, 235, 30)
+        is_col2, has_hb2, _ = smart_attack._card_visual_state(siege_deployed)
+        self.assertTrue(is_col2)
+        self.assertTrue(has_hb2)
+
+    def test_run_never_taps_deployed_siege_card_in_phase_3b_or_phase_5(self):
+        from macroribai import smart_attack
+
+        troop = {"slot": 0, "box": (10, 800, 60, 80), "center": (40, 840), "count": 10}
+        siege = {"slot": 1, "box": (100, 800, 60, 80), "center": (130, 840), "count": None, "undeployed": True}
+        hero = {"slot": 2, "box": (200, 800, 60, 80), "center": (230, 840), "count": None, "undeployed": True}
+
+        siege_done = dict(siege, undeployed=False)
+        hero_done = dict(hero, undeployed=False)
+        initial = {"troops": [troop], "siege": siege, "heroes": [hero], "spells": [], "raw": [troop, siege, hero]}
+        after = {"troops": [], "siege": siege_done, "heroes": [hero_done], "spells": [], "raw": [siege_done, hero_done]}
+
+        with mock.patch.object(smart_attack.config, "get", return_value=(0, 0, 1000, 1000)), \
+             mock.patch.object(smart_attack, "classify_bar", side_effect=[initial, after]), \
+             mock.patch.object(smart_attack, "filter_safe_points", side_effect=lambda pts, **kw: list(pts)), \
+             mock.patch.object(smart_attack, "deploy_card_units"), \
+             mock.patch.object(smart_attack, "_tap") as tap, \
+             mock.patch.object(smart_attack.time, "sleep"), \
+             mock.patch.object(smart_attack.log, "log"):
+            ok = smart_attack.run(threading.Event(), None, preset_name=smart_attack.SMART_SURROUND)
+
+        self.assertTrue(ok)
+        siege_taps = [c.args[0] for c in tap.call_args_list if c.args[0] == siege["center"]]
+        hero_taps = [c.args[0] for c in tap.call_args_list if c.args[0] == hero["center"]]
+        # Siege card selected exactly once in Phase 1 (never tapped again in Phase 3b or Phase 5)
+        self.assertEqual(len(siege_taps), 1)
+        # Hero selected once in Phase 3 + once for ability in Phase 5
+        self.assertEqual(len(hero_taps), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
