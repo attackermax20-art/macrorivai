@@ -139,16 +139,23 @@ class TreasureUpdateTests(unittest.TestCase):
         self.assertAlmostEqual(cy, 392, delta=4)
 
     def test_flow_detect_stage_recognizes_treasure_tap(self):
+        from macroribai.ui import chathead
+
         with mock.patch.object(flow.device, "look", side_effect=lambda *a, **k: contextlib.nullcontext()), \
              mock.patch.object(flow.detect, "find_snip", return_value=(False, 0.0)), \
+             mock.patch.object(flow.detect, "find_snip_match", return_value=(False, 0.0, None, None)), \
              mock.patch.object(flow, "dismiss_popups", return_value=[]), \
              mock.patch.object(flow.treasure, "ready", return_value=True), \
-             mock.patch.object(flow.treasure, "claim_visible", return_value=False), \
-             mock.patch.object(flow.treasure, "continue_visible", return_value=False), \
+             mock.patch.object(flow.treasure, "claim_visible", return_value=False) as claim_vis, \
+             mock.patch.object(flow.treasure, "continue_visible", return_value=False) as cont_vis, \
              mock.patch.object(flow.treasure, "tap_visible", return_value=True):
             stage = flow.detect_stage(threading.Event())
 
         self.assertEqual(stage, "treasure_tap")
+        claim_vis.assert_not_called()
+        cont_vis.assert_not_called()
+        self.assertEqual(chathead.short_status("Treasure Hunt: tapping the chest"), "Opening chest…")
+        self.assertEqual(chathead.short_status("Closing popup: star_bonus (Claim)"), "Claiming Star Bonus…")
 
 
 class LootMultiplierTests(unittest.TestCase):

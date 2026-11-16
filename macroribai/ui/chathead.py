@@ -78,6 +78,10 @@ def short_status(msg):
         (r"^Resumed", "Resumed"),
         (r"^Stopped", "Stopped"),
         (r"^Reward:", "Picking a reward…"),
+        (r"^Treasure Hunt: tapping", "Opening chest…"),
+        (r"^Treasure Hunt: claiming", "Claiming chest…"),
+        (r"^Treasure Hunt: chest claimed", "Chest claimed"),
+        (r"^Closing popup: star_bonus", "Claiming Star Bonus…"),
         (r"^Background mode", "Background mode"),
     ]
     for pattern, out in rules:

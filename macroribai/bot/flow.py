@@ -275,8 +275,22 @@ def run_start_sequence(stop, pause=None, from_step=0, read_home_loot=None, show_
                             if not found:
                                 log.log(f"Home village not detected after walls ({score:.2f}) - stopped")
                                 return False
-            if dismiss_popups():                 # a popup appeared on top: close it first
+            closed_popups = dismiss_popups()
+            if closed_popups:                 # a popup appeared on top: close it first
                 sleep(0.5, stop, pause)
+                if "star_bonus" in closed_popups and treasure.ready():
+                    # Star Bonus Claim can open the 'Tap!' chest right away; clear it before clicking Attack.
+                    for _ in range(6):
+                        checkpoint(stop, pause)
+                        if treasure.tap_visible():
+                            treasure.tap_chest(lambda: checkpoint(stop, pause))
+                            _wait_home_or_chest(stop, pause)
+                            break
+                        if treasure.continue_visible():
+                            treasure.finish(lambda: checkpoint(stop, pause))
+                            _wait_home_or_chest(stop, pause)
+                            break
+                        sleep(0.25, stop, pause)
             log.log(click_msg)
             # zoom / loot reading / walls happened since the snip was seen: verify it again now
             if not verify.click(point, lambda: checkpoint(stop, pause), label=label, snip=snip):
@@ -956,12 +970,12 @@ def detect_stage(stop, pause=None, timeout=DETECT_TIMEOUT):
                 if stage in treasure.STAGES and not use_treasure:
                     continue
                 if stage == "treasure_claim":
-                    if treasure.claim_visible():
+                    if detect.find_snip_match(treasure.CLAIM_SNIP)[0]:
                         matched = stage
                         break
                     continue
                 if stage == "treasure_continue":
-                    if treasure.continue_visible():
+                    if detect.find_snip_match(treasure.CONTINUE_SNIP)[0]:
                         matched = stage
                         break
                     continue
@@ -978,6 +992,12 @@ def detect_stage(stop, pause=None, timeout=DETECT_TIMEOUT):
                         break
                 if matched:
                     break
+            if not matched and use_treasure:
+                # Shifted event buttons only run multi-scale band matching when fast exact snips and Tap! missed.
+                if treasure.claim_visible():
+                    matched = "treasure_claim"
+                elif treasure.continue_visible():
+                    matched = "treasure_continue"
         if matched == "battle_new":
             # "End Battle" also shows while the next enemy base is loading.
             wait_end = time.time() + 8.0
