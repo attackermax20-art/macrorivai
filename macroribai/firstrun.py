@@ -57,7 +57,7 @@ def ensure():
         return None
     folder = find_ldplayer()
     if not folder:
-        msg = ("LDPlayer was not found. Install LDPlayer 9 (or open it), then restart Macroribai - "
+        msg = ("LDPlayer was not found. Install LDPlayer 9 (or open it), then restart Macrorivai - "
                "or set the path in Settings > ADB.")
         log.log(msg)
         return msg

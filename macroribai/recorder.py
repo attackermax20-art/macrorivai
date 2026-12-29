@@ -21,8 +21,9 @@ FPS = 5
 SECONDS = 300     # last 5 minutes
 VIDEO_FPS = 12          # background mode: enough detail for diagnosis without excessive RAM
 VIDEO_SIZE = (1280, 720)    # background mode: size of the saved video (the live video is smaller and is scaled up)
+VIDEO_BUFFER_SIZE = (640, 360)  # keep in-memory JPEGs compact even when the live ADB stream runs at 720p
 VIDEO_JPEG = 80         # background mode: quality of the frames kept in memory
-VIDEO_MEMORY_LIMIT = 320 * 1024 * 1024  # hard ceiling for buffered background-video JPEGs
+VIDEO_MEMORY_LIMIT = 180 * 1024 * 1024  # hard ceiling for buffered background-video JPEGs
 SIZE = (1920, 1080)
 JPEG_QUALITY = 90       # frames kept in memory
 VIDEO_QUALITY = 95      # MJPG quality in the saved file (no blurry video codec)
@@ -107,6 +108,8 @@ class _AviWriter:
     def __init__(self, base):
         self.path = base + ".avi"
         self.out = cv2.VideoWriter(self.path, cv2.VideoWriter_fourcc(*"MJPG"), VIDEO_FPS, VIDEO_SIZE)
+        if not self.out.isOpened():
+            raise RuntimeError(f"Could not open video writer: {self.path}")
         self.out.set(cv2.VIDEOWRITER_PROP_QUALITY, VIDEO_QUALITY)
 
     def write(self, img):
@@ -158,13 +161,17 @@ class Recorder:
     def stop(self):
         self._stop.set()
         self._active.set()   # wake the thread so it can exit
+        thread = self._thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=2.0)
+        self._thread = None
 
     def _run(self):
         user32 = ctypes.windll.user32
         pt = W.POINT()
         with mss.mss() as sct:
-            mon = sct.monitors[1]   # primary screen
-            sx, sy = SIZE[0] / mon["width"], SIZE[1] / mon["height"]
+            mon = sct.monitors[0] if len(sct.monitors) > 0 else sct.monitors[1]   # virtual desktop (all screens)
+            sx, sy = SIZE[0] / max(1, mon["width"]), SIZE[1] / max(1, mon["height"])
             next_t = time.time()
             while not self._stop.is_set():
                 if not self._active.is_set():
@@ -223,6 +230,8 @@ class Recorder:
             self._keep(frame, time.time())
 
     def _keep(self, frame, t):
+        if frame.shape[1] > VIDEO_BUFFER_SIZE[0] or frame.shape[0] > VIDEO_BUFFER_SIZE[1]:
+            frame = cv2.resize(frame, VIDEO_BUFFER_SIZE, interpolation=cv2.INTER_AREA)
         ok, jpg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, VIDEO_JPEG])
         if ok:
             data = jpg.tobytes()
@@ -254,10 +263,15 @@ class Recorder:
                 while j + 1 < len(st) and st[j + 1][0] <= t:
                     j += 1
                 if i != cached:
-                    base = cv2.imdecode(np.frombuffer(vf[i][1], np.uint8), cv2.IMREAD_COLOR)
+                    decoded = cv2.imdecode(np.frombuffer(vf[i][1], np.uint8), cv2.IMREAD_COLOR)
+                    if decoded is None:
+                        continue
+                    base = decoded
                     if base.shape[1] != VIDEO_SIZE[0] or base.shape[0] != VIDEO_SIZE[1]:
                         base = cv2.resize(base, VIDEO_SIZE, interpolation=cv2.INTER_CUBIC)
                     cached = i
+                if base is None:
+                    continue
                 img = base.copy()
                 for tt, x, y in tc:                              # touches of the last 1.2 s
                     if t - 1.2 <= tt <= t:
@@ -289,10 +303,15 @@ class Recorder:
         span = frames[-1][0] - frames[0][0]
         fps = max(1.0, (len(frames) - 1) / span) if span > 0 else FPS   # real capture rate -> real-time video
         out = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"MJPG"), fps, SIZE)
+        if not out.isOpened():
+            out.release()
+            return None
         out.set(cv2.VIDEOWRITER_PROP_QUALITY, VIDEO_QUALITY)
         try:
             for _, jpg in frames:
-                out.write(cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR))
+                img = cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR)
+                if img is not None:
+                    out.write(img)
         finally:
             out.release()
         cleanup_old_recordings()

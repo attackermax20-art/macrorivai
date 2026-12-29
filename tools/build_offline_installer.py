@@ -29,13 +29,14 @@ CACHE = os.path.join(RELEASE, ".offline_cache")
 WHEELS = os.path.join(CACHE, "wheels")
 PYTHON_EXE = os.path.join(CACHE, "python-3.10.11-amd64.exe")
 PYTHON_URL = "https://www.python.org/ftp/python/3.10.11/python-3.10.11-amd64.exe"
-EXE_NAME = f"Install Macroribai Full v{build_package.VERSION}.exe"
-ZIP_NAME = f"Macroribai-Full-Offline-v{build_package.VERSION}.zip"
+PYTHON_SHA256 = "D8DEDE5005564B408BA50317108B765ED9C3C510342A598F9FD42681CBE0648B"
+EXE_NAME = f"Install Macrorivai Full v{build_package.VERSION}.exe"
+ZIP_NAME = f"Macrorivai-Full-Offline-v{build_package.VERSION}.zip"
 
 
 def _download_python() -> None:
-    if os.path.getsize(PYTHON_EXE) > 20_000_000 if os.path.exists(PYTHON_EXE) else False:
-        print("Bundled Python: cached")
+    if os.path.exists(PYTHON_EXE) and os.path.getsize(PYTHON_EXE) > 20_000_000 and _sha256(PYTHON_EXE) == PYTHON_SHA256:
+        print("Bundled Python: cached (SHA-256 verified)")
         return
     os.makedirs(CACHE, exist_ok=True)
     partial = PYTHON_EXE + ".part"
@@ -45,10 +46,15 @@ def _download_python() -> None:
     urllib.request.urlretrieve(PYTHON_URL, partial)
     if os.path.getsize(partial) < 20_000_000:
         raise RuntimeError("downloaded Python installer is unexpectedly small")
+    if _sha256(partial) != PYTHON_SHA256:
+        os.remove(partial)
+        raise RuntimeError("downloaded Python installer failed SHA-256 verification")
     os.replace(partial, PYTHON_EXE)
 
 
 def _download_wheels() -> None:
+    if os.path.exists(WHEELS):
+        shutil.rmtree(WHEELS)
     os.makedirs(WHEELS, exist_ok=True)
     print("Resolving and downloading Windows/Python 3.10 wheels...")
     cmd = [
@@ -83,13 +89,13 @@ def main() -> None:
     os.makedirs(RELEASE, exist_ok=True)
     _download_python()
     _download_wheels()
-    build_package.main()
+    build_package.main(["--compile"])
 
     stage = tempfile.mkdtemp(prefix="mr_offline_stage_")
     try:
         with zipfile.ZipFile(build_package.OUT) as archive:
             archive.extractall(stage)
-        app = os.path.join(stage, "Macroribai")
+        app = os.path.join(stage, "Macrorivai")
         offline = os.path.join(app, "offline")
         os.makedirs(offline, exist_ok=True)
         shutil.copy2(PYTHON_EXE, os.path.join(offline, "python310.exe"))
@@ -106,20 +112,20 @@ def main() -> None:
         build_installer.make_images(stage)
 
         iss = build_installer.ISS
-        iss = iss.replace("Macroribai-Update-v@VERSION@", "Install Macroribai Full v@VERSION@")
+        iss = iss.replace("Macrorivai-Update-v@VERSION@", "Install Macrorivai Full v@VERSION@")
         iss = iss.replace(
-            "This single file installs Macroribai on a new PC or safely updates an existing copy.%n%n"
+            "This single file installs Macrorivai on a new PC or safely updates an existing copy.%n%n"
             "Your settings, presets, attacks, recordings and logs are kept.%n%nBefore you continue:%n"
             "  - LDPlayer 9 is installed%n  - You have internet (up to about 1 GB on a new PC)%n"
             "  - A new install can take 10-20 minutes%n%nTemporary download/setup errors are retried automatically.",
-            "This full package installs Macroribai without downloading Python libraries.%n%n"
+            "This full package installs Macrorivai without downloading Python libraries.%n%n"
             "Your settings, presets, attacks, recordings and logs are kept.%n%nBefore you continue:%n"
             "  - Extract the complete ZIP first%n  - LDPlayer 9 is installed%n"
             "  - Keep about 3 GB of free disk space%n%nInstallation uses only files included in this package."
         )
         iss = iss.replace("ExtraDiskSpaceRequired=1400000000", "ExtraDiskSpaceRequired=3000000000")
-        iss = iss.replace("@VERSION@", build_package.VERSION).replace("@STAGE@", stage).replace("@OUT@", RELEASE)
-        iss_path = os.path.join(stage, "macroribai-full-offline.iss")
+        iss = build_installer.format_iss(iss, version=build_package.VERSION, stage=stage, out_dir=RELEASE)
+        iss_path = os.path.join(stage, "macrorivai-full-offline.iss")
         with open(iss_path, "w", encoding="utf-8-sig") as out:
             out.write(iss)
         result = subprocess.run([build_installer.ISCC, "/Q", iss_path], capture_output=True, text=True)
@@ -142,7 +148,7 @@ def main() -> None:
                          "1. Extract this entire ZIP.\r\n"
                          f"2. Open {EXE_NAME}.\r\n"
                          "3. Finish the installer. No library download is required.\r\n"
-                         "4. Search Windows for Macroribai or use the Desktop shortcut.\r\n")
+                         "4. Search Windows for Macrorivai or use the Desktop shortcut.\r\n")
     print(exe)
     print(f"SHA256 { _sha256(exe) }")
     print(f"{zip_path} ({os.path.getsize(zip_path) / 1e9:.2f} GB)")

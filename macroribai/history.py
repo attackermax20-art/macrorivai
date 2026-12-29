@@ -8,7 +8,7 @@ import threading
 import time
 import unicodedata
 
-from . import log
+from . import config, log
 
 HISTORY_FILE = os.path.join(log.LOG_DIR, "history_log.txt")
 SNAPSHOT = os.path.join(log.LOG_DIR, "history_last.json")     # numbers of the current / last session
@@ -116,7 +116,8 @@ def _short(v):
 
 
 def _loot(d, sep="   "):
-    return sep.join(f"{ICON[k]} {_n(d.get(k))}" for k in ("gold", "elixir", "dark"))
+    keys = [k for k in ("gold", "elixir", "dark") if k in d] or ["gold", "elixir", "dark"]
+    return sep.join(f"{ICON[k]} {_n(d.get(k))}" for k in keys)
 
 
 def _dur(seconds):
@@ -129,17 +130,18 @@ def _dur(seconds):
 # ---------------------------------------------------------------------------------------------
 def _save_snapshot(reason="", ended=None):
     """Keep the session's numbers on disk: the History page shows them without reading the whole log."""
-    s = _session
-    if not s:
-        return
+    with _lock:
+        s = _session
+        if not s:
+            return
+        payload = {"running": ended is None, "t0": s["t0"], "seconds": (ended or time.time()) - s["t0"],
+                   "started": s["started"], "ended": ended and time.strftime("%I:%M:%S %p"),
+                   "reason": reason, "attacks": s["attacks"], "searches": s["searches"], "loot": s["loot"],
+                   "peak": {k: list(v) for k, v in s["peak"].items()}, "peak_total": list(s["peak_total"][:2]),
+                   "walls": s["walls"], "gold_spent": s["gold_spent"], "elixir_spent": s["elixir_spent"],
+                   "mine0": s["mine0"], "mine1": s["mine1"]}
     try:
-        with open(SNAPSHOT, "w", encoding="utf-8") as f:
-            json.dump({"running": ended is None, "t0": s["t0"], "seconds": (ended or time.time()) - s["t0"],
-                       "started": s["started"], "ended": ended and time.strftime("%I:%M:%S %p"),
-                       "reason": reason, "attacks": s["attacks"], "searches": s["searches"], "loot": s["loot"],
-                       "peak": {k: list(v) for k, v in s["peak"].items()}, "peak_total": list(s["peak_total"][:2]),
-                       "walls": s["walls"], "gold_spent": s["gold_spent"], "elixir_spent": s["elixir_spent"],
-                       "mine0": s["mine0"], "mine1": s["mine1"]}, f)
+        config.atomic_write_json(SNAPSHOT, payload, indent=None)
     except (OSError, TypeError):
         pass
 
@@ -156,23 +158,39 @@ def last_session():
     return d
 
 
-def recent_events(n=7):
-    """The last n event lines of the history file (lines that start with a time)."""
+def tail_lines(path, max_lines=400, max_bytes=262_144):
+    """Read at most the last `max_lines` lines from `path` without loading multi-MB logs."""
     try:
-        with open(HISTORY_FILE, encoding="utf-8") as f:
-            lines = f.readlines()[-400:]
+        size = os.path.getsize(path)
+        start = max(0, size - max_bytes)
+        with open(path, "rb") as f:
+            if start:
+                f.seek(start)
+            raw = f.read()
     except OSError:
         return []
-    ev = [ln.rstrip("\n") for ln in lines if ln[:2].isdigit() and ln[8:12].strip() in ("AM", "PM")]
+    text = raw.decode("utf-8", errors="replace")
+    lines = text.splitlines(keepends=True)
+    if start and lines:
+        lines = lines[1:]   # drop partial line when seeked into the middle of the file
+    return lines[-max_lines:]
+
+
+def recent_events(n=7):
+    """The last n event lines of the history file (lines that start with a time)."""
+    lines = tail_lines(HISTORY_FILE, max_lines=400, max_bytes=262_144)
+    ev = [ln.rstrip("\r\n") for ln in lines if ln[:2].isdigit() and ln[8:12].strip() in ("AM", "PM")]
     return ev[-n:]
 
 
 def _mark():
     """Remember the running session on disk, so a crash / PC shutdown still leaves a note next time."""
+    with _lock:
+        if not _session:
+            return
+        payload = {"started": _session["started"], "attacks": _session["attacks"], "last": _stamp()}
     try:
-        with open(MARKER, "w", encoding="utf-8") as f:
-            json.dump({"started": _session["started"], "attacks": _session["attacks"],
-                       "last": _stamp()}, f)
+        config.atomic_write_json(MARKER, payload, indent=None)
     except (OSError, TypeError):
         pass
 
@@ -211,26 +229,28 @@ def session_start(info):
 def village(mine):
     """My own loot at home (read before each attack) + how much the storages gained since the last attack."""
     global _prev_mine
-    if not _session:
-        return
-    event("🏡", "Village", _loot(mine))
-    now = {k: mine.get(k) for k in ICON}
-    if _session["mine0"] is None and any(v is not None for v in now.values()):
-        _session["mine0"] = now                    # where my storages stood when the bot started
-    if any(v is not None for v in now.values()):
-        _session["mine1"] = {k: (now[k] if now[k] is not None else (_session["mine1"] or {}).get(k)) for k in ICON}
-    _save_snapshot()
-    if _prev_mine:
-        gains = {k: (mine[k] - _prev_mine[k]) for k in ICON if mine.get(k) is not None and _prev_mine.get(k) is not None}
-        if gains:
-            event("📈", "Storage gain", "   ".join(f"{ICON[k]} {_short(v)}" for k, v in gains.items()))
-    _prev_mine = {k: mine.get(k) for k in ICON}
+    with _lock:
+        if not _session:
+            return
+        event("🏡", "Village", _loot(mine))
+        now = {k: mine.get(k) for k in ICON}
+        if _session["mine0"] is None and any(v is not None for v in now.values()):
+            _session["mine0"] = now                    # where my storages stood when the bot started
+        if any(v is not None for v in now.values()):
+            _session["mine1"] = {k: (now[k] if now[k] is not None else (_session["mine1"] or {}).get(k)) for k in ICON}
+        _save_snapshot()
+        if _prev_mine:
+            gains = {k: (mine[k] - _prev_mine[k]) for k in ICON if mine.get(k) is not None and _prev_mine.get(k) is not None}
+            if gains:
+                event("📈", "Storage gain", "   ".join(f"{ICON[k]} {_short(v)}" for k, v in gains.items()))
+        _prev_mine = {k: mine.get(k) for k in ICON}
 
 
 def base_seen():
-    if _session:
-        _session["searches"] += 1
-        _session["searches_now"] += 1
+    with _lock:
+        if _session:
+            _session["searches"] += 1
+            _session["searches_now"] += 1
 
 
 def attack(found, recording=""):

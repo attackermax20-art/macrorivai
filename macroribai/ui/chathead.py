@@ -1,6 +1,8 @@
 """Floating chat-head: a round bubble that stays on top. Click = expand round buttons toward the
 screen center (left when the bubble is on the right half, right when on the left half).
 Drag the bubble to move it. While expanded, a one-line status (what the bot is doing now) shows under (or above) it."""
+import ctypes
+import ctypes.wintypes as W
 import os
 import re
 import time
@@ -11,16 +13,17 @@ from PIL import Image, ImageDraw, ImageTk
 
 from .. import log
 
+_ENUM_PROC = ctypes.WINFUNCTYPE(ctypes.c_bool, W.HWND, W.LPARAM)
+
 
 def _click_through(win):
     """Let mouse clicks pass through a window (WS_EX_LAYERED | WS_EX_TRANSPARENT)."""
-    import ctypes
     hwnd = ctypes.windll.user32.GetParent(win.winfo_id()) or win.winfo_id()
     style = ctypes.windll.user32.GetWindowLongW(hwnd, -20)
     ctypes.windll.user32.SetWindowLongW(hwnd, -20, style | 0x80000 | 0x20)
 
 LOGO_SRC = os.path.join(os.path.dirname(os.path.dirname(__file__)), "assets", "logo.png")
-LOGO_CROP = (210, 150, 830, 770)  # square around the face in the 1024px logo
+LOGO_CROP = None  # full circular Macrorivai emblem
 
 KEY = "#010203"          # transparent color (window background that becomes see-through)
 BUBBLE = 44              # main bubble diameter
@@ -29,7 +32,7 @@ GAP = 6
 PAD = 4                  # margin so circle edges are not clipped
 STATUS_H = 18
 STATUS_FONT = ("Segoe UI", 8, "bold")
-HEAD_TITLE = "Macroribai head"
+HEAD_TITLE = "Macrorivai head"
 HEAD_GAP = 6             # space kept between two heads
 COMPACT_LOGO = 44        # background mode: keep full-size floating circle + status pill
 PILL_H = 24
@@ -73,10 +76,13 @@ def short_status(msg):
         (r"^(Battle ended|Reached \d+%)", "Ending the battle…"),
         (r"^Back home", "Back home"),
         (r"^Looking for", "Started"),
-        (r"^Macroribai ready", "Ready"),
+        (r"^Macrori[bv]ai ready", "Ready"),
         (r"^Paused", "Paused"),
         (r"^Resumed", "Resumed"),
         (r"^Stopped", "Stopped"),
+        (r"^Pick a Reward.*selected (.+)$", lambda m: f"Reward: {m.group(1)}"),
+        (r"^Pick a Reward: (?:deploying|casting)", "Deploying bonus troops…"),
+        (r"^Pick a Reward", "Picking a reward…"),
         (r"^Reward:", "Picking a reward…"),
         (r"^Treasure Hunt: tapping", "Opening chest…"),
         (r"^Treasure Hunt: claiming", "Claiming chest…"),
@@ -132,6 +138,10 @@ def _draw_icon(c, icon, x, y, bg, color="white"):
     elif icon == "🔍":
         c.create_oval(x - 7, y - 7, x + 3, y + 3, outline=color, width=2)
         c.create_line(x + 2, y + 2, x + 8, y + 8, fill=color, width=3, capstyle="round")
+    elif icon == "📱":   # ADB / LDPlayer instances
+        c.create_rectangle(x - 6, y - 9, x + 6, y + 9, outline=color, width=2)
+        c.create_line(x - 3, y - 6, x + 3, y - 6, fill=color, width=1)
+        c.create_oval(x - 1, y + 5, x + 1, y + 7, fill=color, outline=color)
     elif icon == "■":   # stop
         c.create_rectangle(x - 6, y - 6, x + 6, y + 6, fill=color, outline=color)
     elif icon == "⏸":   # pause
@@ -195,24 +205,25 @@ class ChatHead(tk.Tk):
         self.canvas.bind("<B1-Motion>", self._on_drag)
         self.canvas.bind("<ButtonRelease-1>", self._on_release)
         self.canvas.bind("<Motion>", self._on_motion)
-        self.canvas.bind("<Leave>", lambda e: self._hover(None))
+        self.canvas.bind("<Leave>", lambda e: self._clear_hover())
 
         self._cx = self.winfo_screenwidth() - 20 - BUBBLE / 2   # bubble center x on screen (fixed)
         self._open_left = True
         self._top = int(self.winfo_screenheight() * 0.4)
         self._hovered = None
+        self._pressed_btn = None
         self._button_state = {}   # index -> (icon, active) set via set_button()
         self._logos = {}
         self._build_log_panel()
         self._render()
-        self.after(100, self._poll_log)
+        self.after(33, self._poll_log)
 
     @property
     def h(self):
         return self._bsize() + 2 * PAD
 
     def _compact_view(self):
-        return self.compact and not self.expanded
+        return (self.compact or bool(self.tag)) and not self.expanded
 
     def _bsize(self):
         return COMPACT_LOGO if self._compact_view() else BUBBLE
@@ -231,7 +242,8 @@ class ChatHead(tk.Tk):
         except OSError:
             return None
         ss = BUBBLE * 4  # supersample for smooth edges
-        img = src.crop(LOGO_CROP).resize((ss, ss), Image.LANCZOS)
+        cropped = src.crop(LOGO_CROP) if LOGO_CROP else src
+        img = cropped.resize((ss, ss), Image.LANCZOS)
         mask = Image.new("L", (ss, ss), 0)
         ImageDraw.Draw(mask).ellipse((0, 0, ss - 1, ss - 1), fill=255)
         face = Image.new("RGBA", (ss, ss), (0, 0, 0, 0))
@@ -250,7 +262,7 @@ class ChatHead(tk.Tk):
 
     def _status_row(self):
         """Height of the live device rows below the one chathead."""
-        count = len(self.device_statuses) or (1 if self.expanded and self._status else 0)
+        count = len(self.device_statuses) or (1 if self.expanded and (self._status or self.tag) else 0)
         return count * (STATUS_H + 2)
 
     def _total_h(self):
@@ -275,8 +287,13 @@ class ChatHead(tk.Tk):
         self.geometry(f"+{self._win_x()}+{self._top}")
 
     def _poll_log(self):
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
         self._polls = getattr(self, "_polls", 0) + 1
-        if self._polls % 10 == 0 and not self._press:
+        if self._polls % 75 == 0 and not self._press:
             self._keep_clear()
         lines = log.drain()
         if lines:
@@ -286,12 +303,35 @@ class ChatHead(tk.Tk):
                 self._pill_text = text
             if self.expanded or self._compact_view():
                 self._render("none")              # a new text must never move the head
-        self.after(100, self._poll_log)
+        try:
+            if self.winfo_exists():
+                self.after(33, self._poll_log)
+        except tk.TclError:
+            pass
+
+    def _work_area(self):
+        """Return (left, top, right, bottom) of the monitor work area nearest the chathead."""
+        class _MONITORINFO(ctypes.Structure):
+            _fields_ = [("cbSize", W.DWORD), ("rcMonitor", W.RECT), ("rcWork", W.RECT), ("dwFlags", W.DWORD)]
+        try:
+            u = ctypes.windll.user32
+            pt = W.POINT(int(self._cx), int(self._top))
+            mon = u.MonitorFromPoint(pt, 2)  # MONITOR_DEFAULTTONEAREST
+            if mon:
+                mi = _MONITORINFO(cbSize=ctypes.sizeof(_MONITORINFO))
+                if u.GetMonitorInfoW(mon, ctypes.byref(mi)):
+                    return mi.rcWork
+        except Exception:
+            pass
+        area = W.RECT()
+        ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(area), 0)
+        return area
 
     # ---------- layout ----------
     def _text_left(self):
         """Background mode: the pill grows toward the middle of the screen."""
-        return self._cx > self.winfo_screenwidth() / 2
+        area = self._work_area()
+        return self._cx > (area.left + area.right) / 2
 
     def _shown_text(self):
         if self.device_statuses:
@@ -314,23 +354,20 @@ class ChatHead(tk.Tk):
             base = max(base, min(430, needed))
         return base
 
-    def _other_heads(self):
+    def _other_heads(self, max_age=0.25):
         """Screen rects (l, t, r, b) of the heads of the OTHER bots (other LDPlayers) that are showing."""
         cached = getattr(self, "_others_cache", None)
-        if cached and time.time() - cached[0] < 0.25:               # dragging fires many moves a second
+        if cached and time.time() - cached[0] < max_age:             # dragging fires many moves a second
             return cached[1]
         found = self._scan_heads()
         self._others_cache = (time.time(), found)
         return found
 
     def _scan_heads(self):
-        import ctypes
-        import ctypes.wintypes as W
         u = ctypes.windll.user32
         mine = u.GetParent(self.winfo_id()) or self.winfo_id()
         found = []
 
-        @ctypes.WINFUNCTYPE(ctypes.c_bool, W.HWND, W.LPARAM)
         def cb(h, _):
             if h != mine and u.IsWindowVisible(h):
                 buf = ctypes.create_unicode_buffer(32)
@@ -341,23 +378,18 @@ class ChatHead(tk.Tk):
                     found.append((r.left, r.top, r.right, r.bottom, h))
             return True
 
-        u.EnumWindows(cb, 0)
+        u.EnumWindows(_ENUM_PROC(cb), 0)
         return found
 
     def _clamp(self, mode="all"):
-        """Keep the whole head (logo, status pill or buttons) on the screen, above the taskbar and clear of the
-        heads of the other bots. mode: "all" = you moved / opened it, so it steps aside from any head;
-        "yield" = the routine check, only the head with the higher window number steps aside (two heads never
-        push each other around); "none" = a new status text, only keep it on the screen (it never jumps)."""
-        import ctypes
-        import ctypes.wintypes as W
-        area = W.RECT()
-        ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(area), 0)       # SPI_GETWORKAREA
+        """Keep the whole head (logo, status pill or buttons) inside its monitor work area,
+        clear of the heads of the other bots."""
+        area = self._work_area()
         w, h = self._width(), self.h
         hh = self._total_h()                                       # the status text under the buttons belongs to it
         top = int(max(area.top, min(self._top, area.bottom - hh)))
         x = max(area.left, min(self._win_x(), area.right - w))
-        others = self._other_heads() if mode != "none" else []
+        others = self._other_heads(2.5 if mode == "yield" else 0.25) if mode != "none" else []
         movers = others                       # the heads whose overlap makes THIS head move
         if mode == "yield":                   # routine check: only the head with the higher window number gives way
             mine = ctypes.windll.user32.GetParent(self.winfo_id()) or self.winfo_id()
@@ -386,8 +418,12 @@ class ChatHead(tk.Tk):
     def _render(self, mode="all"):
         self._clamp(mode)
         w = self._width()
-        self.canvas.config(width=w, height=self._total_h())
-        self.geometry(f"{w}x{self._total_h()}+{self._win_x()}+{self._top}")
+        hh = self._total_h()
+        geom = (w, hh, self._win_x(), self._top)
+        if geom != getattr(self, "_last_geom", None):
+            self._last_geom = geom
+            self.canvas.config(width=w, height=hh)
+            self.geometry(f"{w}x{hh}+{geom[2]}+{geom[3]}")
         self._draw()
 
     def _win_x(self):
@@ -435,7 +471,7 @@ class ChatHead(tk.Tk):
         self.lift()
         if not self.expanded:
             self.expanded = True
-            self._open_left = self._cx > self.winfo_screenwidth() / 2
+            self._open_left = self._text_left()
             self._render()
 
     def set_device_statuses(self, rows):
@@ -459,7 +495,9 @@ class ChatHead(tk.Tk):
             for i, ((x, y), (icon, _tip, _cb)) in enumerate(zip(self._btn_centers(), self.buttons)):
                 r = BTN / 2
                 icon, active = self._button_state.get(i, (icon, False))
-                if active:      # e.g. Pause while paused
+                if self._pressed_btn == i:
+                    fill, outline = "#12b8b8", "#a5f3fc"
+                elif active:      # e.g. Pause while paused
                     fill, outline = ("#16a3a3" if self._hovered == i else "#12b8b8"), "#7fe0e0"
                 else:
                     fill, outline = ("#3a3f4b" if self._hovered == i else "#262a33"), "#5b6270"
@@ -480,7 +518,7 @@ class ChatHead(tk.Tk):
     def _draw_status_text(self, c):
         """What the bot is doing, under the buttons: white with a dark outline so it reads on any background."""
         w = self._width()
-        rows = self.device_statuses or [("", self._status, False)]
+        rows = self.device_statuses or [(self.tag, self._status or self._pill_text, self.compact)]
         for i, (name, message, adb) in enumerate(rows):
             text = f"{name} · {message}" if name else message
             while len(text) > 4 and self._status_font.measure(text) > w - 26:
@@ -524,11 +562,59 @@ class ChatHead(tk.Tk):
                     return i
         return None
 
+    def _show_tooltip(self, idx):
+        if idx is None or not self.expanded or not (0 <= idx < len(self.buttons)):
+            self._hide_tooltip()
+            return
+        text = self.buttons[idx][1]
+        if not text:
+            self._hide_tooltip()
+            return
+        tip = getattr(self, "_tip_win", None)
+        if tip is None or not tip.winfo_exists():
+            tip = tk.Toplevel(self)
+            tip.overrideredirect(True)
+            tip.attributes("-topmost", True)
+            lbl = tk.Label(tip, text=text, bg="#1b2029", fg="white", padx=8, pady=3,
+                           font=("Segoe UI", 8, "bold"), borderwidth=1, relief="solid")
+            lbl.pack()
+            tip._lbl = lbl
+            self._tip_win = tip
+        else:
+            tip._lbl.config(text=text)
+            tip.deiconify()
+        bx, by = self._btn_centers()[idx]
+        tip.update_idletasks()
+        tw, th = tip.winfo_reqwidth(), tip.winfo_reqheight()
+        area = self._work_area()
+        tx = int(max(area.left + 4, min(self._win_x() + bx - tw / 2, area.right - tw - 4)))
+        ty = int(self._top + by - BTN / 2 - th - 6)
+        if ty < area.top + 4:
+            ty = int(self._top + by + BTN / 2 + 6)
+        tip.geometry(f"+{tx}+{ty}")
+
+    def _hide_tooltip(self):
+        tip = getattr(self, "_tip_win", None)
+        if tip is not None:
+            try:
+                if tip.winfo_exists():
+                    tip.withdraw()
+            except tk.TclError:
+                pass
+
     def _hover(self, idx):
         if self._press:                       # while dragging, the pointer leaves / enters the head all the time:
             return                            # redrawing then is what made it flicker
         if idx != self._hovered:
             self._hovered = idx
+            self._draw()
+            self._show_tooltip(idx)
+
+    def _clear_hover(self):
+        self._hide_tooltip()
+        if self._hovered is not None or self._pressed_btn is not None:
+            self._hovered = None
+            self._pressed_btn = None
             self._draw()
 
     def _on_motion(self, e):
@@ -538,7 +624,11 @@ class ChatHead(tk.Tk):
 
     # ---------- click vs drag ----------
     def _on_press(self, e):
-        self._press = (e.x_root, e.y_root, self._cx, self._top, self._hit(e.x, e.y), False)
+        hit = self._hit(e.x, e.y)
+        self._press = (e.x_root, e.y_root, self._cx, self._top, hit, False)
+        if isinstance(hit, int) and self._pressed_btn != hit:
+            self._pressed_btn = hit
+            self._draw()
 
     def _on_drag(self, e):
         if not self._press or self._press[4] != "bubble":
@@ -555,14 +645,20 @@ class ChatHead(tk.Tk):
     def _on_release(self, e):
         if not self._press:
             return
+        was_pressed = self._pressed_btn is not None
+        self._pressed_btn = None
         _, _, _, _, hit, dragged = self._press
         self._press = None
         if dragged:
             return
         if hit == "bubble":
+            self._hide_tooltip()
             self.expanded = not self.expanded
             if self.expanded:
-                self._open_left = self._cx > self.winfo_screenwidth() / 2
+                self._open_left = self._text_left()
             self._render()
         elif isinstance(hit, int) and hit == self._hit(e.x, e.y):
+            self._draw()
             self.buttons[hit][2]()
+        elif was_pressed:
+            self._draw()

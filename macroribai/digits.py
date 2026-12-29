@@ -35,10 +35,11 @@ def normalise(crop):
 def templates():
     global _templates
     if _templates is None:
+        from .detect import imread_unicode
         _templates = []
         for path in glob.glob(os.path.join(TEMPLATE_DIR, "*.png")):
             d = os.path.basename(path)[0]
-            img = cv2.imread(path, cv2.IMREAD_GRAYSCALE)
+            img = imread_unicode(path, cv2.IMREAD_GRAYSCALE)
             if d.isdigit() and img is not None:
                 _templates.append((d, normalise(img)))
     return _templates
@@ -109,8 +110,13 @@ def _fit_groups(mask):
             continue
         if min(classify(c)[1] for _, _, c in sub) < MIN_SCORE:
             continue
+        dropped = gl[:first] + (gl[len(gl) - last:] if last else [])
+        # Never strip 2 clean digit blobs (e.g. truncated '00' in '2 400 00',
+        # which would falsely collapse 2,400,000 into a 'confident' 2,400).
+        if (first >= 2 or last >= 2) and all(classify(c)[1] >= MIN_SCORE for _, _, c in dropped):
+            continue
         out = mask.copy()
-        for x, w, _ in gl[:first] + gl[len(gl) - last:]:
+        for x, w, _ in dropped:
             out[:, x:x + w] = 0
         return out
     return mask

@@ -4,6 +4,7 @@ Pages: Game Screen (detect/clear area) · Snips · Click Points
 (each list: create, preview, rename, redo, delete).
 """
 import os
+import queue
 import re
 import threading
 import tkinter as tk
@@ -13,7 +14,9 @@ from tkinter import filedialog, messagebox
 import customtkinter as ctk
 from PIL import Image, ImageDraw, ImageGrab, ImageTk
 
-from .. import app_update, attacks, config, device, launcher, points, screen, snips
+from .. import app_update, attacks, bug_reports, config, device, launcher, licensing, points, screen, snips
+from .file_drop import bind_file_drop
+from .license_dialog import LicenseDialog
 from .overlay import GameOnly
 from .record_bar import RecordBar
 from .snip import FlashPath, PathOverlay, PointOverlay, SnipOverlay
@@ -37,6 +40,24 @@ NO_SNIP = "(none)"
 GHOST = {"fg_color": "transparent", "border_width": 1, "border_color": "#d1d5db",
          "hover_color": "#eef2f5", "text_color": TEXT}
 LOGO = os.path.join(os.path.dirname(os.path.dirname(__file__)), "assets", "logo_round.png")
+ICON = os.path.join(os.path.dirname(os.path.dirname(__file__)), "assets", "macrorivai.ico")
+
+
+def apply_window_icon(win):
+    """Best-effort window/taskbar icon using the Macrorivai ICO asset."""
+    if not os.path.exists(ICON):
+        return
+    try:
+        win.iconbitmap(ICON)
+    except Exception:
+        pass
+    try:
+        def _late():
+            if win.winfo_exists():
+                win.iconbitmap(ICON)
+        win.after(250, _late)
+    except Exception:
+        pass
 
 ctk.set_appearance_mode("light")
 
@@ -46,20 +67,25 @@ class AreaConfirmOverlay(tk.Toplevel):
 
     def __init__(self, master, region, on_confirm):
         super().__init__(master)
+        from .snip import _virtual_desktop
         self.on_confirm = on_confirm
         self.region = region
         self.overrideredirect(True)
         self.attributes("-topmost", True)
         self.config(bg=KEY)
         self.attributes("-transparentcolor", KEY)
-        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
-        self.geometry(f"{sw}x{sh}+0+0")
+        vx, vy, vw, vh = _virtual_desktop()
+        if vw <= 0 or vh <= 0:
+            vx, vy = 0, 0
+            vw, vh = self.winfo_screenwidth(), self.winfo_screenheight()
+        self.geometry(f"{vw}x{vh}+{vx}+{vy}")
 
-        c = tk.Canvas(self, bg=KEY, highlightthickness=0, width=sw, height=sh)
+        c = tk.Canvas(self, bg=KEY, highlightthickness=0, width=vw, height=vh)
         c.pack()
         x, y, w, h = region
-        c.create_rectangle(x, y, x + w, y + h, outline=GREEN, width=4)
-        c.create_text(x + 10, y + 10, anchor="nw", fill=GREEN, font=("Segoe UI", 12, "bold"),
+        rx, ry = x - vx, y - vy
+        c.create_rectangle(rx, ry, rx + w, ry + h, outline=GREEN, width=4)
+        c.create_text(rx + 10, ry + 10, anchor="nw", fill=GREEN, font=("Segoe UI", 12, "bold"),
                       text=f"Area screen: {w}x{h} @ ({x},{y})")
 
         bar = tk.Frame(c, bg="#1e1e1e", padx=8, pady=8)
@@ -68,8 +94,8 @@ class AreaConfirmOverlay(tk.Toplevel):
         tk.Button(bar, text="✅ Confirm area screen", bg=GREEN, font=("Segoe UI", 10, "bold"),
                   command=self.confirm).pack(side="left", padx=4)
         tk.Button(bar, text="Cancel", command=self.destroy).pack(side="left", padx=4)
-        bx = min(max(x + w // 2, 150), sw - 150)
-        by = min(max(y + h // 2, 50), sh - 50)
+        bx = min(max(rx + w // 2, 150), vw - 150)
+        by = min(max(ry + h // 2, 50), vh - 50)
         c.create_window(bx, by, window=bar)
         self.bind("<Escape>", lambda e: self.destroy())
         self.focus_force()
@@ -137,7 +163,10 @@ class RecordedSlotsOverlay(tk.Toplevel):
         self.attributes("-topmost", True)
         gx, gy, gw, gh = region
         self.geometry(f"{gw}x{gh}+{gx}+{gy}")
-        shot = ImageGrab.grab(bbox=(gx, gy, gx + gw, gy + gh))
+        try:
+            shot = ImageGrab.grab(bbox=(gx, gy, gx + gw, gy + gh), all_screens=True)
+        except TypeError:
+            shot = ImageGrab.grab(bbox=(gx, gy, gx + gw, gy + gh))
         self._background = ImageTk.PhotoImage(shot)
         c = self.c = tk.Canvas(self, highlightthickness=0, width=gw, height=gh, cursor="arrow")
         c.pack()
@@ -229,13 +258,18 @@ class RecordedSlotsOverlay(tk.Toplevel):
 
 
 class SettingsWindow(ctk.CTkToplevel):
-    PAGES = ("Game Screen", "ADB", "Snips", "Click Points", "Attacks", "Automation", "History", "About")
+    PAGES = ("Game Screen", "ADB", "Snips", "Click Points", "Attacks", "Automation", "History", "Report a Bug", "About")
+    WINDOW_ALPHA = 0.92
 
-    def __init__(self, master):
+    def __init__(self, master, hidden=False, reusable=False):
         super().__init__(master)
+        if hidden:
+            self.withdraw()
+        self._reusable = reusable
+        self._active_page = "Game Screen"
         self.PAGES = tuple(p for p in SettingsWindow.PAGES
                            if not (config.get("hide_snips") and p in ("Snips", "Click Points")))
-        self.title("Macroribai — Settings")
+        self.title("Macrorivai — Settings")
         self.overrideredirect(True)      # no title bar; our own close button instead
         scale = max(0.5, float(ctk.ScalingTracker.get_widget_scaling(self) or 1.0))
         sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
@@ -246,9 +280,9 @@ class SettingsWindow(ctk.CTkToplevel):
         y = max(8, min((sh - px_h) // 3, max(8, sh - px_h - 48)))
         self.geometry(f"{w}x{h}+{x}+{y}")
         self.configure(fg_color=CONTENT_BG)
-        self.attributes("-alpha", 0.92)  # slightly see-through
+        self.attributes("-alpha", self.WINDOW_ALPHA)
         self.attributes("-topmost", True)  # always on top
-        self.bind("<Escape>", lambda e: self.destroy())
+        self.bind("<Escape>", lambda e: self.dismiss())
         self._logo = None
         self._thumbs = []  # keep CTkImage refs alive
         self._drag = None
@@ -263,7 +297,7 @@ class SettingsWindow(ctk.CTkToplevel):
         self.show_page("Game Screen")
         ctk.CTkButton(self, text="✕", width=30, height=30, corner_radius=15, fg_color="transparent",
                       hover_color=DANGER_HOVER, text_color=MUTED, font=ctk.CTkFont("Segoe UI", 14),
-                      command=self.destroy).place(relx=1.0, x=-8, y=6, anchor="ne")
+                      command=self.dismiss).place(relx=1.0, x=-8, y=6, anchor="ne")
 
         # A borderless window has no native title bar. Bind the toplevel so
         # clicks from every descendant reach the same drag handler; controls
@@ -320,7 +354,7 @@ class SettingsWindow(ctk.CTkToplevel):
             ctk.CTkLabel(head, image=self._logo, text="").pack(side="left")
         except OSError:
             pass
-        ctk.CTkLabel(head, text="Macroribai", text_color=TEXT,
+        ctk.CTkLabel(head, text="Macrorivai", text_color=TEXT,
                      font=ctk.CTkFont("Segoe UI", 15, "bold")).pack(side="left", padx=8)
 
         self.nav = {}
@@ -335,11 +369,39 @@ class SettingsWindow(ctk.CTkToplevel):
                             font=ctk.CTkFont("Segoe UI", 10))
         foot.pack(side="bottom", pady=(4, 10))
 
-    KEEP_PAGES = ("Snips", "Click Points")        # heavy pages: built once, then only hidden / shown
+    KEEP_PAGES = PAGES
+
+    def dismiss(self):
+        """Hide reusable Settings instantly instead of destroying static cached widgets."""
+        if getattr(self, "_reusable", False):
+            # Drop cached pages that hold live OS/disk/license state so reopening always shows fresh data.
+            kept = getattr(self, "_kept", {})
+            for page in ("ADB", "Snips", "Click Points", "Attacks", "About"):
+                frame = kept.pop(page, None)
+                if frame is not None:
+                    try:
+                        frame.destroy()
+                    except tk.TclError:
+                        pass
+            self.withdraw()
+        else:
+            self.destroy()
+
+    def present(self):
+        """Restore a hidden reusable Settings window and resume active/dynamic updates."""
+        self.deiconify()
+        self.lift()
+        active = getattr(self, "_active_page", None)
+        if active == "History":
+            self.after_idle(self._resume_history)
+        elif active in ("ADB", "Snips", "Click Points", "Attacks", "Report a Bug", "About"):
+            self.show_page(active, cached=False)
 
     def show_page(self, name, cached=False):
         """cached=True (the sidebar): reuse a kept page when there is one. Called from an action (add / delete...)
         the page is built again so it shows the change."""
+        self._active_page = name
+        self.attributes("-alpha", 1.0 if name == "Report a Bug" else self.WINDOW_ALPHA)
         for n, b in self.nav.items():
             b.configure(fg_color=ACCENT if n == name else "transparent",
                         hover_color=ACCENT_HOVER if n == name else NAV_HOVER,
@@ -351,11 +413,14 @@ class SettingsWindow(ctk.CTkToplevel):
                 w.pack_forget()
             else:
                 w.destroy()
+        self.update_idletasks()
         if name in kept and not cached:
             kept.pop(name).destroy()
         if name in kept:
             kept[name].pack(fill="both", expand=True)
             self.content = kept[name]
+            if name == "History":
+                self.after_idle(self._resume_history)
             return
         if name in self.KEEP_PAGES:
             frame = ctk.CTkFrame(root, fg_color="transparent", corner_radius=0)
@@ -366,8 +431,354 @@ class SettingsWindow(ctk.CTkToplevel):
             self.content = root
         {"Game Screen": self._page_game_screen, "ADB": self._page_adb, "Snips": self._page_snips,
          "Click Points": self._page_points, "Attacks": self._page_attacks,
-         "Automation": self._page_automation, "History": self._page_history,
+         "Automation": self._page_automation, "History": self._page_history, "Report a Bug": self._page_bug_report,
          "About": self._page_about}[name]()
+
+    def _page_bug_report(self):
+        import base64
+        import io
+
+        ink = "#152637"
+        teal = "#087f82"
+        teal_hover = "#076c70"
+        soft = "#f0f7f7"
+        caption = ctk.CTkFont("Segoe UI", 12, "bold")
+        heading = ctk.CTkFont("Segoe UI", 15, "bold")
+        ctk.CTkLabel(self.content, text="Report a Bug", font=ctk.CTkFont("Segoe UI", 26, "bold"),
+                     text_color=ink, anchor="w").pack(fill="x")
+        ctk.CTkLabel(self.content, text="Tell us what went wrong and review what you send.", text_color=MUTED,
+                     anchor="w").pack(fill="x", pady=(0, 13))
+
+        footer = ctk.CTkFrame(self.content, fg_color="transparent")
+        footer.pack(side="bottom", fill="x", pady=(10, 0))
+        ctk.CTkFrame(footer, fg_color=BORDER, height=1, corner_radius=0).pack(fill="x", pady=(0, 9))
+        actions = ctk.CTkFrame(footer, fg_color="transparent")
+        actions.pack(fill="x")
+        status = ctk.CTkLabel(footer, text="", text_color=MUTED, justify="left", anchor="w", height=19)
+        status.pack(fill="x", pady=(3, 0))
+
+        panel = ctk.CTkScrollableFrame(self.content, fg_color="transparent", corner_radius=0,
+                                      scrollbar_button_color="#cbd5df", scrollbar_button_hover_color="#9aabba")
+        panel.pack(fill="both", expand=True)
+        page = self.content
+        columns = ctk.CTkFrame(panel, fg_color="transparent")
+        columns.pack(fill="x")
+
+        def card(parent):
+            return ctk.CTkFrame(parent, fg_color=CARD_BG, corner_radius=12, border_width=1, border_color=BORDER)
+
+        def title(parent, text):
+            ctk.CTkLabel(parent, text=text, text_color=ink, font=heading, anchor="w").pack(fill="x", padx=14, pady=(10, 4))
+
+        details, evidence = card(columns), card(columns)
+        preferences = card(panel)
+        preferences.pack(fill="x", padx=(0, 3), pady=(10, 0))
+        active = [None]
+        busy = [False]
+        auto_send = tk.BooleanVar(value=config.get("bug_report_auto_send"))
+        ctk.CTkSwitch(preferences, text="Auto-send detected reports when the macro stops", variable=auto_send,
+                      text_color=ink, progress_color=teal,
+                      command=lambda: config.update(bug_report_auto_send=auto_send.get())).pack(anchor="w", padx=14, pady=(10, 0))
+        privacy = ctk.CTkLabel(preferences, text="Off by default. Shares the LDPlayer screenshot and diagnostic lines. Sent reports are kept for 30 days.",
+                               text_color=MUTED, wraplength=385, justify="left", anchor="w")
+        privacy.pack(fill="x", padx=14, pady=(0, 9))
+
+        title(details, "Report details")
+
+        def field_label(text):
+            ctk.CTkLabel(details, text=text, text_color=ink, font=caption, anchor="w").pack(fill="x", padx=14)
+
+        field_label("Category")
+        category = tk.StringVar(master=details, value="Other")
+        choices = ctk.CTkFrame(details, fg_color="transparent")
+        choices.pack(fill="x", padx=14, pady=(1, 7))
+        choices.grid_columnconfigure((0, 1), weight=1)
+        radio_style = dict(variable=category, width=0, height=24, radiobutton_width=16, radiobutton_height=16,
+                           fg_color=teal, hover_color=teal_hover, text_color=ink)
+        categories = bug_reports.CATEGORIES[:-1]
+        for index, name in enumerate(categories):
+            ctk.CTkRadioButton(choices, text=name, value=name, **radio_style).grid(
+                row=index // 2, column=index % 2, sticky="w", padx=(0, 9), pady=1)
+
+        other_row = ctk.CTkFrame(choices, fg_color="transparent")
+        other_row.grid(row=(len(categories) + 1) // 2, column=0, columnspan=2, sticky="ew", pady=(4, 0))
+        ctk.CTkRadioButton(other_row, text="Other", value="Other", **radio_style).pack(side="left", padx=(0, 10))
+        other_category = ctk.CTkEntry(other_row, width=110, height=28, fg_color="white", text_color=ink,
+                                      border_width=1, border_color=BORDER, placeholder_text="Type a category")
+        other_category.pack(side="left", fill="x", expand=True)
+
+        def update_other(*_):
+            other_category.configure(state="normal" if category.get() == "Other" else "disabled")
+
+        category.trace_add("write", update_other)
+        field_label("What happened?  (Optional)")
+        description = ctk.CTkTextbox(details, height=82, fg_color="white", text_color=ink, border_width=1,
+                                     border_color=BORDER, corner_radius=8, wrap="word")
+        description.pack(fill="x", padx=14, pady=(0, 12))
+
+        title(evidence, "Attachments")
+        preview_box = ctk.CTkFrame(evidence, fg_color=soft, corner_radius=9, height=120)
+        preview_box.pack(fill="x", padx=14, pady=(2, 7))
+        empty_preview = ctk.CTkLabel(preview_box, text="No screenshot attached\nYou can send without one.",
+                                     text_color=MUTED, justify="center")
+        image_preview = ctk.CTkLabel(preview_box, text="")
+        image_index = 0
+        navigation = ctk.CTkFrame(evidence, fg_color="transparent")
+        parts = ctk.CTkFrame(evidence, fg_color="transparent")
+        parts.pack(fill="x", padx=14, pady=(0, 5))
+        diagnostic_view = ctk.CTkTextbox(evidence, height=92, wrap="word", fg_color="white", text_color=ink,
+                                         border_width=1, border_color=BORDER)
+
+        def reflow(width):
+            wide = width / page._get_widget_scaling() >= 570
+            if getattr(columns, "_report_wide", None) == wide:
+                return
+            columns._report_wide = wide
+            columns.grid_columnconfigure(0, weight=6 if wide else 1)
+            columns.grid_columnconfigure(1, weight=5 if wide else 0)
+            details.grid(row=0, column=0, sticky="nsew", padx=(0, 10 if wide else 3))
+            evidence.grid(row=0 if wide else 1, column=1 if wide else 0, sticky="nsew",
+                          padx=(0, 3), pady=(0 if wide else 9, 0))
+
+        columns.bind("<Configure>", lambda event: reflow(event.width))
+        # Give the first layout a natural height before Tk reports the available width.
+        reflow(self.winfo_width() - 205 * page._get_widget_scaling())
+
+        def wrap_copy(event):
+            width = int(event.width / page._get_widget_scaling())
+            status.configure(wraplength=max(190, width - 12))
+            privacy.configure(wraplength=max(190, width - 44))
+
+        self.content.bind("<Configure>", wrap_copy)
+
+        def show_diagnostics():
+            if diagnostic_view.winfo_manager():
+                diagnostic_view.pack_forget()
+                diagnostics_button.configure(text="View Diagnostics")
+                return
+            diagnostic_view.configure(state="normal")
+            diagnostic_view.delete("1.0", "end")
+            draft = active[0]
+            lines = draft.get("diagnostics") if draft else bug_reports._recent_diagnostics()
+            diagnostic_view.insert("1.0", lines or "No recent diagnostic lines available.")
+            diagnostic_view.configure(state="disabled")
+            diagnostic_view.pack(fill="x", padx=14, pady=(0, 9), after=parts)
+            diagnostics_button.configure(text="Hide Diagnostics")
+
+        def show_image():
+            nonlocal image_index
+            images = bug_reports.attachments(active[0] or {})
+            image_index = min(image_index, max(0, len(images) - 1))
+            data = images[image_index] if images else ""
+            if images:
+                navigation.pack(fill="x", padx=14, pady=(0, 7), after=preview_box)
+                image_counter.configure(text=f"{image_index + 1} of {len(images)}")
+                previous_image.configure(state="normal" if image_index else "disabled")
+                next_image.configure(state="normal" if image_index + 1 < len(images) else "disabled")
+            else:
+                navigation.pack_forget()
+            if data:
+                try:
+                    with Image.open(io.BytesIO(base64.b64decode(data))) as shot:
+                        image = shot.copy()
+                    image.thumbnail((225, 116))
+                    image_preview.configure(image=ctk.CTkImage(image, size=image.size))
+                    empty_preview.place_forget()
+                    image_preview.place(relx=0.5, rely=0.5, anchor="center")
+                    return
+                except (OSError, ValueError):
+                    pass
+            image_preview.place_forget()
+            empty_preview.place(relx=0.5, rely=0.5, anchor="center")
+
+        def move_image(offset):
+            nonlocal image_index
+            image_index += offset
+            show_image()
+
+        def set_images(draft, images):
+            draft["screenshot"] = images[0] if images else ""
+            draft["extra_screenshots"] = images[1:]
+
+        def remove_image():
+            if busy[0]:
+                return
+            images = bug_reports.attachments(active[0])
+            images.pop(image_index)
+            set_images(active[0], images)
+            show_image()
+
+        def select(draft=None):
+            nonlocal image_index
+            if busy[0]:
+                return
+            active[0] = draft
+            draft = active[0] or {}
+            image_index = 0
+            other_category.configure(state="normal")
+            other_category.delete(0, "end")
+            if draft.get("other_category"):
+                other_category.insert(0, draft["other_category"])
+            category.set(draft.get("category", "Other"))
+            description.delete("1.0", "end")
+            description.insert("1.0", draft.get("description", ""))
+            diagnostic_view.pack_forget()
+            diagnostics_button.configure(text="View Diagnostics")
+            show_image()
+            message = bug_reports.REASONS.get(draft.get("reason"), "You can retry this unsent report." if draft else "")
+            status.configure(text=message, text_color=MUTED)
+            show_report_actions(bool(draft))
+
+        def show_report_actions(has_report):
+            if has_report:
+                discard_button.pack(side="left", before=send_button)
+                new_button.pack(side="left", padx=(5, 0), before=send_button)
+            else:
+                discard_button.pack_forget()
+                new_button.pack_forget()
+
+        def open_pending_report():
+            pending = bug_reports.drafts()
+            select(next((item for item in pending if item["source"] == "Detected"), None)
+                   or next(iter(pending), None))
+
+        def run_background(work, done, message):
+            if busy[0]:
+                return
+            busy[0] = True
+            status.configure(text=message, text_color=teal)
+            send_button.configure(state="disabled")
+            answers = queue.Queue()
+
+            def worker():
+                try:
+                    answers.put((True, work()))
+                except Exception as exc:
+                    answers.put((False, str(exc) if isinstance(exc, ValueError) else "Could not complete the request. Check your connection and saved drafts."))
+
+            def poll():
+                if not panel.winfo_exists():
+                    return
+                try:
+                    ok, value = answers.get_nowait()
+                except queue.Empty:
+                    self.after(80, poll)
+                    return
+                busy[0] = False
+                send_button.configure(state="normal")
+                if ok:
+                    done(value)
+                else:
+                    status.configure(text=value, text_color=DANGER_TEXT)
+
+            threading.Thread(target=worker, daemon=True).start()
+            self.after(80, poll)
+
+        def collect():
+            old = active[0]
+            chosen = category.get()
+            other = other_category.get() if chosen == "Other" else ""
+            note = description.get("1.0", "end-1c").strip()[:bug_reports.MAX_DESCRIPTION]
+
+            def make():
+                result = dict(old) if old else bug_reports.new_draft(chosen, screenshot="")
+                result.update(category=chosen, other_category=other, description=note)
+                return result
+            return make
+
+        def attach_screenshots(load, progress, count=1):
+            if busy[0]:
+                return
+            existing = len(bug_reports.attachments(active[0] or {}))
+            if existing + count > bug_reports.MAX_ATTACHMENTS:
+                status.configure(text=f"You can attach up to {bug_reports.MAX_ATTACHMENTS} images.", text_color=DANGER_TEXT)
+                return
+            make = collect()
+
+            def take():
+                draft = make()
+                screenshots = load()
+                if not all(screenshots):
+                    raise ValueError("Screenshot unavailable. Try again or choose an image.")
+                set_images(draft, bug_reports.attachments(draft) + screenshots)
+                return draft
+
+            def done(draft):
+                nonlocal image_index
+                active[0] = draft
+                image_index = existing
+                show_image()
+                show_report_actions(True)
+                status.configure(text="Review the attached images before sending.", text_color=MUTED)
+
+            run_background(take, done, progress)
+
+        def capture():
+            attach_screenshots(lambda: [bug_reports.capture_game()], "Capturing the LDPlayer window…")
+
+        def add_images(paths):
+            attach_screenshots(lambda: [bug_reports.load_screenshot(path) for path in paths],
+                               "Preparing the attachments…", count=len(paths))
+
+        def choose_screenshot():
+            if busy[0]:
+                return
+            paths = filedialog.askopenfilenames(parent=self, title="Choose images",
+                                              filetypes=[("Images", "*.png *.jpg *.jpeg *.webp *.bmp")])
+            if paths:
+                add_images(paths)
+
+        def send():
+            make = collect()
+
+            def upload():
+                draft = bug_reports.save(make())
+                try:
+                    return draft, bug_reports.send(draft["id"]), ""
+                except (OSError, ValueError) as exc:
+                    message = str(exc) if isinstance(exc, ValueError) else "Could not reach support. Your draft is saved."
+                    return draft, None, message
+
+            def done(result):
+                draft, report_id, message = result
+                if report_id:
+                    select()
+                    status.configure(text=f"Report sent · {report_id[:8]}", text_color=teal)
+                else:
+                    select(draft)
+                    status.configure(text=message, text_color=DANGER_TEXT)
+
+            run_background(upload, done, "Sending report to Macrorivai support…")
+
+        def discard():
+            if active[0] and not busy[0]:
+                report_id = active[0]["id"]
+                run_background(lambda: bug_reports.discard(report_id), lambda _value: open_pending_report(), "Discarding draft…")
+
+        parts.grid_columnconfigure((0, 1), weight=1)
+        previous_image = ctk.CTkButton(navigation, text="‹", width=27, height=26, command=lambda: move_image(-1), **GHOST)
+        previous_image.pack(side="left")
+        image_counter = ctk.CTkLabel(navigation, text_color=MUTED)
+        image_counter.pack(side="left", padx=5)
+        next_image = ctk.CTkButton(navigation, text="›", width=27, height=26, command=lambda: move_image(1), **GHOST)
+        next_image.pack(side="left")
+        ctk.CTkButton(navigation, text="Remove", width=66, height=26, command=remove_image, **GHOST).pack(side="right")
+        ctk.CTkButton(parts, text="Capture screenshot", command=capture, width=120, height=28,
+                      **GHOST).grid(row=0, column=0, sticky="ew", padx=(0, 5))
+        ctk.CTkButton(parts, text="Upload images", command=choose_screenshot, width=95, height=28,
+                      **GHOST).grid(row=0, column=1, sticky="ew")
+        diagnostics_button = ctk.CTkButton(parts, text="View Diagnostics", command=show_diagnostics, width=105, height=28,
+                                           fg_color="transparent", text_color=teal, hover_color=soft)
+        diagnostics_button.grid(row=1, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        discard_button = ctk.CTkButton(actions, text="Discard draft", command=discard, width=100, height=33, **GHOST)
+        new_button = ctk.CTkButton(actions, text="New report", command=select, width=74, height=33,
+                                   fg_color="transparent", text_color=teal, hover_color=soft)
+        send_button = ctk.CTkButton(actions, text="Send Report", command=send, width=132, height=33,
+                                    fg_color=teal, hover_color=teal_hover, text_color="white", font=caption)
+        send_button.pack(side="right")
+        if bind_file_drop(preview_box, add_images, bug_reports.MAX_ATTACHMENTS):
+            empty_preview.configure(text="Drop images here\nor choose Upload images")
+        open_pending_report()
 
     def _rows_in_chunks(self, items, make_row, key, size=3):
         """Build list rows a few at a time, so the window keeps answering while a long list is built."""
@@ -407,17 +818,17 @@ class SettingsWindow(ctk.CTkToplevel):
 
     # ---------- page: About ----------
     def _page_about(self):
-        self._header("About Macroribai", "Version, creator, and per-version update history.")
+        self._header("About Macrorivai", "Version, meaning, creator, and per-version update history.")
         sf = ctk.CTkScrollableFrame(self.content, fg_color="transparent",
                                     scrollbar_button_color="#d1d5db", scrollbar_button_hover_color="#b8bec6")
         sf.pack(fill="both", expand=True)
 
         card = self._card(sf)
         card.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(card, text="Macroribai", text_color=TEXT,
+        ctk.CTkLabel(card, text="Macrorivai", text_color=TEXT,
                      font=ctk.CTkFont("Segoe UI", 22, "bold")).grid(
             row=0, column=0, sticky="w", padx=18, pady=(18, 2))
-        ctk.CTkLabel(card, text="Macro automation with Real-time Intelligence, Battle Automation & Insights",
+        ctk.CTkLabel(card, text="Macro Automation Control · Recovery · Real-time Intelligence, Vision, Auto-Deploy & Insights",
                      text_color=MUTED, wraplength=520, justify="left",
                      font=ctk.CTkFont("Segoe UI", 12)).grid(
             row=1, column=0, columnspan=2, sticky="w", padx=18, pady=(0, 16))
@@ -442,18 +853,92 @@ class SettingsWindow(ctk.CTkToplevel):
             ctk.CTkButton(btns, text="🔄 Restart app", width=150, **GHOST,
                           command=self._restart_app).pack()
 
+        lic_state = licensing.current_state()
+        lic_text = (lic_state.plan_summary() if lic_state is not None
+                    else ("Development mode (license server not configured)" if not licensing.is_configured()
+                          else "Not activated"))
+        lic_card = self._card(sf)
+        lic_card.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(lic_card, text="Access Code & Plan", text_color=TEXT,
+                     font=ctk.CTkFont("Segoe UI", 14, "bold")).grid(
+            row=0, column=0, sticky="w", padx=18, pady=(14, 2))
+        hwid_short = licensing.machine_hwid()[:18]
+        lic_lbl = ctk.CTkLabel(lic_card, text=f"{lic_text}  ·  PC ID: {hwid_short}…",
+                               text_color=MUTED, wraplength=410, justify="left",
+                               font=ctk.CTkFont("Segoe UI", 12))
+        lic_lbl.grid(row=1, column=0, sticky="w", padx=18, pady=(0, 14))
+        ctk.CTkButton(lic_card, text="Enter / Switch Code", width=150, **GHOST,
+                      command=self._open_license_dialog).grid(
+            row=0, column=1, rowspan=2, sticky="e", padx=18)
+
+        if licensing.is_configured() and (licensing.saved_code() or licensing.current_state() is not None):
+            lic_q: queue.Queue = queue.Queue()
+
+            def _refresh_lic():
+                try:
+                    ok, msg, st = licensing._verify_online_or_refresh()
+                    summary = st.plan_summary() if (ok and st is not None) else msg
+                except Exception:
+                    return
+                lic_q.put(summary)
+
+            def _poll_lic():
+                try:
+                    if not self.winfo_exists() or not lic_lbl.winfo_exists():
+                        return
+                    summary = lic_q.get_nowait()
+                    lic_lbl.configure(text=f"{summary}  ·  PC ID: {hwid_short}…")
+                    return
+                except queue.Empty:
+                    pass
+                except Exception:
+                    return
+                try:
+                    if self.winfo_exists():
+                        self.after(60, _poll_lic)
+                except Exception:
+                    pass
+
+            threading.Thread(target=_refresh_lic, daemon=True).start()
+            self.after(60, _poll_lic)
+
+        meaning_card = self._card(sf)
+        ctk.CTkLabel(meaning_card, text="What M-A-C-R-O-R-I-V-A-I stands for", text_color=TEXT,
+                     font=ctk.CTkFont("Segoe UI", 14, "bold")).pack(anchor="w", padx=18, pady=(14, 6))
+        letters = (
+            ("M", "Macro — precision PC automation engine"),
+            ("A", "Automation — hands-free loot farming & wall upgrades"),
+            ("C", "Control — ADB background & multi-LDPlayer support"),
+            ("R", "Recovery — auto-restarts frozen games or emulators"),
+            ("O", "Overnight — smart auto-stop triggers & PC shutdown"),
+            ("R", "Real-time — live resource HUD & screen status"),
+            ("I", "Intelligence — adaptive base skip & upgrade decisions"),
+            ("V", "Vision — OpenCV detection & OCR loot reading"),
+            ("A", "Auto-Deploy — 4-sides smart surround deployment"),
+            ("I", "Insights — detailed session history & analytics"),
+        )
+        grid = ctk.CTkFrame(meaning_card, fg_color="transparent")
+        grid.pack(fill="x", padx=18, pady=(0, 14))
+        grid.grid_columnconfigure(1, weight=1)
+        for idx, (ch, desc) in enumerate(letters):
+            ctk.CTkLabel(grid, text=ch, width=24, text_color=ACCENT,
+                         font=ctk.CTkFont("Consolas", 13, "bold")).grid(row=idx, column=0, sticky="nw", pady=1)
+            ctk.CTkLabel(grid, text=desc, text_color=MUTED, anchor="w",
+                         font=ctk.CTkFont("Segoe UI", 11)).grid(row=idx, column=1, sticky="w", padx=(6, 0), pady=1)
+
         info = self._card(sf)
         ctk.CTkLabel(info, text="Updates are optional", text_color=TEXT,
                      font=ctk.CTkFont("Segoe UI", 14, "bold")).pack(anchor="w", padx=18, pady=(14, 2))
         ctk.CTkLabel(info,
-                     text="Macroribai checks in the background after opening. It asks before downloading and "
+                     text="Macrorivai checks in the background after opening. It asks before downloading and "
                           "again before installing. Downloaded installers are verified using their size and SHA-256.",
                      text_color=MUTED, wraplength=570, justify="left",
                      font=ctk.CTkFont("Segoe UI", 11)).pack(anchor="w", padx=18, pady=(0, 14))
 
         ctk.CTkLabel(sf, text="Updates by version", text_color=TEXT,
                      font=ctk.CTkFont("Segoe UI", 15, "bold")).pack(anchor="w", pady=(8, 6))
-        for entry in app_update.version_history():
+
+        def make_ver_card(entry):
             ver_card = self._card(sf)
             head = ctk.CTkFrame(ver_card, fg_color="transparent")
             head.pack(fill="x", padx=18, pady=(14, 4))
@@ -474,20 +959,28 @@ class SettingsWindow(ctk.CTkToplevel):
                          justify="left", anchor="w",
                          font=ctk.CTkFont("Segoe UI", 11)).pack(anchor="w", padx=18, pady=(0, 14))
 
+        self._rows_in_chunks(app_update.version_history(), make_ver_card, "about", size=2)
+
     def _restart_app(self):
         fn = getattr(self.master, "_restart_app", None)
         if callable(fn):
             fn()
         else:
-            messagebox.showinfo("Macroribai", "Restart is available from the Floating Controller.", parent=self)
+            messagebox.showinfo("Macrorivai", "Restart is available from the Floating Controller.", parent=self)
 
     def _check_for_updates(self):
         manager = getattr(self.master, "_update_manager", None)
         if manager is None:
-            messagebox.showinfo("Macroribai update", "Update checks are handled by the main Macroribai chathead.",
+            messagebox.showinfo("Macrorivai update", "Update checks are handled by the main Macrorivai chathead.",
                                 parent=self)
             return
         manager.check_async(manual=True)
+
+    def _open_license_dialog(self):
+        dlg = LicenseDialog(self, allow_cancel=True)
+        self.wait_window(dlg)
+        if dlg.activated_state is not None:
+            self.show_page("About")
 
     # ---------- page: Game Screen ----------
     def _page_game_screen(self):
@@ -600,18 +1093,43 @@ class SettingsWindow(ctk.CTkToplevel):
         card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(card, text="More LDPlayers at the same time", text_color=TEXT,
                      font=ctk.CTkFont("Segoe UI", 14, "bold")).grid(row=0, column=0, sticky="w", padx=16, pady=(14, 0))
-        ctk.CTkButton(card, text="Refresh", width=74, height=26, font=ctk.CTkFont("Segoe UI", 11), **GHOST,
-                      command=lambda: self.show_page("ADB")).grid(row=0, column=1, padx=14, pady=(14, 0))
+        refresh_btn = ctk.CTkButton(card, text="Refresh", width=86, height=26, font=ctk.CTkFont("Segoe UI", 11), **GHOST)
+        refresh_btn.grid(row=0, column=1, padx=14, pady=(14, 0))
+
+        def _refresh_devices():
+            refresh_btn.configure(state="disabled", text="Refreshing...")
+            done_flag = [False]
+
+            def work():
+                try:
+                    launcher.list_instances()
+                finally:
+                    done_flag[0] = True
+
+            def poll():
+                try:
+                    if not self.winfo_exists():
+                        return
+                except tk.TclError:
+                    return
+                if not done_flag[0]:
+                    self.after(80, poll)
+                    return
+                self.show_page("ADB")
+
+            threading.Thread(target=work, daemon=True).start()
+            self.after(80, poll)
+
+        refresh_btn.configure(command=_refresh_devices)
         ctk.CTkLabel(card, text="Every LDPlayer gets its own bot with its own settings, loot targets, log and history. "
-                                "Open the LDPlayer first, then press Open bot. Snips and click points are shared with "
-                                "this app. Use the device menu at the top of Start to choose ADB or Screen + Mouse; concurrent bots "
-                                "should use ADB.",
+                                "Open an LDPlayer and press Open bot, or use Open LD + Bot to start both in one click. "
+                                "Snips and click points are shared with this app.",
                      text_color=MUTED, wraplength=520, justify="left",
                      font=ctk.CTkFont("Segoe UI", 11)).grid(row=1, column=0, columnspan=2, sticky="w", padx=16)
         rows = ctk.CTkFrame(card, fg_color="transparent")
         rows.grid(row=2, column=0, columnspan=2, sticky="ew", padx=12, pady=(8, 12))
         rows.grid_columnconfigure(1, weight=1)
-        found = launcher.list_instances()
+        found = launcher.cached_instances()
         if not found:
             ctk.CTkLabel(rows, text="No LDPlayer found (ldconsole.exe next to adb.exe).", text_color=MUTED,
                          font=ctk.CTkFont("Segoe UI", 11)).grid(row=0, column=0, columnspan=3, sticky="w", padx=4)
@@ -622,18 +1140,27 @@ class SettingsWindow(ctk.CTkToplevel):
                          font=ctk.CTkFont("Segoe UI", 12, "bold")).grid(row=r, column=1, sticky="w")
             ctk.CTkLabel(rows, text=info["serial"] + ("" if info["running"] else "  ·  not running"),
                          text_color=MUTED, anchor="w", font=ctk.CTkFont("Consolas", 10)).grid(row=r, column=2, padx=8)
+            bot_open = launcher.is_running(config._safe(info["serial"]))
             if info["main"]:
                 ctk.CTkLabel(rows, text="This bot", text_color=ACCENT, width=90,
                              font=ctk.CTkFont("Segoe UI", 11, "bold")).grid(row=r, column=3, padx=4)
-            elif launcher.is_running(config._safe(info["serial"])):
+            elif bot_open:
                 ctk.CTkLabel(rows, text="✓ Bot open", text_color=ACCENT, width=90,
                              font=ctk.CTkFont("Segoe UI", 11, "bold")).grid(row=r, column=3, padx=4)
-            else:
+            elif info["running"]:
                 ctk.CTkButton(rows, text="Open bot", width=90, height=26, fg_color=ACCENT, hover_color=ACCENT_HOVER,
                               font=ctk.CTkFont("Segoe UI", 11, "bold"),
-                              state="normal" if info["running"] else "disabled",
                               command=lambda i=info: self._open_bot(i)).grid(row=r, column=3, padx=4)
-            if not info["main"] and not config.INSTANCE and not launcher.is_running(config._safe(info["serial"])):
+            else:
+                ctk.CTkButton(rows, text="Open LDPlayer", width=102, height=26, **GHOST,
+                              font=ctk.CTkFont("Segoe UI", 11, "bold"),
+                              command=lambda i=info: self._open_ldplayer(i)).grid(row=r, column=3, padx=4)
+                ld_bot_btn = ctk.CTkButton(rows, text="Open LD + Bot", width=110, height=26,
+                                           fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                                           font=ctk.CTkFont("Segoe UI", 11, "bold"))
+                ld_bot_btn.configure(command=lambda i=info, b=ld_bot_btn: self._open_ld_and_bot(i, b))
+                ld_bot_btn.grid(row=r, column=4, padx=4)
+            if info["running"] and not info["main"] and not config.INSTANCE and not bot_open:
                 ctk.CTkButton(rows, text="Use for this bot", width=110, height=26, fg_color="transparent",
                               border_width=1, border_color=ACCENT, text_color=ACCENT, hover_color="#e6f7f7",
                               font=ctk.CTkFont("Segoe UI", 11, "bold"),
@@ -651,6 +1178,54 @@ class SettingsWindow(ctk.CTkToplevel):
         if problem:
             messagebox.showwarning("Open bot", problem, parent=self)
         self.after(2500, lambda: self.winfo_exists() and self.show_page("ADB"))
+
+    def _open_ldplayer(self, info):
+        problem = launcher.launch_instance(info)
+        if problem:
+            messagebox.showwarning("Open LDPlayer", problem, parent=self)
+            return
+        self.after(2500, lambda: self.winfo_exists() and self.show_page("ADB"))
+
+    def _open_ld_and_bot(self, info, btn=None):
+        problem = launcher.launch_instance(info)
+        if problem:
+            messagebox.showwarning("Open LD + Bot", problem, parent=self)
+            return
+        if btn is not None:
+            try:
+                btn.configure(state="disabled", text="Starting LD...")
+            except tk.TclError:
+                pass
+        result = [None]
+        done = [False]
+
+        def work():
+            try:
+                deadline = time.time() + 75.0
+                while time.time() < deadline:
+                    if launcher.adb_ready(info["serial"]):
+                        break
+                    time.sleep(1.5)
+                launcher.list_instances()
+                result[0] = launcher.start(info, info["index"])
+            finally:
+                done[0] = True
+
+        def poll():
+            try:
+                if not self.winfo_exists():
+                    return
+            except tk.TclError:
+                return
+            if not done[0]:
+                self.after(300, poll)
+                return
+            if result[0]:
+                messagebox.showwarning("Open LD + Bot", result[0], parent=self)
+            self.show_page("ADB")
+
+        threading.Thread(target=work, daemon=True).start()
+        self.after(300, poll)
 
     def _adb_card(self, parent=None):
         """Background mode: the bot sees and touches the game over ADB, so LDPlayer can be covered."""
@@ -1009,7 +1584,7 @@ class SettingsWindow(ctk.CTkToplevel):
                   "▶": "#16a34a", "🔌": "#dc2626", "🔍": "#2563eb"}
 
     def _page_history(self):
-        from .. import history as status_log
+        from .. import history as status_log, log as app_log
         top = ctk.CTkFrame(self.content, fg_color="transparent")
         top.pack(fill="x")
         left = ctk.CTkFrame(top, fg_color="transparent")
@@ -1018,13 +1593,23 @@ class SettingsWindow(ctk.CTkToplevel):
         self._stats_state = ctk.CTkLabel(left, text="", text_color=MUTED, font=ctk.CTkFont("Segoe UI", 12))
         self._stats_state.pack(anchor="w", pady=(2, 0))
         small = {"width": 62, "height": 28, "font": ctk.CTkFont("Segoe UI", 11)}
-        full = getattr(self, "_history_full", False)
-        self._danger_btn(top, "Clear", lambda: self._clear_log(status_log), **small).pack(side="right", padx=2)
-        ctk.CTkButton(top, text="Open file", command=lambda: self._open_log(status_log), **small, **GHOST).pack(
+        view = getattr(self, "_history_view", None)
+        if view is None:
+            view = "session" if getattr(self, "_history_full", False) else "summary"
+            self._history_view = view
+        target_file = app_log.LOG_FILE if view == "app" else status_log.LOG_FILE
+        self._danger_btn(top, "Clear", lambda p=target_file: self._clear_log_file(p), **small).pack(side="right", padx=2)
+        ctk.CTkButton(top, text="Open file", command=lambda p=target_file: self._open_log_file(p), **small, **GHOST).pack(
             side="right", padx=2)
-        ctk.CTkButton(top, text="Summary" if full else "Full log", command=self._toggle_history_view,
-                      width=78, height=28, fg_color=ACCENT, hover_color=ACCENT_HOVER,
-                      font=ctk.CTkFont("Segoe UI", 11, "bold")).pack(side="right", padx=2)
+        for v_id, v_label in (("app", "App log"), ("session", "Full log"), ("summary", "Summary")):
+            active_btn = (view == v_id)
+            btn_kw = ({"fg_color": ACCENT, "hover_color": ACCENT_HOVER, "text_color": "white"}
+                      if active_btn else dict(GHOST))
+            ctk.CTkButton(
+                top, text=v_label, width=72, height=28,
+                font=ctk.CTkFont("Segoe UI", 11, "bold" if active_btn else "normal"),
+                command=lambda v=v_id: self._set_history_view(v), **btn_kw,
+            ).pack(side="right", padx=2)
 
         # live numbers of the current / last run
         tiles = ctk.CTkFrame(self.content, fg_color="transparent")
@@ -1042,9 +1627,9 @@ class SettingsWindow(ctk.CTkToplevel):
             sub.pack(fill="x", padx=10, pady=(0, 6))
             self._tiles[i] = (value, sub)
 
-        if not full:                                   # everything fits: nothing to scroll
+        if view == "summary":                                   # everything fits: nothing to scroll
             self._history_summary(status_log)
-            self._refresh_stats()
+            self.after_idle(self._refresh_stats)
             return
         box = ctk.CTkTextbox(self.content, fg_color="white", border_width=1, border_color=BORDER, text_color=TEXT,
                              font=ctk.CTkFont("Consolas", 11), wrap="word", activate_scrollbars=True)
@@ -1064,14 +1649,27 @@ class SettingsWindow(ctk.CTkToplevel):
             tb.tag_configure(f"ev{icon}", foreground=color, font=("Consolas", 11, "bold"))
         self._log_box = box
         self._log_size = -1
+        self._log_offset = 0
+        self._log_kind = None
         self._log_filled = False
-        self._refresh_log(status_log)
+        self._log_empty_placeholder = False
+        self._log_source = target_file
+        self.after_idle(lambda: self._refresh_log(status_log))
+        self.after_idle(self._refresh_stats)
+
+    def _resume_history(self):
+        from .. import history as status_log
+        if getattr(self, "_active_page", None) != "History" or not self.winfo_viewable():
+            return
         self._refresh_stats()
+        if getattr(self, "_history_view", "summary") != "summary":
+            self._refresh_log(status_log)
 
     def _refresh_stats(self):
         from .. import stats
         tiles = getattr(self, "_tiles", None)
-        if not tiles or not tiles[0][0].winfo_exists():
+        if (not tiles or not tiles[0][0].winfo_exists()
+                or getattr(self, "_active_page", None) != "History" or not self.winfo_viewable()):
             return
         snap = stats.snapshot()
         d = snap["run"]
@@ -1095,9 +1693,14 @@ class SettingsWindow(ctk.CTkToplevel):
         self._refresh_summary()
         self.after(1000, self._refresh_stats)
 
-    def _toggle_history_view(self):
-        self._history_full = not getattr(self, "_history_full", False)
+    def _set_history_view(self, view):
+        self._history_view = view
+        self._history_full = (view != "summary")
         self.show_page("History")
+
+    def _toggle_history_view(self):
+        next_view = "summary" if getattr(self, "_history_view", "summary") != "summary" else "session"
+        self._set_history_view(next_view)
 
     def _history_summary(self, status_log):
         """The latest session at a glance (no scrolling): loot gathered, best attack, session info, recent lines."""
@@ -1136,7 +1739,6 @@ class SettingsWindow(ctk.CTkToplevel):
             tb.tag_configure(f"ev{icon}", foreground=color, font=("Consolas", 11, "bold"))
         self._recent_box = box
         self._recent_last = None
-        self._refresh_summary()
 
     def _refresh_summary(self):
         from .. import history
@@ -1184,30 +1786,51 @@ class SettingsWindow(ctk.CTkToplevel):
 
     def _refresh_log(self, status_log, lines=4000):
         box = getattr(self, "_log_box", None)
-        if box is None or not box.winfo_exists():
+        if (box is None or not box.winfo_exists()
+                or getattr(self, "_active_page", None) != "History" or not self.winfo_viewable()):
             return
+        path = getattr(self, "_log_source", status_log.LOG_FILE)
         try:
-            size = os.path.getsize(status_log.LOG_FILE)
+            size = os.path.getsize(path)
         except OSError:
             size = 0
-        if size != self._log_size:                       # only redraw when the file changed
-            self._log_size = size
-            try:
-                with open(status_log.LOG_FILE, encoding="utf-8") as f:
-                    text = f.readlines()[-lines:]
-            except OSError:
-                text = ["(nothing yet - start the bot and it will be written here)\n"]
-            self._fill_history(box, text)
+        if size != self._log_size:                       # only update when the file changed
+            prev_offset = getattr(self, "_log_offset", 0)
+            if self._log_filled and not getattr(self, "_log_empty_placeholder", False) and 0 < prev_offset <= size:
+                try:
+                    with open(path, "rb") as fh:
+                        fh.seek(prev_offset)
+                        raw_new = fh.read()
+                    last_nl = raw_new.rfind(b"\n")
+                    if last_nl >= 0:
+                        chunk = raw_new[:last_nl + 1].decode("utf-8", errors="replace").splitlines(True)
+                        self._log_offset = prev_offset + last_nl + 1
+                        self._log_size = size
+                        self._fill_history(box, chunk, append=True)
+                except OSError:
+                    self._log_offset = 0
+            else:
+                self._log_size = size
+                self._log_offset = size
+                text = status_log.tail_lines(path, max_lines=lines, max_bytes=1_048_576)
+                if not text:
+                    self._log_empty_placeholder = True
+                    text = ["(nothing yet - start the bot and it will be written here)\n"]
+                else:
+                    self._log_empty_placeholder = False
+                self._fill_history(box, text, append=False)
         self.after(1000, lambda: self._refresh_log(status_log))
 
-    def _fill_history(self, box, lines):
+    def _fill_history(self, box, lines, append=False):
         """Show the history with colours and real columns (tab stops, so emoji of any width still line up):
         times grey, each kind of event in its own colour, session / wall / report boxes as shaded panels."""
         tb = box._textbox
         at_end = box.yview()[1] > 0.98
         box.configure(state="normal")
-        tb.delete("1.0", "end")
-        kind = None                                       # which box we are inside (its title decides the colour)
+        if not append:
+            tb.delete("1.0", "end")
+            self._log_kind = None
+        kind = getattr(self, "_log_kind", None)           # which box we are inside (its title decides the colour)
         split = lambda text: "\t".join(re.split(r"\s{2,}", text.strip()))      # noqa: E731
         for raw in lines:
             line = raw.rstrip("\n")
@@ -1244,22 +1867,25 @@ class SettingsWindow(ctk.CTkToplevel):
                         break
                 continue
             tb.insert("end", line + "\n")
+        self._log_kind = kind
         box.configure(state="disabled")
         if at_end or not self._log_filled:
             box.see("end")
         self._log_filled = True
 
-    def _open_log(self, status_log):
-        if os.path.exists(status_log.LOG_FILE):
-            os.startfile(status_log.LOG_FILE)
+    def _open_log_file(self, path):
+        if os.path.exists(path):
+            os.startfile(path)
 
-    def _clear_log(self, status_log):
+    def _clear_log_file(self, path):
         if messagebox.askyesno("Clear", "Delete everything in this file?\nThis cannot be undone.", parent=self):
             try:
-                open(status_log.LOG_FILE, "w", encoding="utf-8").close()
+                open(path, "w", encoding="utf-8").close()
             except OSError:
                 pass
             self._log_size = -1
+            self._log_offset = 0
+            self._log_filled = False
 
     # ---------- page: Attacks ----------
     def _page_attacks(self):

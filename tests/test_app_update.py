@@ -46,6 +46,9 @@ class FakeRoot:
     def after(self, _delay, callback):
         callback()
 
+    def destroy(self):
+        pass
+
 
 class QueueRoot:
     def __init__(self):
@@ -84,6 +87,10 @@ class AppUpdateTests(unittest.TestCase):
         data["download_url"] = data["download_url"].replace("https://", "http://")
         with self.assertRaises(ValueError):
             app_update.parse_manifest(data)
+        placeholder = manifest_for(version="1.2.17")
+        placeholder["download_url"] = "https://www.dropbox.com/scl/fi/REPLACE_WITH_V1_2_17_LINK/Macrorivai-Update-v1.2.17.exe?dl=1"
+        with self.assertRaises(ValueError):
+            app_update.parse_manifest(placeholder)
 
     def test_manifest_requires_update_description(self):
         data = manifest_for()
@@ -266,18 +273,105 @@ class AppUpdateTests(unittest.TestCase):
             app_update.parse_manifest(data)
 
     def test_version_history_lists_per_version_updates_and_statuses(self):
-        data = manifest_for(version="1.2.1")
+        data = manifest_for(version="9.9.9")
         data["notes"] = "• Latest patch note."
-        data["changelog"] = {"1.2.1": "• Latest patch note."}
+        data["changelog"] = {"9.9.9": "• Latest patch note."}
         rel = app_update.parse_manifest(data)
 
         items = app_update.version_history(extra_release=rel, installed_version="1.2.0")
         by_ver = {item["version"]: item for item in items}
-        self.assertEqual("1.2.1", items[0]["version"])
-        self.assertEqual("available", by_ver["1.2.1"]["status"])
+        self.assertEqual("9.9.9", items[0]["version"])
+        self.assertEqual("available", by_ver["9.9.9"]["status"])
         self.assertEqual("installed", by_ver["1.2.0"]["status"])
         self.assertEqual("", by_ver["1.1.3"]["status"])
         self.assertIn("Smart Auto-Deploy", by_ver["1.2.0"]["notes"])
+
+    def test_offer_install_targets_current_root_and_update_mode(self):
+        release = app_update.parse_manifest(manifest_for(version="1.2.1"))
+        manager = app_update.UpdateManager(FakeRoot())
+        with tempfile.TemporaryDirectory() as root_dir, \
+                mock.patch.object(app_update.config, "ROOT", root_dir), \
+                mock.patch.object(app_update.messagebox, "askyesno", return_value=True), \
+                mock.patch.object(app_update.subprocess, "Popen") as popen:
+            manager._offer_install(release, r"C:\Temp\Macroribai-Update-v1.2.1.exe")
+        popen.assert_called_once_with(
+            [r"C:\Temp\Macroribai-Update-v1.2.1.exe", f"/DIR={os.path.abspath(root_dir)}", "/UPDATE=1"],
+            cwd=r"C:\Temp",
+        )
+
+    def test_download_installer_handles_cancellation(self):
+        payload = b"cancelled-installer-test" * 50
+        release = app_update.parse_manifest(manifest_for(payload))
+        response = FakeResponse(payload, release.download_url)
+        cancel = app_update.threading.Event()
+        cancel.set()
+        with tempfile.TemporaryDirectory() as temp, \
+                mock.patch.dict(os.environ, {"LOCALAPPDATA": temp}), \
+                mock.patch.object(app_update.urllib.request, "urlopen", return_value=response):
+            with self.assertRaises(TimeoutError):
+                app_update.download_installer(release, cancel_event=cancel)
+            path = app_update.installer_path(release)
+            self.assertFalse(os.path.exists(path))
+            self.assertFalse(os.path.exists(path + ".part"))
+
+    def test_update_download_dialog_updates_labels(self):
+        release = app_update.parse_manifest(manifest_for(payload=b"x" * (10 * 1024 * 1024), version="1.3.0"))
+        cancel = app_update.threading.Event()
+        root = FakeRoot()
+        with mock.patch("customtkinter.CTkToplevel.__init__", return_value=None):
+            dialog = app_update.UpdateDownloadDialog.__new__(app_update.UpdateDownloadDialog)
+            dialog.master = root
+            dialog.release = release
+            dialog.cancel_event = cancel
+            dialog._last_time = app_update.time.time() - 1.0
+            dialog._last_bytes = 0
+            dialog._live_speed = 0.0
+            dialog.progress_bar = mock.MagicMock()
+            dialog.lbl_pct = mock.MagicMock()
+            dialog.lbl_down = mock.MagicMock()
+            dialog.lbl_speed = mock.MagicMock()
+            dialog.lbl_time = mock.MagicMock()
+            dialog.lbl_subtitle = mock.MagicMock()
+
+            dialog.update_progress(5 * 1024 * 1024, release.size)
+            dialog.progress_bar.set.assert_called_with(0.5)
+            dialog.lbl_pct.configure.assert_called_with(text="50%")
+            dialog.lbl_down.configure.assert_called_with(text="5.0 MB of 10.0 MB")
+            self.assertGreater(dialog._live_speed, 0.0)
+
+    def test_prompt_activation_schedules_update_check_and_ignores_closed_dialog(self):
+        from macroribai.ui import license_dialog
+
+        class FakeDialogRoot:
+            _closed = False
+
+            def __init__(self):
+                self.scheduled = []
+
+            def after(self, delay, callback):
+                self.scheduled.append((delay, callback))
+
+            def winfo_exists(self):
+                return not self._closed
+
+        fake_dlg = FakeDialogRoot()
+        with mock.patch.object(license_dialog.ctk, "CTk") as mock_ctk, \
+             mock.patch.object(license_dialog, "LicenseDialog", return_value=fake_dlg), \
+             mock.patch.object(app_update, "cleanup_update_cache"):
+            fake_dlg.activated_state = None
+            license_dialog.prompt_activation("Activation needed")
+
+        mock_ctk.return_value.wait_window.assert_called_once_with(fake_dlg)
+        self.assertEqual(len(fake_dlg.scheduled), 1)
+        self.assertEqual(fake_dlg.scheduled[0][0], 800)
+
+        # UpdateManager must skip UI callbacks once the activation dialog is closed
+        fake_dlg._closed = True
+        mgr = fake_dlg._update_manager
+        release = app_update.parse_manifest(manifest_for(version="1.2.14"))
+        with mock.patch.object(app_update.messagebox, "askyesno") as asked:
+            mgr._offer_download(release)
+        asked.assert_not_called()
 
 
 if __name__ == "__main__":

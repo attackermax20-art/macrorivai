@@ -13,6 +13,30 @@ _scaled_cache = {}       # (path, mtime_ns, target width, base width) -> BGR ima
 _cache_lock = threading.Lock()
 
 
+def imread_unicode(path, flags=cv2.IMREAD_COLOR):
+    """Read an image from any path (including non-ASCII paths) safely on Windows."""
+    try:
+        buf = np.fromfile(path, dtype=np.uint8)
+    except OSError:
+        return None
+    if buf.size == 0:
+        return None
+    return cv2.imdecode(buf, flags)
+
+
+def imwrite_unicode(path, img):
+    """Write an image to any path (including non-ASCII paths) safely on Windows."""
+    ext = os.path.splitext(path)[1] or ".png"
+    ok, buf = cv2.imencode(ext, img)
+    if not ok:
+        return False
+    try:
+        buf.tofile(path)
+        return True
+    except OSError:
+        return False
+
+
 def _load(path):
     path = os.path.abspath(path)
     stamp = os.stat(path).st_mtime_ns
@@ -20,7 +44,7 @@ def _load(path):
         saved = _template_cache.get(path)
         if saved and saved[0] == stamp:
             return saved[1]
-    img = cv2.imread(path, cv2.IMREAD_COLOR)
+    img = imread_unicode(path, cv2.IMREAD_COLOR)
     if img is None:
         raise FileNotFoundError(path)
     with _cache_lock:
@@ -124,7 +148,10 @@ def find_snip_match(name, threshold=MATCH_THRESHOLD):
         x, y, w, h = snips.to_screen(im["rel"], region)
         mx, my = int(w * SEARCH_MARGIN), int(h * SEARCH_MARGIN)
         box = (max(gx, x - mx), max(gy, y - my), min(gx + gw, x + w + mx), min(gy + gh, y + h + my))
-        shot = cv2.cvtColor(np.array(device.grab(box)), cv2.COLOR_RGB2BGR)
+        raw = device.grab(box)
+        if raw is None:
+            continue
+        shot = cv2.cvtColor(np.array(raw), cv2.COLOR_RGB2BGR)
         if shot.shape[0] < th or shot.shape[1] < tw:
             continue
         _min, score, _min_loc, loc = cv2.minMaxLoc(cv2.matchTemplate(shot, tpl, cv2.TM_CCOEFF_NORMED))
@@ -155,7 +182,10 @@ def locate_snip_all(name, threshold=0.7):
         th, tw = tpl.shape[:2]
         x, y, w, h = snips.to_screen(im["rel"], region)
         box = (gx, max(gy, y - int(h * 0.5)), gx + gw, min(gy + gh, y + h + int(h * 0.5)))
-        shot = cv2.cvtColor(np.array(device.grab(box)), cv2.COLOR_RGB2BGR)
+        raw = device.grab(box)
+        if raw is None:
+            continue
+        shot = cv2.cvtColor(np.array(raw), cv2.COLOR_RGB2BGR)
         if shot.shape[0] < th or shot.shape[1] < tw:
             continue
         res = cv2.matchTemplate(shot, tpl, cv2.TM_CCOEFF_NORMED)
@@ -188,7 +218,10 @@ def locate_snip(name, threshold=0.75):
         th, tw = tpl.shape[:2]
         x, y, w, h = snips.to_screen(im["rel"], region)
         box = (gx, max(gy, y - int(h * 0.5)), gx + gw, min(gy + gh, y + h + int(h * 0.5)))
-        shot = cv2.cvtColor(np.array(device.grab(box)), cv2.COLOR_RGB2BGR)
+        raw = device.grab(box)
+        if raw is None:
+            continue
+        shot = cv2.cvtColor(np.array(raw), cv2.COLOR_RGB2BGR)
         if shot.shape[0] < th or shot.shape[1] < tw:
             continue
         _, score, _, loc = cv2.minMaxLoc(cv2.matchTemplate(shot, tpl, cv2.TM_CCOEFF_NORMED))

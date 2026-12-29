@@ -60,7 +60,14 @@ class Adb:
                 self._shell.stdin.write((line + "\n").encode())
                 self._shell.stdin.flush()
             except OSError as e:
+                proc = self._shell
                 self._shell = None
+                try:
+                    if proc and proc.poll() is None:
+                        proc.terminate()
+                        proc.wait(timeout=1.0)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
                 raise AdbError(f"adb shell write failed: {e}") from e
 
     def tap(self, x, y):
@@ -71,7 +78,20 @@ class Adb:
 
     def close(self):
         with self._shell_lock:
-            if self._shell and self._shell.poll() is None:
-                self._shell.stdin.close()
-                self._shell.terminate()
+            proc = self._shell
             self._shell = None
+            if proc and proc.poll() is None:
+                try:
+                    if proc.stdin is not None:
+                        proc.stdin.close()
+                except OSError:
+                    pass
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=1.0)
+                except (OSError, subprocess.TimeoutExpired):
+                    try:
+                        proc.kill()
+                        proc.wait(timeout=1.0)
+                    except (OSError, subprocess.TimeoutExpired):
+                        pass

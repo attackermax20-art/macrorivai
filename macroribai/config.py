@@ -40,12 +40,13 @@ PER_BOT_KEYS = frozenset((
     "device", "device_chosen", "adb_mode", "game_region", "stats_total", "stats_last_run", "start_preset",
     "pc_off_on_stop", "pc_off_on_error", "auto_shutdown_pc", "monitor_on", "monitor_pos", "monitor_alpha",
     "monitor_pin", "monitor_folded",
+    "bug_report_auto_send",
     "min_gold", "min_elixir", "min_dark", "loot_mode", "active_attack", "event_extra_troops_enabled",
     "auto_end_enabled", "auto_end_percent", "no_end_gold", "no_end_elixir", "no_end_dark",
     "wall_upgrade_enabled", "wall_mode", "wall_min_gold", "wall_min_elixir",
     "auto_stop_enabled", "auto_stop_mode", "auto_stop_gold", "auto_stop_elixir", "auto_stop_dark",
-    "auto_stop_full_gold", "auto_stop_full_elixir", "auto_stop_full_dark",
-    "auto_shutdown_enabled", "auto_shutdown_hours", "auto_shutdown_text",
+    "auto_stop_full_gold", "auto_stop_full_elixir", "auto_stop_full_dark", "auto_stop_no_walls",
+    "auto_shutdown_enabled", "auto_shutdown_hours", "auto_shutdown_text", "auto_shutdown_full_loot",
 ))
 
 DEFAULTS = {
@@ -64,12 +65,15 @@ DEFAULTS = {
     "monitor_pin": False,     # keep the monitor on top of every window (off: other windows can cover it)
     "monitor_pos": None,      # [x, y] of the monitor card
     "save_video_any_stop": False,   # also save the recording when the bot stops by itself (loot reached...), not only on errors
+    "bug_report_auto_send": False,  # opt in to sending detected reports when the macro stops
     "pc_off_on_error": False,    # turn the PC off when the bot stops because of an error (after saving the error video)
     "close_ld_on_stop": False,   # close this bot's LDPlayer (only its own, found by its ADB device) when the bot stops by itself
     "start_preset": "",          # the Start window preset this bot used last (presets: start_presets.json)
     "fast_forward": True,    # tap the 1x speed button once in every battle (plays at 2x)
     "end_stalled_battle": True,  # surrender if a valid destruction percentage stays unchanged for the stall timeout
     "stalled_battle_seconds": 12,  # seconds of unchanged destruction % before surrendering a stalled battle
+    "auto_donate": False,        # donate troops/spells in Clan Chat using Elixir / Dark Elixir (never 1-Gem)
+    "auto_donate_mode": "after_attack",  # "after_attack" | "when_full" | "watch_only"
     "sounds": True,           # beeps: target found, recording saved, emergency stop
     "show_overlays": True,   # loot numbers / wall labels drawn on the screen (off for extra LDPlayers)
     "adb_mode": True,     # default: background mode; turning it off confirms the visible game area before Start
@@ -89,12 +93,14 @@ DEFAULTS = {
     "auto_stop_gold": 0,
     "auto_stop_elixir": 0,
     "auto_stop_dark": 0,
+    "auto_stop_no_walls": False,  # stop (and optionally turn off PC) after two empty wall scans in a row
     "loot_mode": "any",  # "any" = one resource is enough, "all" = every set minimum must be met
     "stats_total": {"seconds": 0.0, "attacks": 0, "walls": 0},   # all-time stats (Settings > Stats)
     "stats_last_run": None,      # the last run, kept so it shows after reopening the app
     "auto_shutdown_enabled": False,
     "auto_shutdown_hours": 5.0,
     "auto_shutdown_text": "",    # what was typed in "Stop after": hours (4.5, 4h30m) or a clock time (4 am, 16:30)
+    "auto_shutdown_full_loot": False,  # when timer ends, pause walls and wait until readable storages are full
     "auto_shutdown_pc": False,   # also turn the PC off (60 s warning, cancel with: shutdown /a)
     "pc_off_on_stop": False,     # turn the PC off when the bot stops by itself (loot reached, error...)
     "popups": ["star_bonus"],    # snips of popups to close (plus any snip named popup_...)
@@ -213,32 +219,91 @@ def sync_from_main():
     return True
 
 
-def load():
-    """Return a copy of settings (loaded from disk once, then cached)."""
+def safe_child_path(base_dir, *parts):
+    """Resolve `parts` under `base_dir` and reject path traversal outside `base_dir`."""
+    base_abs = os.path.abspath(base_dir)
+    target_abs = os.path.abspath(os.path.join(base_abs, *parts))
+    if target_abs == base_abs or os.path.commonpath([base_abs, target_abs]) != base_abs:
+        raise ValueError(f"Path escapes target folder: {target_abs}")
+    return target_abs
+
+
+def atomic_write_json(path, data, *, indent=2, ensure_ascii=True):
+    """Write JSON atomically using a unique temp file and Windows PermissionError retries."""
+    import time
+    parent = os.path.dirname(os.path.abspath(path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=indent, ensure_ascii=ensure_ascii)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass
+        for attempt in range(6):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if attempt < 5:
+                    time.sleep(0.025)
+                    continue
+                raise
+    finally:
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except OSError:
+            pass
+
+
+def _load_locked():
+    """Return the cached config dict while holding `_lock`."""
     global _data
-    with _lock:
-        if _data is None:
-            loaded = {}
-            if os.path.exists(SETTINGS_PATH):
+    if _data is None:
+        import time
+        loaded = {}
+        if os.path.exists(SETTINGS_PATH):
+            for attempt in range(4):
                 try:
                     with open(SETTINGS_PATH, "r", encoding="utf-8") as f:
                         loaded = json.load(f)
-                except (OSError, ValueError):
-                    # Keep the broken file for inspection instead of overwriting it silently.
-                    os.replace(SETTINGS_PATH, SETTINGS_PATH + ".broken")
-            _data = _merge(DEFAULTS, loaded)
-            if INSTANCE:
-                fresh = not os.path.exists(SETTINGS_PATH)
-                _instance_setup(_data)
-                if fresh:                                # the profile exists from the first start
-                    os.makedirs(os.path.dirname(SETTINGS_PATH), exist_ok=True)
-                    with open(SETTINGS_PATH, "w", encoding="utf-8") as f:
-                        json.dump(_data, f, indent=2)
-        return copy.deepcopy(_data)
+                    break
+                except (ValueError, json.JSONDecodeError):
+                    # Keep genuinely corrupt JSON for inspection instead of overwriting it silently.
+                    try:
+                        os.replace(SETTINGS_PATH, SETTINGS_PATH + ".broken")
+                    except OSError:
+                        pass
+                    loaded = {}
+                    break
+                except OSError:
+                    if attempt < 3:
+                        time.sleep(0.03)
+                        continue
+                    loaded = {}
+        _data = _merge(DEFAULTS, loaded)
+        if INSTANCE:
+            fresh = not os.path.exists(SETTINGS_PATH)
+            _instance_setup(_data)
+            if fresh:                                # the profile exists from the first start
+                atomic_write_json(SETTINGS_PATH, _data)
+    return _data
+
+
+def load():
+    """Return a copy of settings (loaded from disk once, then cached)."""
+    with _lock:
+        return copy.deepcopy(_load_locked())
 
 
 def get(key):
-    return load()[key]
+    """Return a copy of a single setting without deep-copying unrelated large keys."""
+    with _lock:
+        return copy.deepcopy(_load_locked()[key])
 
 
 def update(**changes):
@@ -247,13 +312,7 @@ def update(**changes):
     load()
     with _lock:
         _data.update(changes)
-        os.makedirs(os.path.dirname(SETTINGS_PATH), exist_ok=True)
-        tmp = SETTINGS_PATH + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(_data, f, indent=2)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, SETTINGS_PATH)
+        atomic_write_json(SETTINGS_PATH, _data)
         return copy.deepcopy(_data)
 
 

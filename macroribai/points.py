@@ -88,7 +88,7 @@ def delete(name):
     info = pts.pop(name, None)
     if info:
         if info.get("file"):
-            p = os.path.join(POINT_DIR, info["file"])
+            p = config.safe_child_path(POINT_DIR, info["file"])
             if os.path.exists(p):
                 os.remove(p)
         config.update(points=pts)

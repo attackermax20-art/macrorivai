@@ -18,7 +18,7 @@ from .. import config
 from .chathead import KEY
 
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-TITLE = "Macroribai monitor"
+TITLE = "Macrorivai monitor"
 WIDTH = 262
 ROW = 38
 BG, EDGE, TEXT, MUTED, TRACK = "#0b0f15", "#2b3442", "#ffffff", "#a7b1c2", "#2a3341"
@@ -171,7 +171,7 @@ class SystemMonitor(tk.Toplevel):
         self._moved = False
         self.withdraw()
         self._shown = False
-        self.after(300, self._tick)
+        self._tick_job = self.after(300, self._tick)
 
     # ---------- show / hide ----------
     def set_visible(self, on):
@@ -189,9 +189,19 @@ class SystemMonitor(tk.Toplevel):
             self.withdraw()
 
     def close(self):
+        job = getattr(self, "_tick_job", None)
+        if job is not None:
+            try:
+                self.after_cancel(job)
+            except tk.TclError:
+                pass
+            self._tick_job = None
         if self.sampler is not None:
             self.sampler.stop()
-        self.destroy()
+        try:
+            self.destroy()
+        except tk.TclError:
+            pass
 
     # ---------- move ----------
     def _press(self, e):
@@ -235,15 +245,19 @@ class SystemMonitor(tk.Toplevel):
         self._draw()
 
     def _place(self):
-        """Anywhere on the screen - the taskbar too (the folded card is slim enough to sit in it)."""
-        work = W.RECT()
-        ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(work), 0)      # the area above the taskbar
+        """Allow placement anywhere on the virtual desktop (including secondary monitors and taskbar)."""
+        u = ctypes.windll.user32
+        vx = int(u.GetSystemMetrics(76) or 0)
+        vy = int(u.GetSystemMetrics(77) or 0)
+        vw = int(u.GetSystemMetrics(78) or self.winfo_screenwidth())
+        vh = int(u.GetSystemMetrics(79) or self.winfo_screenheight())
         w, h = int(self.canvas["width"]), int(self.canvas["height"])
-        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
-        self._x = int(max(0, min(self._x, sw - w)))
-        self._y = int(max(0, min(self._y, sh - h)))
+        self._x = int(max(vx, min(self._x, vx + vw - w)))
+        self._y = int(max(vy, min(self._y, vy + vh - h)))
         self.geometry(f"{w}x{h}+{self._x}+{self._y}")
         # on the taskbar the card must be on top of it to be seen at all; elsewhere it follows the pin setting
+        work = W.RECT()
+        u.SystemParametersInfoW(0x0030, 0, ctypes.byref(work), 0)
         over_bar = (self._x < work.left or self._y < work.top or self._x + w > work.right or self._y + h > work.bottom)
         self._over_bar = over_bar
         top = over_bar or bool(config.get("monitor_pin"))
@@ -304,14 +318,21 @@ class SystemMonitor(tk.Toplevel):
 
     def _tick(self):
         try:
+            if not self.winfo_exists():
+                return
             if self._shown:
                 self._draw()
                 self._raise()
+        except tk.TclError:
+            return
         except Exception as e:                     # never let one bad tick stop the monitor
             from .. import log
             log.log(f"Monitor error: {e!r}")
-        finally:
-            self.after(1000, self._tick)
+        try:
+            if self.winfo_exists():
+                self._tick_job = self.after(1000, self._tick)
+        except tk.TclError:
+            pass
 
     @staticmethod
     def _round(c, x0, y0, x1, y1, r, **kw):

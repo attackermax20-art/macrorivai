@@ -29,14 +29,21 @@ class RecordBar(tk.Toplevel):
         self._rec = None
         self._finished = False
         self._esc = False
+        self._job = None
+        self.protocol("WM_DELETE_WINDOW", self.cancel)
         self._countdown(3)
 
     def _countdown(self, n):
         if self._finished:
             return
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
         if n:
             self.label.config(text=f"Get ready…  {n}    (open the game)", fg=FG)
-            self.after(1000, lambda: self._countdown(n - 1))
+            self._job = self.after(1000, lambda: self._countdown(n - 1))
             return
         self._t0 = time.time()
         self._rec = MouseRecorder(self.region, ignore=self._box, on_escape=lambda: setattr(self, "_esc", True))
@@ -46,19 +53,34 @@ class RecordBar(tk.Toplevel):
     def _tick(self):
         if self._finished:
             return
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
         if self._esc:
             self.save()
             return
         s = int(time.time() - self._t0)
         self.label.config(text=f"●  REC  {s // 60:02d}:{s % 60:02d}     Esc = save", fg=RED)
-        self.after(200, self._tick)
+        self._job = self.after(200, self._tick)
 
     def _finish(self, keep):
         if self._finished:
             return
         self._finished = True
+        if self._job is not None:
+            try:
+                self.after_cancel(self._job)
+            except tk.TclError:
+                pass
+            self._job = None
         events = self._rec.stop() if self._rec else []
-        self.destroy()
+        try:
+            if self.winfo_exists():
+                self.destroy()
+        except tk.TclError:
+            pass
         self.on_done(events if keep else None)
 
     def save(self):

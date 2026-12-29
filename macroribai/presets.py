@@ -22,10 +22,7 @@ def load():
 
 
 def _write(data):
-    tmp = PATH + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
-    os.replace(tmp, PATH)
+    config.atomic_write_json(PATH, data, indent=2, ensure_ascii=False)
 
 
 def save(name, values):

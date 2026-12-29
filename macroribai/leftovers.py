@@ -53,7 +53,10 @@ def scan(box=None):
     """[(slot index, (x, y) screen centre, state)] left to right."""
     box = box or bar_box()
     x, y, w, h = box
-    img = cv2.cvtColor(np.array(device.grab((x, y, x + w, y + h))), cv2.COLOR_RGB2BGR)
+    raw = device.grab((x, y, x + w, y + h))
+    if raw is None:
+        return []
+    img = cv2.cvtColor(np.array(raw), cv2.COLOR_RGB2BGR)
     out = []
     for i in range(SLOTS):
         cx = int(w * (i + 0.5) / SLOTS)
@@ -126,7 +129,10 @@ def scan_counts(box=None, fresh=False):
     if not box:
         return []
     x, y, w, h = box
-    img = cv2.cvtColor(np.array(device.grab((x, y, x + w, y + h), fresh=fresh)), cv2.COLOR_RGB2BGR)
+    raw = device.grab((x, y, x + w, y + h), fresh=fresh)
+    if raw is None:
+        return []
+    img = cv2.cvtColor(np.array(raw), cv2.COLOR_RGB2BGR)
     return counted_cards_from_image(img, box)
 
 
@@ -145,56 +151,45 @@ def counts_for_boxes(cards, boxes):
     return out
 
 
-def card_boxes_from_image(bgr, screen_box=(0, 0, 1, 1)):
-    """Detect occupied card rectangles from the full troop bar.
+def _longest_run_with_small_gaps(values, max_gap=2):
+    indices = np.flatnonzero(values)
+    if not indices.size:
+        return 0
+    current_start = previous = int(indices[0])
+    best = 1
+    for value in indices[1:]:
+        value = int(value)
+        if value - previous > max_gap + 1:
+            current_start = value
+        previous = value
+        best = max(best, previous - current_start + 1)
+    return best
 
-    The strong near-vertical card borders determine each left/right edge. The
-    saved troop-bar snip already spans the common card height, while a real
-    card's lower frame is continuous and an empty battlefield slot is dashed.
-    No fixed slot index, gap, or scenery colour is used.
-    """
-    if bgr is None or not getattr(bgr, "size", 0):
-        return []
-    h, w = bgr.shape[:2]
-    if h < 40 or w < 100:
-        return []
-    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-    edges = cv2.Canny(gray, 60, 160)
-    projection = (edges > 0).sum(axis=0)
-    strong = np.flatnonzero(projection >= max(18, int(round(h * 0.30))))
+
+def _cluster_lines(edges_slice, min_proj):
+    """Return column indices of clustered strong vertical edges."""
+    projection = (edges_slice > 0).sum(axis=0)
+    strong = np.flatnonzero(projection >= min_proj)
     clusters = []
     for x in strong.tolist():
         if not clusters or x - clusters[-1][-1] > 3:
             clusters.append([x])
         else:
             clusters[-1].append(x)
-    lines = [max(group, key=lambda x: int(projection[x])) for group in clusters]
+    return [max(group, key=lambda x: int(projection[x])) for group in clusters], projection
 
-    expected = max(36.0, (w / SLOTS) * 0.90)
-    min_width, max_width = expected * 0.72, expected * 1.23
-    common_top = 0
-    common_bottom = h - 1
 
-    def longest_run_with_small_gaps(values, max_gap=2):
-        indices = np.flatnonzero(values)
-        if not indices.size:
-            return 0
-        current_start = previous = int(indices[0])
-        best = 1
-        for value in indices[1:]:
-            value = int(value)
-            if value - previous > max_gap + 1:
-                current_start = value
-            previous = value
-            best = max(best, previous - current_start + 1)
-        return best
-
-    bottom_band = edges[max(0, common_bottom - 14):common_bottom + 1]
+def _scan_card_pairs(lines, projection, edges, band_top, band_bottom, expected, min_width, max_width,
+                     solid_thresh, *, refine=True, upper_sides=None):
+    """Pair vertical card borders whose lower frame has a continuous horizontal edge."""
+    bottom_band = edges[max(0, band_top):max(1, band_bottom)]
     bottom_columns = (bottom_band > 0).any(axis=0)
+    required = 0.68 if refine else 0.80
+    width_weight = 2.0 if refine else 5.0
 
     def has_solid_bottom(x0: int, x1: int) -> bool:
         width = x1 - x0 + 1
-        return longest_run_with_small_gaps(bottom_columns[x0:x0 + width]) >= width * 0.68
+        return _longest_run_with_small_gaps(bottom_columns[x0:x0 + width]) >= width * required
 
     candidates = []
     for i, x0 in enumerate(lines):
@@ -204,9 +199,11 @@ def card_boxes_from_image(bgr, screen_box=(0, 0, 1, 1)):
                 continue
             if width > max_width:
                 break
+            if upper_sides is not None and min(upper_sides[x0], upper_sides[x1]) < 0.72:
+                continue
             if not has_solid_bottom(x0, x1):
                 continue
-            score = float(projection[x0] + projection[x1] - abs(width - expected) * 2.0)
+            score = float(projection[x0] + projection[x1] - abs(width - expected) * width_weight)
             candidates.append((score, x0, x1))
     pairs = []
     for _score, x0, x1 in sorted(candidates, reverse=True):
@@ -215,8 +212,8 @@ def card_boxes_from_image(bgr, screen_box=(0, 0, 1, 1)):
             continue
         pairs.append((x0, x1))
     pairs.sort()
-    if not pairs:
-        return []
+    if not pairs or not refine:
+        return pairs, has_solid_bottom
 
     # The first pass reliably finds card starts, but an artwork edge inside a
     # wide spell card can look like its right border. Refine every right edge
@@ -224,13 +221,173 @@ def card_boxes_from_image(bgr, screen_box=(0, 0, 1, 1)):
     # occupied card, allow a wider card and stop at its last solid boundary;
     # dashed empty-slot borders are weaker and do not qualify.
     starts = [left for left, _right in pairs]
-    solid_lines = [x for x in lines if projection[x] >= h * 0.40]
+    solid_lines = [x for x in lines if projection[x] >= solid_thresh]
     refined = []
     for index, left in enumerate(starts):
-        limit = starts[index + 1] - 4 if index + 1 < len(starts) else left + expected * 1.75
+        limit = min(left + max_width, starts[index + 1] - 4) if index + 1 < len(starts) else left + max(max_width, expected * 1.75)
         rights = [x for x in solid_lines if left + min_width <= x <= limit and has_solid_bottom(left, x)]
         refined.append((left, max(rights) if rights else pairs[index][1]))
-    pairs = refined
+    return refined, has_solid_bottom
+
+
+def _candidate_bottom_rows(edges, w, h):
+    """Find strong horizontal bottom-border rows in the lower half of a bar crop."""
+    row_edges = (edges > 0).sum(axis=1)
+    start_y = max(20, int(h * 0.45))
+    min_row_edges = max(45, int(w * 0.045))
+    peaks = []
+    ranked = sorted(range(start_y, h), key=lambda y: int(row_edges[y]), reverse=True)
+    for y in ranked:
+        if int(row_edges[y]) < min_row_edges:
+            break
+        if all(abs(y - prev) >= 8 for prev in peaks):
+            peaks.append(y)
+        if len(peaks) >= 6:
+            break
+    if (h - 1) not in peaks:
+        peaks.append(h - 1)
+    return peaks
+
+
+def _estimate_card_top(edges, pairs, bottom_y, h):
+    """Estimate the top border row of detected cards inside their column intervals."""
+    avg_w = max(36.0, sum((x1 - x0 + 1) for x0, x1 in pairs) / len(pairs))
+    max_top = max(0, bottom_y - int(round(avg_w * 0.75)))
+    if max_top <= 4:
+        return 0
+    col_mask = np.zeros(edges.shape[1], dtype=bool)
+    for x0, x1 in pairs:
+        col_mask[max(0, x0 + 3):min(edges.shape[1], x1 - 2)] = True
+    total_cols = int(col_mask.sum())
+    if total_cols <= 0:
+        return 0
+    row_cov = (edges[:max_top, col_mask] > 0).sum(axis=1) / float(total_cols)
+    best_top = int(np.argmax(row_cov))
+    if float(row_cov[best_top]) >= 0.35:
+        return best_top
+    if bottom_y < h - 1 and h > avg_w * 1.45:
+        return max(0, bottom_y - int(round(avg_w * 1.26)))
+    return 0
+
+
+def _scaled_card_pairs(edges, expected):
+    """Match card borders at several scales on a shared, near-bottom edge row."""
+    h = edges.shape[0]
+    rows = (edges > 0).sum(axis=1)
+    bottom = max(range(max(20, h - 15), h), key=lambda y: int(rows[y]))
+    best_score = 0.0
+    best = []
+    for scale in (0.52, 0.61, 0.67, 0.70, 0.75, 0.80, 0.91, 1.03, 1.16, 1.30):
+        width = expected * scale
+        start = max(0, bottom - int(round(width * 1.65)))
+        lines, projection = _cluster_lines(edges[start:bottom + 1], max(15, int(width * 0.42)))
+        radius = max(4, min(6, int(round(width * 0.04))))
+        # Both sides should be traceable through the upper half of the card.
+        # This rejects portrait/details that split full-size cards into fake small ones.
+        upper = edges[max(0, bottom - round(width * 1.31)):max(1, bottom - round(width * 0.68))]
+        if not upper.size:
+            continue
+        upper_sides = (cv2.dilate(upper, np.ones((1, 7), np.uint8)) > 0).mean(axis=0)
+        pairs, _ = _scan_card_pairs(
+            lines, projection, edges, bottom - radius, min(h, bottom + radius + 1),
+            width, width * 0.86, width * 1.14, width * 0.52, refine=False, upper_sides=upper_sides,
+        )
+        # A common width with strong vertical and lower borders beats a few
+        # oversized boxes assembled from adjacent cards or map artwork.
+        score = sum(1 - 2.5 * abs((x1 - x0 + 1) / width - 1) for x0, x1 in pairs)
+        if score > best_score:
+            best_score, best = score, pairs
+    if len(best) < 2:
+        return [], 0, bottom
+    width = float(np.median([x1 - x0 + 1 for x0, x1 in best]))
+    predicted_top = bottom - int(round(width * 1.31))
+    # Keep the top search near the estimated card height. A shared HUD divider
+    # above a compact bar can be stronger than the actual portrait borders.
+    radius = max(5, int(round(width * 0.30)))
+    lo, hi = max(0, predicted_top - radius), min(bottom, predicted_top + radius + 1)
+    if hi <= lo:
+        return best, 0, bottom
+    columns = np.zeros(edges.shape[1], dtype=bool)
+    for left, right in best:
+        inset = max(3, int(round((right - left) * 0.08)))
+        columns[left + inset:right - inset + 1] = True
+    coverage = (edges[lo:hi, columns] > 0).mean(axis=1)
+    distance = np.abs(np.arange(lo, hi) - predicted_top) / radius
+    top = lo + int(np.argmax(coverage - 0.30 * distance))
+    return best, top, bottom
+
+
+def card_boxes_from_image(bgr, screen_box=(0, 0, 1, 1)):
+    """Detect occupied card rectangles from the full troop bar.
+
+    The strong near-vertical card borders determine each left/right edge. The
+    saved troop-bar snip already spans the common card height, while a real
+    card's lower frame is continuous and an empty battlefield slot is dashed.
+    When DPI or Clash Deployment Bar sizing shifts or resizes cards, fallback
+    passes scan shifted horizontal bottom bands and wider card-width limits.
+    """
+    if bgr is None or not getattr(bgr, "size", 0):
+        return []
+    h, w = bgr.shape[:2]
+    if h < 40 or w < 100:
+        return []
+    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    edges = cv2.Canny(gray, 60, 160)
+
+    expected = max(36.0, (w / SLOTS) * 0.90)
+    min_width, max_width = expected * 0.72, expected * 1.23
+    common_top = 0
+    common_bottom = h - 1
+
+    lines, projection = _cluster_lines(edges, max(18, int(round(h * 0.30))))
+    pairs, has_solid_bottom = _scan_card_pairs(
+        lines, projection, edges,
+        max(0, common_bottom - 14), common_bottom + 1,
+        expected, min_width, max_width, h * 0.40,
+    )
+
+    scaled_pairs, scaled_top, scaled_bottom = _scaled_card_pairs(edges, expected)
+    same_cards = len(scaled_pairs) == len(pairs) and all(
+        min(right, scaled_right) - max(left, scaled_left) >= 0.70 * min(right - left, scaled_right - scaled_left)
+        for (left, right), (scaled_left, scaled_right) in zip(pairs, scaled_pairs)
+    )
+    if scaled_pairs and (len(scaled_pairs) > len(pairs) or (same_cards and scaled_top > 0)):
+        sx, sy, _sw, _sh = screen_box
+        return [(sx + x0, sy + scaled_top, x1 - x0 + 1, scaled_bottom - scaled_top + 1)
+                for x0, x1 in scaled_pairs]
+
+    if not pairs:
+        width_bounds = (
+            (min_width, max_width),
+            (max(28.0, expected * 0.50), max(72.0, expected * 1.65)),
+        )
+        for bottom_y in _candidate_bottom_rows(edges, w, h):
+            band_span = min(bottom_y + 1, max(90, int(round(expected * 2.2))))
+            scan_top = max(0, bottom_y + 1 - band_span)
+            sub_h = bottom_y + 1 - scan_top
+            sub_lines, sub_proj = _cluster_lines(
+                edges[scan_top:bottom_y + 1],
+                max(18, int(round(sub_h * 0.25))),
+            )
+            if len(sub_lines) < 2:
+                continue
+            for w_min, w_max in width_bounds:
+                cand_pairs, cand_solid = _scan_card_pairs(
+                    sub_lines, sub_proj, edges,
+                    max(0, bottom_y - 8), min(h, bottom_y + 7),
+                    expected, w_min, w_max, sub_h * 0.34,
+                )
+                if cand_pairs:
+                    pairs = cand_pairs
+                    has_solid_bottom = cand_solid
+                    common_bottom = bottom_y
+                    common_top = _estimate_card_top(edges, pairs, common_bottom, h)
+                    break
+            if pairs:
+                break
+
+    if not pairs:
+        return []
 
     sx, sy, _sw, _sh = screen_box
     found = []
@@ -291,7 +448,10 @@ def scan_card_boxes(box=None, fresh=False):
     if not box:
         return []
     x, y, w, h = box
-    bgr = cv2.cvtColor(np.array(device.grab((x, y, x + w, y + h), fresh=fresh)), cv2.COLOR_RGB2BGR)
+    raw = device.grab((x, y, x + w, y + h), fresh=fresh)
+    if raw is None:
+        return []
+    bgr = cv2.cvtColor(np.array(raw), cv2.COLOR_RGB2BGR)
     boxes = card_boxes_from_image(bgr, box)
     out = []
     for card_box in boxes:
@@ -536,7 +696,10 @@ def hero_status(box=None):
     if not box:
         return {"deployed": 0, "unconfirmed": 0}
     x, y, w, h = box
-    img = cv2.cvtColor(np.array(device.grab((x, y, x + w, y + h), fresh=True)), cv2.COLOR_RGB2BGR)
+    raw = device.grab((x, y, x + w, y + h), fresh=True)
+    if raw is None:
+        return {"deployed": 0, "unconfirmed": 0}
+    img = cv2.cvtColor(np.array(raw), cv2.COLOR_RGB2BGR)
     counted = counted_cards_from_image(img, box)
     left = next((card for card in counted if card["rel_x"] <= EVENT_LEFT_LIMIT), None)
     right = next((card for card in counted if card["rel_x"] > 0.55), None)
@@ -620,7 +783,7 @@ def _deploy(folder, check=None):
         expected = original["count"]
         for attempt in range(TRIES):
             check()
-            current = _same_card(scan_counts(box, fresh=True), rel_x, expected=expected)
+            current = _same_card(scan_troop_counts(box, fresh=True), rel_x, expected=expected)
             if not current:
                 break
             remaining = current["count"]

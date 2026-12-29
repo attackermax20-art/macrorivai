@@ -44,6 +44,8 @@ class LootHud(GameOnly, tk.Toplevel):
         width = 10
         rows = []
         for i, key in enumerate(("gold", "elixir", "dark")):
+            if key not in values:
+                continue
             v = values.get(key)
             txt = f"{v:,}" if v is not None else "?"   # numbers only; colour tells which
             cy = layout[key][0] if key in layout else row_h * i + row_h / 2
@@ -52,6 +54,8 @@ class LootHud(GameOnly, tk.Toplevel):
                 c.create_text(4 + dx, cy + dy, text=txt, anchor="w", font=font, fill="#111111")
             tid = c.create_text(4, cy, text=txt, anchor="w", font=font, fill=COLORS[key])
             width = max(width, c.bbox(tid)[2] + 6)
+        if not rows:
+            return
         c.config(width=width, height=int(h))
         hx, hy = int(x + w + 6), int(y)
         self.geometry(f"{width}x{int(h)}+{hx}+{hy}")

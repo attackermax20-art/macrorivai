@@ -88,16 +88,26 @@ def _open_point():
 
 def grab_list(box):
     x, y, w, h = box
-    return cv2.cvtColor(np.array(device.grab((x, y, x + w, y + h))), cv2.COLOR_RGB2BGR)
+    # Wall price digits in the two-line list can be ~16px tall; use a fresh native lossless frame (~15 calls/hr).
+    raw = device.grab((x, y, x + w, y + h), fresh=True, crisp=True)
+    if raw is None:
+        raise WallError("emulator screen unavailable")
+    return cv2.cvtColor(np.array(raw), cv2.COLOR_RGB2BGR)
 
 
-def read_rows(img):
+def read_rows(img, width_ratio=None):
     """OCR the list image -> [(text, (x, y, w, h) box inside the image)] top to bottom."""
+    crop = img if width_ratio is None else img[:, :max(1, int(img.shape[1] * width_ratio))]
     rows = []
-    for quad, text, _conf in vision.reader().readtext(img, detail=1, paragraph=False):
+    for quad, text, _conf in vision.reader().readtext(crop, detail=1, paragraph=False):
         xs, ys = [p[0] for p in quad], [p[1] for p in quad]
         rows.append((text.strip(), (int(min(xs)), int(min(ys)), int(max(xs) - min(xs)), int(max(ys) - min(ys)))))
     return merge_lines(rows)
+
+
+def read_name_rows(img):
+    """OCR only the left name column (faster during scrolls; excludes right-hand prices)."""
+    return read_rows(img, width_ratio=0.56)
 
 
 def merge_lines(rows):
@@ -132,12 +142,52 @@ def _ocr_price(band):
     """(price, (x, y, w, h) in band) via OCR (digits only), or (None, None)."""
     big = cv2.resize(band, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
     res = vision.reader().readtext(big, detail=1, paragraph=False, allowlist="0123456789 ")
-    best = None
-    for quad, text, _conf in res:
+    pieces = []
+    for quad, text, _conf in res or ():
         d = re.sub(r"\D", "", text)
-        if len(d) >= 4 and int(d) >= 1000 and (best is None or len(d) > len(best[0])):
-            xs, ys = [p[0] / 2 for p in quad], [p[1] / 2 for p in quad]
-            best = (d, (int(min(xs)), int(min(ys)), int(max(xs) - min(xs)), int(max(ys) - min(ys))))
+        if not d:
+            continue
+        xs = [p[0] / 2 for p in quad]
+        ys = [p[1] / 2 for p in quad]
+        x0, x1 = min(xs), max(xs)
+        y0, y1 = min(ys), max(ys)
+        pieces.append(((y0 + y1) / 2, max(1.0, y1 - y0), x0, x1, y0, y1, d))
+    if not pieces:
+        return None, None
+    # Group fragments by horizontal baseline first, then walk left-to-right so
+    # slight vertical jitter cannot reorder digits or merge distant noise.
+    y_lines = []
+    for item in sorted(pieces, key=lambda p: p[0]):
+        placed = False
+        for row in y_lines:
+            h_ref = max(row[-1][1], item[1])
+            if abs(item[0] - row[0][0]) <= h_ref * 0.45:
+                row.append(item)
+                placed = True
+                break
+        if not placed:
+            y_lines.append([item])
+    runs = []
+    for row in y_lines:
+        row.sort(key=lambda p: p[2])
+        cur_run = [row[0]]
+        for item in row[1:]:
+            h_ref = max(cur_run[-1][1], item[1])
+            if item[2] - cur_run[-1][3] <= h_ref * 1.4:
+                cur_run.append(item)
+            else:
+                runs.append(cur_run)
+                cur_run = [item]
+        runs.append(cur_run)
+    best = None
+    for group in runs:
+        d = "".join(p[6] for p in group)
+        if len(d) >= 4 and int(d) >= 1000 and (best is None or len(d) > len(best[0]) or (len(d) == len(best[0]) and int(d) > int(best[0]))):
+            x0 = int(min(p[2] for p in group))
+            y0 = int(min(p[4] for p in group))
+            x1 = int(max(p[3] for p in group))
+            y1 = int(max(p[5] for p in group))
+            best = (d, (x0, y0, max(1, x1 - x0), max(1, y1 - y0)))
     return (int(best[0]), best[1]) if best else (None, None)
 
 
@@ -181,18 +231,18 @@ def read_price(img, name_box, with_box=False):
 
 
 def scroll_down(box, px=None, rows=None, strong=False):
-    """Drag the list up, slowly and with a pause so it doesn't fling. The drag always spans the same part of the list
-    (from near the bottom to about the upper third; strong=True goes further), whatever the OCR found, and stays
-    inside the list (a tap outside closes it). rows only tell where the names column is."""
+    """Drag the list up, smoothly and with a short settle pause so it doesn't fling. The drag always spans the same
+    part of the list (from near the bottom to about the upper quarter; strong=True goes further), whatever the OCR
+    found, and stays inside the list (a tap outside closes it). rows only tell where the names column is."""
     x, y, w, h = box
     cx = x + min(b[0] for _, b in rows) + 20 if rows else x + w * 0.25
     start = y + h * 0.80
-    end = y + h * (0.12 if strong else 0.30)
+    end = y + h * (0.12 if strong else 0.24)
     if px is not None:                                       # a specific distance (the small "reveal" scroll)
         end = max(y + h * 0.05, start - px)
         if start - end < 10:
             return False
-    mouse.drag(cx, start, cx, end, duration=0.7 if strong else 0.6, hold_end=0.3)
+    mouse.drag(cx, start, cx, end, duration=0.55 if strong else 0.45, hold_end=0.28)
     return True
 
 
@@ -206,7 +256,7 @@ def _save_debug(img, n):
     """Keep what each scan saw (debug/walls_scan_N.png) so a failed search can be checked."""
     try:
         os.makedirs(DEBUG_DIR, exist_ok=True)
-        cv2.imwrite(os.path.join(DEBUG_DIR, f"walls_scan_{n}.png"), img)
+        detect.imwrite_unicode(os.path.join(DEBUG_DIR, f"walls_scan_{n}.png"), img)
     except OSError:
         pass
 
@@ -223,6 +273,18 @@ def read_count(img, name_box):
         return None
     crop = img[y0:y1, x0:x1]
     votes = {}
+    mask, pos = loot._digit_mask(crop, red=False, min_h=0.30)
+    if pos:
+        n_comp, labels, stats_, _ = cv2.connectedComponentsWithStats(mask)
+        if n_comp > 1:
+            # Drop lowercase 'x' before reading digits ("x 77" -> "77").
+            max_h = max(int(stats_[i, cv2.CC_STAT_HEIGHT]) for i in range(1, n_comp))
+            for i in range(1, n_comp):
+                if int(stats_[i, cv2.CC_STAT_HEIGHT]) < 0.78 * max_h:
+                    mask[labels == i] = 0
+        d_val, d_ok = digits.read(digits.trim_junk(mask), min_score=0.62, grouped=False)
+        if d_ok and d_val:
+            votes[d_val] = votes.get(d_val, 0) + 2
     for scale in (3, 4):
         big = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
         for variant in (big, cv2.cvtColor(big, cv2.COLOR_BGR2GRAY)):
@@ -232,7 +294,15 @@ def read_count(img, name_box):
             n = int(m.group(1)) if m else (int(digits_only) if digits_only else None)
             if n:
                 votes[n] = votes.get(n, 0) + 1
-    return max(votes, key=lambda n: (votes[n], n)) if votes else None
+    if not votes:
+        return None
+    best = max(votes, key=lambda n: (votes[n], len(str(n)), n))
+    # EasyOCR can collapse identical adjacent digits ("77" -> "7") at one scale.
+    if 1 <= best <= 9:
+        doubled = int(str(best) * 2)
+        if doubled in votes:
+            return doubled
+    return best
 
 
 def walls_in(img, box, rows=None):
@@ -297,8 +367,9 @@ def reveal_more(box, found, rows=None):
     log.log("Walls found - scrolling a bit to see more below")
     if not scroll_down(box, px, rows):
         return []
-    time.sleep(0.6)
-    return walls_in(grab_list(box), box)
+    time.sleep(0.5)
+    img = grab_list(box)
+    return walls_in(img, box, read_name_rows(img))
 
 
 last_search = {"no_walls": False}
@@ -343,31 +414,54 @@ def _filter_xy(name):
     return round(gx + rx * gw), round(gy + ry * gh)
 
 
-def _filter_is_yellow(name):
-    """Selected-state check for one button inside the open filter popup."""
-    region = config.get("game_region")
+def _filter_box_rel(name, region):
+    """(x0, y0, x1, y1) inside `region` for the selected-state strip of filter button `name`."""
     x, y = _filter_xy(name)
+    gx, gy, gw, gh = region
     # Sample the empty left side of the button. The resource icons themselves are
     # brightly coloured (especially the gold coin) and would otherwise look selected.
-    x -= round(region[2] * 0.055)
-    dx, dy = max(10, round(region[2] * 0.009)), max(7, round(region[3] * 0.010))
-    image = grab_list((x - dx, y - dy, dx * 2, dy * 2))
+    x -= round(gw * 0.055)
+    dx, dy = max(10, round(gw * 0.009)), max(7, round(gh * 0.010))
+    return (
+        max(0, x - dx - gx),
+        max(0, y - dy - gy),
+        max(1, min(gw, x + dx - gx)),
+        max(1, min(gh, y + dy - gy)),
+    )
+
+
+def _patch_is_yellow(image):
+    if image is None or image.size == 0:
+        return False
     hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
     yellow = cv2.inRange(hsv, (15, 100, 130), (40, 255, 255))
     return float(np.count_nonzero(yellow)) / yellow.size > 0.20
 
 
+def _filter_is_yellow(name, screen=None):
+    """Selected-state check for one button inside the open filter popup."""
+    region = config.get("game_region")
+    if screen is not None and region:
+        x0, y0, x1, y1 = _filter_box_rel(name, region)
+        return _patch_is_yellow(screen[y0:y1, x0:x1])
+    x, y = _filter_xy(name)
+    x -= round(region[2] * 0.055)
+    dx, dy = max(10, round(region[2] * 0.009)), max(7, round(region[3] * 0.010))
+    return _patch_is_yellow(grab_list((x - dx, y - dy, dx * 2, dy * 2)))
+
+
 def _click_filter(name, stop):
     _check(stop)
     mouse.click_xy(*_filter_xy(name))
-    time.sleep(0.45)
+    time.sleep(0.35)
 
 
 def _ensure_cost_min(stop):
     """After a reset/attack, leave Cost Min as the popup's only yellow selection."""
     global _cost_sort_checked
     _check(stop)
-    key = (config.get("device"), tuple(config.get("game_region") or ()))
+    region = config.get("game_region")
+    key = (config.get("device"), tuple(region or ()))
     # Clash resets the filter after an attack. The yellow toolbar button survives
     # between gold/elixir wall passes in the same home visit, so only reopen when
     # that live selected-state has disappeared.
@@ -375,24 +469,32 @@ def _ensure_cost_min(stop):
         log.log("Cost Min was already verified - skipping sort menu")
         return
     _cost_sort_checked = None
-    _press("sort", 0.7, stop)
-    others = [name for name in FILTER_POINTS if name != "cost_min"]
-    enabled = [name for name in others if _filter_is_yellow(name)]
-    for name in enabled:
-        log.log(f"Removing wall filter: {name}")
-        _click_filter(name, stop)
-        if _filter_is_yellow(name):
-            raise WallError(f"wall filter '{name}' stayed yellow")
-    if not _filter_is_yellow("cost_min"):
-        log.log("Selecting Cost Min")
-        _click_filter("cost_min", stop)
-    if not _filter_is_yellow("cost_min"):
-        raise WallError("Cost Min did not become yellow - stopping wall search")
-    if any(_filter_is_yellow(name) for name in others):
-        raise WallError("another wall filter is still yellow")
-    log.log("Cost Min is the only yellow wall filter")
+    _press("sort", 0.55, stop)
+    try:
+        others = [name for name in FILTER_POINTS if name != "cost_min"]
+        screen = grab_list(region) if region else None
+        enabled = [name for name in others if _filter_is_yellow(name, screen=screen)]
+        for name in enabled:
+            log.log(f"Removing wall filter: {name}")
+            _click_filter(name, stop)
+            if _filter_is_yellow(name):
+                raise WallError(f"wall filter '{name}' stayed yellow")
+        cost_yellow = _filter_is_yellow("cost_min", screen=screen if not enabled else None)
+        if not cost_yellow:
+            log.log("Selecting Cost Min")
+            _click_filter("cost_min", stop)
+        verify_screen = grab_list(region) if region else None
+        if not _filter_is_yellow("cost_min", screen=verify_screen):
+            raise WallError("Cost Min did not become yellow - stopping wall search")
+        if any(_filter_is_yellow(name, screen=verify_screen) for name in others):
+            raise WallError("another wall filter is still yellow")
+        log.log("Cost Min is the only yellow wall filter")
+    except WallError:
+        # Close the Sort menu cleanly on error so the next run starts from a closed menu.
+        _press("sort", 0.35, stop, check=False)
+        raise
     # The sort point is outside this popup; tap it to dismiss the menu.
-    _press("sort", 0.7, stop, check=False)
+    _press("sort", 0.55, stop, check=False)
     _check(stop)
     if not _point_is_yellow("sort"):
         raise WallError("Sort is not active after selecting Cost Min")
@@ -413,43 +515,63 @@ def find_walls(stop=None):
     if not point:
         raise WallError(f"missing: click point '{OPEN_POINT}' (the Build button)")
     box = list_box()
-    if list_open(read_rows(grab_list(box)), box[2]):
+    all_snips = snips.load_all()
+    has_open_snip = PANEL_OPEN_SNIP in all_snips
+    already_open = detect.find_snip(PANEL_OPEN_SNIP)[0] if has_open_snip else list_open(read_name_rows(grab_list(box)), box[2])
+    if already_open:
         log.log("Recommended Upgrades already open")   # clicking the icon again would close it
     else:
+        # Never blind-click Build (and sort/cost_min afterwards) if CoC crashed to LDPlayer desktop.
+        if "Home_screen" in all_snips and not detect.find_snip("Home_screen")[0]:
+            raise WallError("Home village not visible before opening Recommended Upgrades")
         log.log("Opening Recommended Upgrades")
         # the list snip only appears after this click; reading the list below is the check
         verify.click(point, lambda: _check(stop), snip=False)
-        time.sleep(1.2)
+        time.sleep(0.95)
+        if has_open_snip and not detect.find_snip(PANEL_OPEN_SNIP)[0]:
+            time.sleep(0.45)
+            if not detect.find_snip(PANEL_OPEN_SNIP)[0]:
+                raise WallError("Recommended Upgrades did not open - stopping wall search")
     _ensure_cost_min(stop)
     last = None
+    last_img = None
+    last_n = 0
     same = 0                       # scrolls in a row that did not move the list
+    empty_reveals = 0
     for n in range(MAX_SCROLLS + 1):
         _check(stop)
         log.log("Searching for walls..." if n == 0 else f"Searching for walls (scroll {n})...")
         img = grab_list(box)
-        rows = read_rows(img)   # also used to notice the end of the list
-        _save_debug(img, n)
+        last_img, last_n = img, n
+        rows = read_name_rows(img)   # left name column only: ~2x faster than scanning prices/timers on every scroll
         if not list_open(rows, img.shape[1]):
+            _save_debug(img, n)
             log.log("Recommended Upgrades list is not open" + (" (it closed while scrolling)" if n else ""))
             return []
         walls = walls_in(img, box, rows)
         if walls:
-            hidden = [wall for wall in walls if not _wall_row_fully_visible(wall, box)]
-            if hidden:
-                log.log("Wall row is partly hidden by the bottom bar - scrolling it fully into view")
-                revealed = reveal_more(box, walls, name_rows(rows, img.shape[1]))
-                safe = [wall for wall in revealed if _wall_row_fully_visible(wall, box)]
-                if safe:
-                    return safe
-                log.log("Wall price is still not fully visible - rescanning before using it")
-                continue
-            # Cost Min already orders the list. Once a complete wall row is
-            # visible, do not scroll farther and accidentally move away from it.
-            return walls
+            visible = [wall for wall in walls if _wall_row_fully_visible(wall, box) and (wall.get("price") or 0) >= 1000]
+            if visible:
+                # Cost Min already orders the list from cheapest at the top; once a
+                # complete wall row is visible, do not scroll again for a clipped row below.
+                return visible
+            log.log("Wall row is partly hidden by the bottom bar - scrolling it fully into view")
+            revealed = reveal_more(box, walls, name_rows(rows, img.shape[1]))
+            safe = [wall for wall in revealed if _wall_row_fully_visible(wall, box)]
+            if safe:
+                return safe
+            empty_reveals += 1
+            if empty_reveals >= 2:
+                log.log("Wall price stayed hidden after reveal attempts - stopping search")
+                _save_debug(img, n)
+                return []
+            log.log("Wall price is still not fully visible - rescanning before using it")
+            continue
         small = cv2.resize(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (120, 160)).astype(np.float32)
         if last is not None and float(np.abs(small - last).mean()) < 3.0:   # picture didn't change
             same += 1
             if same >= 2:                       # twice in a row (one drag may simply not register): the end
+                _save_debug(img, n)
                 log.log("End of list - no walls")
                 last_search["no_walls"] = True
                 return []
@@ -459,7 +581,9 @@ def find_walls(stop=None):
         last = small
         _check(stop)
         scroll_down(box, rows=name_rows(rows, img.shape[1]), strong=same > 0)
-        time.sleep(0.8)
+        time.sleep(0.55)
+    if last_img is not None:
+        _save_debug(last_img, last_n)
     log.log("No walls after scrolling")
     last_search["no_walls"] = True
     return []
@@ -477,7 +601,7 @@ def close_panel(stop=None):
         # The title snip remains stable even when the list is scrolled to a
         # sparse/blank section after an upgrade.  Keep the row check as a
         # fallback for older profiles that do not yet have the title snip.
-        return detect.find_snip(PANEL_OPEN_SNIP)[0] or list_open(read_rows(grab_list(box)), box[2])
+        return detect.find_snip(PANEL_OPEN_SNIP)[0] or list_open(read_name_rows(grab_list(box)), box[2])
 
     if not is_open():
         return True
@@ -497,22 +621,33 @@ def close_panel(stop=None):
     return False
 
 
-def cheapest(found):
-    """The wall row with the lowest price (top-most on a tie), or None if no valid price was read."""
-    priced = [w for w in found if (w.get("price") or 0) >= 1000]
+ELIXIR_MIN_WALL_PRICE = 20_000  # Clash of Clans unlocks Elixir wall upgrades at Level 4->5 (20k); <20k walls are Gold-only
+
+
+def cheapest(found, resource=None):
+    """The wall row with the lowest price (top-most on a tie), or None if no valid price was read.
+
+    When `resource == "elixir"`, skip Gold-only low-TH walls (`price < 20,000`).
+    """
+    min_price = ELIXIR_MIN_WALL_PRICE if resource == "elixir" else 1000
+    priced = [w for w in found if (w.get("price") or 0) >= min_price]
     return min(priced, key=lambda w: (w["price"], w["box"][1])) if priced else None
 
 
-def click_wall(wall):
-    """Check the wall row is still where we saw it, then click its name. Returns True if clicked."""
-    box = list_box()
-    now = walls_in(grab_list(box), box)
-    cy = wall["box"][1] + wall["box"][3] / 2
-    match = [w for w in now if w["label"] == wall["label"] and abs(w["box"][1] + w["box"][3] / 2 - cy) < 20]
-    if not match:
-        log.log(f"{wall['label']} moved or disappeared - not clicking")
-        return False
-    x, y, w, h = match[0]["box"]
+def click_wall(wall, rescan=True):
+    """Click the found wall row. Pass rescan=False when find_walls() just scanned it."""
+    target = wall
+    if rescan:
+        box = list_box()
+        img = grab_list(box)
+        now = walls_in(img, box, read_name_rows(img))
+        cy = wall["box"][1] + wall["box"][3] / 2
+        match = [w for w in now if w["label"] == wall["label"] and abs(w["box"][1] + w["box"][3] / 2 - cy) < 20]
+        if not match:
+            log.log(f"{wall['label']} moved or disappeared - not clicking")
+            return False
+        target = match[0]
+    x, y, w, h = target["box"]
     mouse.click_xy(x + w / 2, y + h / 2)
     return True
 
@@ -524,26 +659,51 @@ PAY_SNIP = {"gold": "upgrade_using_gold", "elixir": "upgrade_using_elixir"}
 GOLD_POINT = "upgrade_using_gold"
 ELIXIR_POINT = "upgrade_using_elixir"
 PAY_POINT = {"gold": GOLD_POINT, "elixir": ELIXIR_POINT}
-KEEP = {"gold": 100_000, "elixir": 0}  # always keep 100k gold; elixir may be fully spent
+KEEP = {"gold": 100_000, "elixir": 0}  # default reserve (high TH: 100k gold; elixir may be fully spent)
+
+
+def gold_reserve(resource="gold", min_loot=None):
+    """Reserve kept when upgrading walls, scaled to the configured wall upgrade loot target.
+
+    Low-TH thresholds (e.g. 150k) only keep 5k gold so most of the gold goes to walls;
+    mid-TH scales smoothly up to the full 100k reserve at >= 1M.
+    """
+    if resource != "gold":
+        return KEEP.get(resource, 0)
+    if min_loot is None:
+        min_loot = config.get("wall_min_gold") or 0
+    try:
+        target = int(min_loot or 0)
+    except (TypeError, ValueError):
+        target = 0
+    if target <= 0 or target >= 1_000_000:
+        return KEEP["gold"]
+    if target <= 250_000:
+        return 5_000
+    if target < 500_000:
+        return 15_000
+    return 50_000
 MAX_WALLS_PER_UPGRADE = 170
 OKAY_POINT = "okay_upgrade"
 SINGLE_SNIP = "wall_confirm_single"   # ONE wall left: its own window 'Upgrade Wall to Level N?' with a green CONFIRM
 SINGLE_POINT = "wall_confirm_single"  # (gold or elixir look the same; Confirm upgrades at once, no Okay window after it)
 WALL_UI_SCALES = (0.85, 0.90, 0.95, 1.0, 1.05, 1.10)
-# When at most ten walls remain, Clash removes the +10 button and redistributes
-# the five remaining controls across the row.  In that compact layout Add Wall
-# +1 sits one slot to the left of Gold Upgrade; it is not at the old +10 point.
+# When fewer than ten walls remain (< 10), Clash removes the +10 button and redistributes
+# the five remaining controls across the row.  At exactly 10 walls (+10 still present),
+# keep the six-control layout; in the compact (< 10) layout Add Wall +1 sits one slot left of Gold Upgrade.
 COMPACT_ADD1_FROM_GOLD_X = 0.109
 COMPACT_ADD1_FALLBACK = (0.255, 0.785)
 COMPACT_COUNT_BOX = (0.535, 0.680, 0.640, 0.790)
 _wall_cache = None       # cheapest row reused only within one post-attack home cycle
+_last_confirm_ocr = None
 last_upgrade = {"count": 0, "spent": 0, "price": None, "resource": None}
 
 
 def reset_upgrade_cache():
     """Forget the cached wall row before a new Home-village upgrade cycle."""
-    global _wall_cache
+    global _wall_cache, _last_confirm_ocr
     _wall_cache = None
+    _last_confirm_ocr = None
 
 
 def _invalidate_upgrade_cache():
@@ -584,7 +744,7 @@ def _locate_wall_controls(name, rel_box, threshold):
     shot = grab_list((gx + x0, gy + y0, x1 - x0, y1 - y0))
     hits = []
     for im in info["images"]:
-        tpl0 = cv2.imread(os.path.join(snips.SNIP_DIR, im["file"]), cv2.IMREAD_COLOR)
+        tpl0 = detect.imread_unicode(os.path.join(snips.SNIP_DIR, im["file"]), cv2.IMREAD_COLOR)
         if tpl0 is None:
             continue
         base_scale = gw / im["base"][0]
@@ -652,9 +812,9 @@ def _fast_confirm_price(bgr, min_score=0.72):
             # Digits in the total are tightly spaced.  The first rounded
             # letter in the following currency word (the G in Gold) can be
             # only 8-9 px away and used to join ``20000000`` as a ninth zero.
-            # Keep the run boundary below that word gap while still scaling
-            # with the confirmation font.
-            if groups and same_line and gap <= max(5, round(item[3] * 0.25)):
+            # Keep the run boundary below the word space before "Gold"/"Elixir"
+            # even on 1440p+ screens while preserving 1-4 px intra-digit gaps.
+            if groups and same_line and gap <= max(4, round(item[3] * 0.18)):
                 groups[-1].append(item)
             else:
                 groups.append([item])
@@ -678,10 +838,20 @@ def _fast_confirm_price(bgr, min_score=0.72):
     return value if votes >= 2 else None
 
 
+def _parse_confirm_sentence(text):
+    """Return (price_or_None, resource_or_None) from one confirmation-sentence OCR read."""
+    m = re.search(r"for\s*(.+?)\s*(gold|elixir|dark|$)", text, re.I)
+    digits_txt = re.sub(r"\D", "", m.group(1).translate(_LOOKALIKE)) if m else ""
+    price = int(digits_txt) if len(digits_txt) >= 3 else None
+    return price, _confirm_resource_from_text(text)
+
+
 def read_confirm_price(allow_ocr=True, expected=None):
     """Total in the confirm window ("...upgrade the selected Walls for 20000000 Gold?").
-    The whole line is read (the number moves with its length); the part between "for" and
-    "Gold/Elixir" is taken, look-alike letters fixed (O->0, l->1). Two reads must agree, else None."""
+    Tries fast digit matching first; falls back to OCR (stopping on exact `expected`
+    when provided and stashing the sentence resource so resource verification can reuse it)."""
+    global _last_confirm_ocr
+    _last_confirm_ocr = None
     region = config.get("game_region")
     info = snips.load_all().get(CONFIRM_SNIP)
     if not region or not info:
@@ -694,6 +864,8 @@ def read_confirm_price(allow_ocr=True, expected=None):
     fast_x1 = gx + int(gw * (info["images"][0]["rel"][0] + info["images"][0]["rel"][2] + 0.035))
     fast_pad = int(h * 0.26)
     fast = device.grab((fast_x0, y - fast_pad, fast_x1, y + h + fast_pad))
+    if fast is None:
+        return None
     fast_bgr = cv2.cvtColor(np.array(fast), cv2.COLOR_RGB2BGR)
     # When the caller knows the exact expected total, a lower template score is
     # safe: the value still has to equal price × selected walls before Okay is
@@ -711,21 +883,34 @@ def read_confirm_price(allow_ocr=True, expected=None):
         log.log(f"Confirm fast read mismatch: expected {expected:,}, shows {shown} - checking OCR")
     pad = int(h * 0.3)
     line = device.grab((gx + int(gw * 0.25), y - pad, gx + int(gw * 0.75), y + h + pad))
+    if line is None:
+        return value
     line_bgr = cv2.cvtColor(np.array(line), cv2.COLOR_RGB2BGR)
     gray = cv2.cvtColor(line_bgr, cv2.COLOR_BGR2GRAY)
     reads = []
-    for scale in (2, 3):
+    res_reads = []
+    ocr_value = None
+    for scale in (1.5, 2.5):
         big = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
         text = " ".join(vision.reader().readtext(big, detail=0, paragraph=True))
-        m = re.search(r"for\s*(.+?)\s*(gold|elixir|dark|$)", text, re.I)
-        digits_txt = re.sub(r"\D", "", m.group(1).translate(_LOOKALIKE)) if m else ""
-        reads.append(int(digits_txt) if len(digits_txt) >= 3 else None)
-    ocr_value = reads[0] if reads[0] is not None and reads[0] == reads[1] else None
+        p_val, r_val = _parse_confirm_sentence(text)
+        reads.append(p_val)
+        if r_val:
+            res_reads.append(r_val)
+        if expected is not None and p_val == expected:
+            ocr_value = p_val
+            if r_val:
+                _last_confirm_ocr = {"price": p_val, "resource": r_val, "ts": time.monotonic()}
+            break
+    else:
+        ocr_value = reads[0] if len(reads) >= 2 and reads[0] is not None and reads[0] == reads[1] else None
+        if ocr_value is not None and res_reads and len(set(res_reads)) == 1:
+            _last_confirm_ocr = {"price": ocr_value, "resource": res_reads[0], "ts": time.monotonic()}
     if expected is not None:
         os.makedirs(DEBUG_DIR, exist_ok=True)
         stamp = time.strftime("%Y%m%d_%H%M%S")
         path = os.path.join(DEBUG_DIR, f"confirm_fast_mismatch_{stamp}.png")
-        cv2.imwrite(path, line_bgr)
+        detect.imwrite_unicode(path, line_bgr)
         shown = f"{ocr_value:,}" if ocr_value is not None else "nothing readable"
         log.log(f"Confirm OCR read: {shown} · saved {os.path.relpath(path, config.ROOT)}")
     return ocr_value
@@ -749,6 +934,11 @@ def read_confirm_resource():
     moved control resembles the other payment button, Okay is never pressed
     until the popup itself names the requested resource.
     """
+    global _last_confirm_ocr
+    cached = _last_confirm_ocr
+    _last_confirm_ocr = None
+    if cached and cached.get("resource") and time.monotonic() - cached.get("ts", 0) < 3.0:
+        return cached["resource"]
     region = config.get("game_region")
     info = snips.load_all().get(CONFIRM_SNIP)
     if not region or not info:
@@ -761,30 +951,37 @@ def read_confirm_resource():
     pad = int(h * 1.25)
     line = device.grab((gx + int(gw * 0.24), y - pad,
                         gx + int(gw * 0.76), y + h + pad))
+    if line is None:
+        return None
     line_bgr = cv2.cvtColor(np.array(line), cv2.COLOR_RGB2BGR)
     gray = cv2.cvtColor(line_bgr, cv2.COLOR_BGR2GRAY)
-    seen = []
     for scale in (1.5, 2.0):
         big = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
         text = " ".join(vision.reader().readtext(big, detail=0, paragraph=True))
         resource = _confirm_resource_from_text(text)
         if resource:
-            seen.append(resource)
-    if seen and len(set(seen)) == 1:
-        return seen[0]
+            return resource
     return None
 
 
 def _wait_confirm_price(expected, stop, attempts=4):
-    """Use fast digits while the popup settles; run general OCR only on the last attempt."""
+    """Use fast digits while the popup settles; escalate to OCR once settled on a mismatch."""
     last = None
+    prev_fast = None
     for attempt in range(attempts):
         _check(stop)
-        last = read_confirm_price(allow_ocr=attempt + 1 == attempts, expected=expected)
+        stable_mismatch = attempt >= 1 and prev_fast is not None and expected is not None
+        last = read_confirm_price(
+            allow_ocr=attempt + 1 == attempts or stable_mismatch,
+            expected=expected,
+        )
         if last == expected:
             return last
+        if stable_mismatch:
+            return last
+        prev_fast = last
         if attempt + 1 < attempts:
-            time.sleep(0.35)
+            time.sleep(0.25)
     return last
 
 
@@ -799,7 +996,11 @@ def price_box(resource="gold"):
     spot = _find_pay_button(resource)
     cx, cy = spot if spot else (x + w // 2, y + h // 2)
     # Current UI shows the amount just above the large Upgrade button. Keep a generous band for OCR/digit masks.
-    return int(cx - w / 2), int(cy - h * 0.62), w, max(24, int(h * 0.38))
+    gx, _gy, gw, _gh = region
+    pad_x = max(12, int(w * 0.14))
+    bx0 = max(gx, int(cx - w / 2) - pad_x)
+    bx1 = min(gx + gw, int(cx - w / 2) + w + pad_x)
+    return bx0, int(cy - h * 0.62), max(1, bx1 - bx0), max(24, int(h * 0.38))
 
 
 def read_upgrade_price(with_red=False, resource="gold"):
@@ -853,19 +1054,171 @@ def currency_ok(resource, center=None):
     return False, f"{resource} icon not found above the button (yellow {yellow}, pink {pink})"
 
 
+def _grab_wall_box(box, fresh=True, crisp=True):
+    """Grab `box` from device with fresh/crisp flags, tolerating 1-arg unit-test mocks."""
+    try:
+        try:
+            return device.grab(box, fresh=fresh, crisp=crisp)
+        except TypeError:
+            return device.grab(box)
+    except (OSError, ValueError, RuntimeError, TypeError, device.DeviceError):
+        return None
+
+
+def _cream_wall_tiles(roi_norm=(0.16, 0.58, 0.64, 0.92), fresh=True):
+    """Return list of (cx, cy) centers of button-sized cream/beige wall-action tiles inside `roi_norm`."""
+    region = config.get("game_region")
+    if not region:
+        return [], None
+    gx, gy, gw, gh = region
+    x0, y0 = gx + int(gw * roi_norm[0]), gy + int(gh * roi_norm[1])
+    x1, y1 = gx + int(gw * roi_norm[2]), gy + int(gh * roi_norm[3])
+    raw = _grab_wall_box((x0, y0, x1, y1), fresh=fresh, crisp=True)
+    if raw is None:
+        return [], region
+    arr = np.array(raw)
+    if arr.ndim != 3 or arr.size == 0:
+        return [], region
+    hsv = cv2.cvtColor(arr, cv2.COLOR_RGB2HSV)
+    mask = ((hsv[:, :, 1] < 70) & (hsv[:, :, 2] > 170)).astype(np.uint8)
+    num, _labels, stats, _cent = cv2.connectedComponentsWithStats(mask)
+    boxes = []
+    for idx in range(1, num):
+        bx, by, bw, bh, _area = stats[idx]
+        if (gw * 0.05 <= bw <= gw * 0.14) and (gh * 0.04 <= bh <= gh * 0.18):
+            boxes.append((int(x0 + bx + bw * 0.5), int(y0 + by + bh * 0.5)))
+    return boxes, region
+
+
+def _detect_wall_button_row(fresh=True):
+    """Detect the single-row wall selection bar: [Info, Upgrade More, Upgrade Gold(, Upgrade Elixir)].
+
+    Returns {"info": (x, y), "more": (x, y), "pay": [(x, y), ...]} or None.
+    """
+    boxes, region = _cream_wall_tiles((0.16, 0.62, 0.64, 0.90), fresh=fresh)
+    if not region or len(boxes) < 3:
+        return None
+    _gx, _gy, gw, gh = region
+    # Group tiles into horizontal bands so a stray background blob cannot hide the 3/4-button bar.
+    best_row = None
+    for anchor in boxes:
+        row = sorted((pt for pt in boxes if abs(pt[1] - anchor[1]) <= gh * 0.038), key=lambda pt: pt[0])
+        if len(row) not in (3, 4):
+            continue
+        ys = [pt[1] for pt in row]
+        if max(ys) - min(ys) > gh * 0.038:
+            continue
+        if all(gw * 0.075 <= (row[i + 1][0] - row[i][0]) <= gw * 0.145 for i in range(len(row) - 1)):
+            if best_row is None or len(row) > len(best_row):
+                best_row = row
+    if best_row is None:
+        return None
+    return {"info": best_row[0], "more": best_row[1], "pay": best_row[2:]}
+
+
+def _detect_2x2_wall_grid(fresh=True):
+    """Detect the 2x2 Gold-only wall grid (both before Upgrade More: [Info, Select Row / Upgrade More, Gold]
+    and after Upgrade More: [-1, +10 / +1, Gold]).
+
+    Returns {"sub1": (x, y), "add10": (x, y), "add1": (x, y), "gold": (x, y)} or None.
+    """
+    boxes, region = _cream_wall_tiles((0.20, 0.58, 0.55, 0.97), fresh=fresh)
+    if not region or len(boxes) < 4:
+        return None
+    _gx, _gy, gw, gh = region
+    # Find 4 tiles forming a clean aligned 2x2 rectangle even if snow particles/roofs add extra blobs.
+    from itertools import combinations
+    best = None
+    best_err = 1e9
+    for quad in combinations(boxes, 4):
+        pts = sorted(quad, key=lambda pt: pt[1])
+        top_row = sorted(pts[:2], key=lambda pt: pt[0])
+        bot_row = sorted(pts[2:], key=lambda pt: pt[0])
+        dx_top = top_row[1][0] - top_row[0][0]
+        dx_bot = bot_row[1][0] - bot_row[0][0]
+        dy_left = bot_row[0][1] - top_row[0][1]
+        dy_right = bot_row[1][1] - top_row[1][1]
+        if (
+            gw * 0.07 <= dx_top <= gw * 0.16
+            and gw * 0.07 <= dx_bot <= gw * 0.16
+            and gh * 0.10 <= dy_left <= gh * 0.24
+            and gh * 0.10 <= dy_right <= gh * 0.24
+            and abs(top_row[0][0] - bot_row[0][0]) <= gw * 0.035
+            and abs(top_row[1][0] - bot_row[1][0]) <= gw * 0.035
+            and abs(top_row[0][1] - top_row[1][1]) <= gh * 0.055
+            and abs(bot_row[0][1] - bot_row[1][1]) <= gh * 0.055
+        ):
+            err = (
+                abs(top_row[0][0] - bot_row[0][0])
+                + abs(top_row[1][0] - bot_row[1][0])
+                + abs(top_row[0][1] - top_row[1][1])
+                + abs(bot_row[0][1] - bot_row[1][1])
+            )
+            # Reject 5/6-button layouts (3 equally-spaced buttons on the top row, e.g. Gold+Elixir walls):
+            # a true 2x2 Gold-only grid has NO 3rd button tile aligned on the top row.
+            top_y = (top_row[0][1] + top_row[1][1]) * 0.5
+            has_third_top = any(
+                pt not in top_row
+                and abs(pt[1] - top_y) <= gh * 0.035
+                and (
+                    (gw * 0.075 <= (top_row[0][0] - pt[0]) <= gw * 0.15)
+                    or (gw * 0.075 <= (pt[0] - top_row[1][0]) <= gw * 0.15)
+                )
+                for pt in boxes
+            )
+            if has_third_top:
+                continue
+            if err < best_err:
+                best_err = err
+                gx_btn, gy_btn = bot_row[1]
+                gold_center = (gx_btn, gy_btn - int(gh * 0.025))
+                best = {"sub1": top_row[0], "add10": top_row[1], "add1": bot_row[0], "gold": gold_center}
+    return best
+
+
+def _tile_has_currency(resource, center):
+    """True when `center` has the requested Gold/Elixir icon above it (snip-anchored or fallback)."""
+    if currency_ok(resource, center)[0]:
+        return True
+    region = config.get("game_region")
+    if not region:
+        return False
+    gx, gy, gw, gh = region
+    cx, cy = center
+    left = max(gx, int(cx + gw * 0.015))
+    right = min(gx + gw, int(cx + gw * 0.055))
+    top = max(gy, int(cy - gh * 0.075))
+    bottom = max(top + 2, int(cy - gh * 0.015))
+    raw = _grab_wall_box((left, top, right, bottom), fresh=True, crisp=True)
+    if raw is None:
+        return False
+    img = cv2.cvtColor(np.array(raw), cv2.COLOR_RGB2BGR)
+    yellow, pink = _currency_icon_counts(img)
+    want, other = (yellow, pink) if resource == "gold" else (pink, yellow)
+    return want >= 20 and want > other * 1.5
+
+
 def _find_pay_button(resource, compact=False):
     """The Upgrade button that pays with `resource`, wherever the row of buttons has put it: every button that looks
     like it is tried, the one whose price icon has the right colour (coin / drop) wins. Returns (x, y) or None."""
+    if resource == "gold":
+        grid = _detect_2x2_wall_grid()
+        if grid and _tile_has_currency("gold", grid["gold"]):
+            return grid["gold"]
     snip = PAY_SNIP[resource]
     # The new panel moved these controls to the lower middle of the screen. Search there at nearby UI scales;
     # reject any visually similar button unless its adjacent currency icon is the requested resource.
-    # With no +10 control the Gold button moves one row upward (about y=.70),
-    # outside the normal y=.74 search band. Keep the wider band limited to the
-    # compact layout, then retain the same coin/drop colour verification.
-    roi = (0.16, 0.60, 0.55, 0.99) if compact else (0.16, 0.74, 0.55, 0.99)
+    # Search across both the wrapped row (y ~ 0.70 while Buildings & Heroes is open
+    # or when +10 is absent in compact mode) and the wide unpanelled lower row (up to x ~ 0.64).
+    roi = (0.14, 0.60, 0.64, 0.99)
     for _score, spot in _locate_wall_controls(snip, roi, 0.68):
         if currency_ok(resource, spot)[0]:
             return spot
+    row = _detect_wall_button_row()
+    if row:
+        for spot in row["pay"]:
+            if _tile_has_currency(resource, spot):
+                return spot
     return None
 
 
@@ -882,22 +1235,66 @@ def _locate_count(action="more", compact=False):
     # that becomes Add Wall +1.  The user re-picked that point after the UI
     # update; the old upgrade_wall_count locator is lower and can miss the
     # button while our internal counter still assumes the first wall selected.
-    action_point = (COUNT_ACTION_POINT["add1"] if action == "more"
-                    else COUNT_ACTION_POINT.get(action))
-    # With ten or fewer walls, the game removes +10 and redistributes all five
+    # Before Upgrade More is tapped, Upgrade Gold can sit at add1's saved slot (0.47, 0.70)
+    # whenever the Buildings & Heroes panel wraps the action bar onto two rows, while
+    # Upgrade More sits at (0.36, 0.74). Always locate Upgrade More visually first so it
+    # never taps Upgrade Gold by mistake.
+    region = config.get("game_region")
+    if action == "more":
+        grid = _detect_2x2_wall_grid(fresh=True)
+        if grid:
+            # Connected low-TH Gold-only wall shows a 2x2 bar: [Info, Select Row / Upgrade More, Upgrade Gold].
+            # Upgrade More is always bottom-left (`grid["add1"]`) — dead center, unlike the 65px-low snip.
+            return grid["add1"]
+        snip = verify.snip_of(COUNT_POINT) or COUNT_POINT
+        found = _locate_wall_controls(snip, (0.20, 0.60, 0.65, 0.96), 0.58) if snip else []
+        if found and found[0][0] >= 0.66:
+            spot = found[0][1]
+            tiles, reg = _cream_wall_tiles((0.16, 0.58, 0.64, 0.97), fresh=False)
+            if reg and tiles:
+                near = [
+                    pt for pt in tiles
+                    if abs(pt[0] - spot[0]) <= reg[2] * 0.055 and abs(pt[1] - spot[1]) <= reg[3] * 0.08
+                ]
+                if near:
+                    return min(near, key=lambda pt: abs(pt[0] - spot[0]) + abs(pt[1] - spot[1]))
+            return spot
+        row = _detect_wall_button_row(fresh=True)
+        if found:
+            spot = found[0][1]
+            if row and region and abs(spot[1] - row["more"][1]) > region[3] * 0.055:
+                return row["more"]
+            return spot
+        if row:
+            return row["more"]
+        saved_more = (config.get("points") or {}).get(COUNT_ACTION_POINT["add10"])
+        if region and saved_more:
+            return points.to_screen(saved_more["rel"], region)
+        return None
+    if action in ("add10", "add1"):
+        grid = _detect_2x2_wall_grid()
+        if grid:
+            return grid[action]
+    action_point = COUNT_ACTION_POINT.get(action)
+    # With fewer than ten walls (< 10), the game removes +10 and redistributes all five
     # remaining controls. Anchor +1 to the live Gold Upgrade button instead of
     # reusing either saved point: both belong to the six-control layout.
     if compact and action == "add1":
-        region = config.get("game_region")
-        if region:
-            gx, gy, gw, gh = region
-            gold = _find_pay_button("gold", compact=True)
-            if gold:
+        if not region:
+            return None
+        gx, gy, gw, gh = region
+        gold = _find_pay_button("gold", compact=True)
+        if gold:
+            gold_rel_x = (gold[0] - gx) / max(1, gw)
+            gold_rel_y = (gold[1] - gy) / max(1, gh)
+            # Only anchor to Gold when it sits on the single-row 5-button compact bar;
+            # on the 2-row wrapped 6-button layout (rel_x < 0.31 or rel_y > 0.83),
+            # subtracting COMPACT_ADD1_FROM_GOLD_X hits empty map grass and closes the wall.
+            if gold_rel_x >= 0.31 and gold_rel_y <= 0.83:
                 return (round(gold[0] - gw * COMPACT_ADD1_FROM_GOLD_X), gold[1])
+        else:
             return (round(gx + gw * COMPACT_ADD1_FALLBACK[0]),
                     round(gy + gh * COMPACT_ADD1_FALLBACK[1]))
-        return None
-    region = config.get("game_region")
     saved = (config.get("points") or {}).get(action_point) if action_point else None
     if region and saved:
         return points.to_screen(saved["rel"], region)
@@ -943,8 +1340,29 @@ def _press_count(spot, stop, action="more"):
         mouse.click_point(COUNT_POINT)
     # Opening multi-select needs time for the controls to appear. +10 also has a
     # longer selection animation than +1 and needs a little more settling time.
-    wait = 0.9 if action == "more" else (0.7 if action == "add10" else 0.38)
+    wait = 0.70 if action == "more" else (0.55 if action == "add10" else 0.30)
     time.sleep(wait)
+
+
+def _read_2x2_header_count(stop):
+    """Read `Wall (Level N)x K` header count in the 2x2 Gold-only wall bar."""
+    _check(stop)
+    region = config.get("game_region")
+    if not region:
+        return None
+    gx, gy, gw, gh = region
+    hx0, hy0, hx1, hy1 = int(gx + gw * 0.24), int(gy + gh * 0.50), int(gx + gw * 0.52), int(gy + gh * 0.60)
+    raw = _grab_wall_box((hx0, hy0, hx1, hy1), fresh=True, crisp=True)
+    if raw is None:
+        return None
+    himg = cv2.cvtColor(np.array(raw), cv2.COLOR_RGB2BGR)
+    htxt = vision.read_text(himg) or ""
+    m = re.search(r"x\s*(\d+)", htxt, re.I)
+    if m:
+        n = int(m.group(1))
+        if 1 <= n <= MAX_WALLS_PER_UPGRADE:
+            return n
+    return None
 
 
 def _read_displayed_wall_count(stop, compact=False):
@@ -958,6 +1376,10 @@ def _read_displayed_wall_count(stop, compact=False):
     if not region:
         return None
     gx, gy, gw, gh = region
+    if not compact and _detect_2x2_wall_grid(fresh=True):
+        # In the 2x2 Gold-only layout there is NO blue count button at (0.425..0.525, 0.785..0.865);
+        # never fall through into that crop (it overlaps the Gold Upgrade hammers/price).
+        return _read_2x2_header_count(stop)
     # With no +10 control the row moves upward and is redistributed. The blue
     # Upgrade/count button becomes the right-most control (not the old shifted-
     # left position), so both axes need their own compact crop.
@@ -1033,6 +1455,48 @@ def _wait_selected_wall_count(price, resource, stop, expected, previous=None, re
     return (seen[-1] if seen else None), unchanged
 
 
+def _single_confirm_visible():
+    """Return the matched single-wall Confirm box when 'Upgrade Wall to Level N?' is open, else None."""
+    if SINGLE_SNIP not in snips.load_all():
+        return None
+    found, _score, _file, box = detect.find_snip_match(SINGLE_SNIP)
+    return box if found else None
+
+
+def _dismiss_single_confirm(hit_box=None):
+    """Close an accidentally opened single-wall confirmation dialog."""
+    if _cancel_upgrade_confirm():
+        return True
+    region = config.get("game_region")
+    if region and hit_box:
+        gx, gy, gw, gh = region
+        hx, hy, hw, hh = hit_box
+        cancel_x = round(gx + gw - (hx + hw / 2 - gx))
+        cancel_y = round(hy + hh / 2)
+        mouse.click_xy(cancel_x, cancel_y)
+        return True
+    return False
+
+
+def _has_plus10_control():
+    """True when +10/+1 buttons or a 2-row wrapped Gold Upgrade button indicate the 6-button layout."""
+    region = config.get("game_region")
+    if not region:
+        return False
+    snip = verify.snip_of(COUNT_POINT) or COUNT_POINT
+    if snip and snips.load_all().get(snip):
+        if len(_locate_wall_controls(snip, (0.25, 0.62, 0.59, 0.85), 0.58)) >= 2:
+            return True
+    gold = _find_pay_button("gold", compact=True)
+    if gold:
+        gx, gy, gw, gh = region
+        rel_x = (gold[0] - gx) / max(1, gw)
+        rel_y = (gold[1] - gy) / max(1, gh)
+        if rel_x < 0.31 or rel_y > 0.83:
+            return True
+    return False
+
+
 def _set_wall_selection_count(target, price, resource, stop, available=None):
     """Build the ones digit first, then use +10 batches without per-click OCR.
 
@@ -1042,9 +1506,80 @@ def _set_wall_selection_count(target, price, resource, stop, available=None):
     """
     if target <= 1:
         return True
-    compact = available is not None and available <= 10
+    compact = available is not None and available < 10
     more = _locate_count("more")
     _press_count(more, stop, "more")
+    hit_box = _single_confirm_visible()
+    if hit_box is not None:
+        if _dismiss_single_confirm(hit_box):
+            time.sleep(0.35)
+        log.log("Selected isolated wall (single-wall confirm opened instead of Select Row) - closed confirm dialog")
+        return False
+    if compact and _has_plus10_control():
+        compact = False
+        log.log("Add Wall +10 detected on screen - using 6-button wall layout")
+    grid_2x2 = _detect_2x2_wall_grid(fresh=True)
+    if grid_2x2 is None and not compact:
+        # Brief retry in case the Upgrade More pop-in animation was still settling.
+        time.sleep(0.30)
+        grid_2x2 = _detect_2x2_wall_grid(fresh=True)
+    if grid_2x2 is not None:
+        log.log(f"2x2 Gold-only wall bar detected (+1={grid_2x2['add1']}, +10={grid_2x2['add10']})")
+        have = 1
+        log.log(f"Selected {have} of {target} wall(s)")
+        while have < target:
+            _check(stop)
+            if target - have >= 10:
+                mouse.click_xy(*grid_2x2["add10"], hold=0.05)
+                have += 10
+                time.sleep(0.45)
+            else:
+                mouse.click_xy(*grid_2x2["add1"], hold=0.05)
+                have += 1
+                time.sleep(0.28)
+            log.log(f"Selected {have} of {target} wall(s)")
+        time.sleep(0.30)
+        actual = _read_2x2_header_count(stop)
+        if actual == target:
+            log.log(f"Wall selection verified: {actual}")
+            return True
+        if actual is not None and available is not None and actual > available:
+            # Physically impossible (e.g. 'x 11' misread as '17' when only 11 walls exist):
+            # do not press -1; let the authoritative Confirm total-price check verify.
+            actual = None
+        if actual is not None and actual != target:
+            confirm_actual = _read_2x2_header_count(stop)
+            if confirm_actual == actual:
+                if actual < target:
+                    diff = target - actual
+                    log.log(f"Only {actual} of {target} wall(s) registered - adding {diff}")
+                    while diff >= 10:
+                        _check(stop)
+                        mouse.click_xy(*grid_2x2["add10"], hold=0.05)
+                        diff -= 10
+                        time.sleep(0.45)
+                    while diff > 0:
+                        _check(stop)
+                        mouse.click_xy(*grid_2x2["add1"], hold=0.05)
+                        diff -= 1
+                        time.sleep(0.28)
+                elif actual > target and (actual - target) <= 20:
+                    excess = actual - target
+                    log.log(f"Selected {actual} wall(s) (expected {target}) - removing {excess} with -1")
+                    for _ in range(excess):
+                        _check(stop)
+                        mouse.click_xy(*grid_2x2["sub1"], hold=0.05)
+                        time.sleep(0.25)
+                time.sleep(0.30)
+                repaired = _read_2x2_header_count(stop)
+                if repaired == target:
+                    log.log(f"Wall selection repaired and verified: {repaired}")
+                    return True
+                log.log(f"Wall selection mismatch after repair: expected {target}, shows {repaired}")
+                return False
+        log.log(f"Wall selection scan inconclusive: expected {target}, shows "
+                f"{actual if actual is not None else 'nothing readable'} - verifying the confirmation total")
+        return True
     have = 1
     log.log(f"Selected {have} of {target} wall(s)")
     ones_target = target % 10 or min(target, 10)
@@ -1052,6 +1587,9 @@ def _set_wall_selection_count(target, price, resource, stop, available=None):
         _check(stop)
         spot = _locate_count("add1", compact=compact)
         if not spot:
+            hit_box = _single_confirm_visible()
+            if hit_box is not None and _dismiss_single_confirm(hit_box):
+                time.sleep(0.35)
             log.log("Could not safely locate Add Wall 1 - not pressing Upgrade")
             return False
         _press_count(spot, stop, "add1")
@@ -1065,6 +1603,9 @@ def _set_wall_selection_count(target, price, resource, stop, available=None):
             time.sleep(0.6)
         spot = _locate_count("add10")
         if not spot:
+            hit_box = _single_confirm_visible()
+            if hit_box is not None and _dismiss_single_confirm(hit_box):
+                time.sleep(0.35)
             log.log("Could not safely locate Add Wall 10 - not pressing Upgrade")
             return False
         _press_count(spot, stop, "add10")
@@ -1164,50 +1705,29 @@ def _single_confirm_shows(stop, wait=3.0):
     return False
 
 
-def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
+def upgrade_cheapest(amount, stop=None, show=None, resource="gold", on_problem=None):
     """Find walls, pick the cheapest, upgrade as many as `amount` of `resource` ("gold"/"elixir")
     pays for. Returns walls upgraded. show(found, best) is called once the walls are read."""
     last_upgrade.update(count=0, spent=0, price=None, resource=resource)
-    keep = KEEP[resource]
+    keep = gold_reserve(resource)
     spendable = max(0, amount - keep)
-    reused = False
 
-    # A completed Gold upgrade can reorder the list or move the wall row.
-    # Its saved coordinates must never be reused for the first Elixir upgrade.
-    if resource == "elixir" and _wall_cache and _wall_cache.get("resource") != "elixir":
-        reset_upgrade_cache()
-        log.log("Gold wall result cleared - searching again for Elixir walls")
-
-    # Within one resource pass, a remaining on-screen tier may still be reused.
-    # Crossing from Gold to Elixir always performs a fresh wall search above.
-    if resource == "elixir" and _wall_cache:
-        price = _wall_cache["wall"].get("price")
-        affordable = min(spendable // price, MAX_WALLS_PER_UPGRADE) if price else 0
-        remaining = _wall_cache["remaining"]
-        if remaining > 0:
-            best = dict(_wall_cache["wall"])
-            best["count"] = remaining
-            best["label"] = f"Wall x{remaining}"
-            found = [best]
-            reused = True
-            suffix = ("enough for this Elixir pass" if affordable <= remaining
-                      else "use this tier first, then scan the next tier")
-            log.log(f"Reusing Gold wall scan: {remaining} wall(s) remain at {price:,} - {suffix}")
-        else:
-            log.log("Cached Gold wall tier is exhausted - scanning the next tier")
-            found = find_walls(stop)
-            best = cheapest(found)
-    else:
-        found = find_walls(stop)
-        best = cheapest(found)
+    # Always scan the live Build & Heroes list: clicking a wall row closes the
+    # list to select walls on the map, so cached coordinates would click grass.
+    reset_upgrade_cache()
+    found = find_walls(stop)
+    best = cheapest(found, resource=resource)
     _check(stop)
     if not best or (best.get("price") or 0) < 1000:
+        if resource == "elixir" and cheapest(found) is not None:
+            log.log("Only Gold-only walls (< 20,000) found - skipping elixir wall upgrade")
+            return 0
         log.log("No wall with a readable price - no upgrade")
+        if on_problem and not last_search["no_walls"]:
+            on_problem("wall_price_unreadable", detail=f"Resource: {resource}")
         return 0
     price = best["price"]
     n = min(best["count"] or 1, spendable // price, MAX_WALLS_PER_UPGRADE)
-    if not reused:
-        _cache_wall(best, resource)
     if show and found:
         show(found, best, {"resource": resource, "count": n, "unit_price": price, "total": price * n})
     log.log(f"Cheapest: {best['label']} at {price:,} · my {resource} {amount:,}"
@@ -1216,20 +1736,18 @@ def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
         log.log(f"Not enough {resource} for one wall")
         return 0
     _check(stop)
-    if reused:
-        x, y, w, h = best["box"]
-        mouse.click_xy(x + w / 2, y + h / 2)
-        log.log(f"Clicking cached wall row ({best['label']})")
-    elif not click_wall(best):
+    if not click_wall(best, rescan=False):
         return 0
-    time.sleep(1.0)
+    time.sleep(0.65)
     _check(stop)
 
     if not _set_wall_selection_count(n, price, resource, stop, available=best.get("count")):
         _invalidate_upgrade_cache()
         return 0
     _check(stop)
-    compact = best.get("count") is not None and best["count"] <= 10
+    compact = best.get("count") is not None and best["count"] < 10
+    if compact and n > 1 and _has_plus10_control():
+        compact = False
     pay_spot = _find_pay_button(resource, compact=compact)
     ok, why = (True, "") if pay_spot else currency_ok(resource)     # not found by picture: the old fixed spot
     if not ok:     # e.g. only one button showed up and it is the other currency
@@ -1291,7 +1809,7 @@ def upgrade_cheapest(amount, stop=None, show=None, resource="gold"):
     return n
 
 
-def upgrade_affordable(amount, stop=None, show=None, resource="gold"):
+def upgrade_affordable(amount, stop=None, show=None, resource="gold", on_problem=None):
     """Spend this resource across consecutive affordable wall-price tiers.
 
     Each confirmation remains capped by ``MAX_WALLS_PER_UPGRADE``. After a
@@ -1300,8 +1818,9 @@ def upgrade_affordable(amount, stop=None, show=None, resource="gold"):
     """
     remaining = amount
     upgraded = 0
+    report_problem = {"on_problem": on_problem} if on_problem else {}
     for _ in range(20):                 # defensive bound; real villages have far fewer tiers
-        n = upgrade_cheapest(remaining, stop, show=show, resource=resource)
+        n = upgrade_cheapest(remaining, stop, show=show, resource=resource, **report_problem)
         if n < 1:
             break
         spent = int(last_upgrade.get("spent") or 0)
@@ -1314,7 +1833,7 @@ def upgrade_affordable(amount, stop=None, show=None, resource="gold"):
         # Cost Min means the next tier cannot be cheaper than the one just
         # bought. Avoid another expensive list scan when even that price is no
         # longer affordable (while still preserving the 100k Gold reserve).
-        if remaining - KEEP[resource] < price:
+        if remaining - gold_reserve(resource) < price:
             break
         time.sleep(0.2)
     return upgraded

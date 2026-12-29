@@ -157,7 +157,7 @@ class TutorialCard(ctk.CTkToplevel):
     def __init__(self, master, manager):
         super().__init__(master)
         self.manager = manager
-        self.title("Macroribai Quick Tour")
+        self.title("Macrorivai Quick Tour")
         self.overrideredirect(True)
         self.attributes("-topmost", True)
         self.configure(fg_color="#f8fafc")

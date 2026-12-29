@@ -11,7 +11,7 @@ from tkinter import filedialog, messagebox
 import cv2
 from PIL import Image, ImageTk
 
-from .. import config, grid, vision
+from .. import config, detect, grid, vision
 from ..adb import Adb, AdbError
 
 HANDLE = 8  # px (canvas) grab tolerance
@@ -60,18 +60,21 @@ class GridCalibrator(tk.Toplevel):
 
     # ---------- image sources ----------
     def refresh_screenshot(self):
-        try:
-            img = Adb().screenshot()
-        except AdbError as e:
-            self._set_image(None)
-            self.status.config(text=f"ADB error: {e}\nOpen LDPlayer, or use 'Load image'.")
-            return
-        self._set_image(img)
+        self.status.config(text="Refreshing ADB screenshot...")
+
+        def work():
+            try:
+                img = Adb().screenshot()
+                self.results.put(("screenshot", img, None))
+            except AdbError as e:
+                self.results.put(("adb_err", str(e), None))
+
+        threading.Thread(target=work, daemon=True).start()
 
     def load_image(self):
         path = filedialog.askopenfilename(parent=self, filetypes=[("Images", "*.png *.jpg *.jpeg *.bmp")])
         if path:
-            img = cv2.imread(path)
+            img = detect.imread_unicode(path)
             if img is None:
                 messagebox.showerror("Load image", "Could not read the image.", parent=self)
                 return
@@ -226,7 +229,12 @@ class GridCalibrator(tk.Toplevel):
         try:
             while True:
                 row, a, b = self.results.get_nowait()
-                if row == "done":
+                if row == "screenshot":
+                    self._set_image(a)
+                elif row == "adb_err":
+                    self._set_image(None)
+                    self.status.config(text=f"ADB error: {a}\nOpen LDPlayer, or use 'Load image'.")
+                elif row == "done":
                     self._update_status()
                 elif row == "error":
                     self.status.config(text=f"OCR error: {a}")
@@ -235,8 +243,13 @@ class GridCalibrator(tk.Toplevel):
                     self.redraw()
         except queue.Empty:
             pass
-        if self.winfo_exists():
-            self.after(100, self._poll_results)
+        except tk.TclError:
+            return
+        try:
+            if self.winfo_exists():
+                self.after(100, self._poll_results)
+        except tk.TclError:
+            pass
 
     # ---------- save ----------
     def save(self):

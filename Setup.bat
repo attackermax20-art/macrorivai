@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions
 cd /d "%~dp0"
-title Macroribai - Setup
+title Macrorivai - Setup
 
 rem The installer calls this wrapper once. A failed attempt is automatically
 rem retried from the same cached downloads/environment, so transient network
@@ -25,23 +25,25 @@ set "OFFLINE_SETUP=0"
 if exist "offline\wheels\*.whl" set "OFFLINE_SETUP=1"
 echo ==============================================
 if "%OFFLINE_SETUP%"=="1" (
-  echo   Macroribai - Full Offline Setup
+  echo   Macrorivai - Full Offline Setup
 ) else (
-  echo   Macroribai - Setup  ^(about 10-20 minutes, needs internet^)
+  echo   Macrorivai - Setup  ^(about 10-20 minutes, needs internet^)
 )
 echo ==============================================
 echo.
 if "%OFFLINE_SETUP%"=="1" echo OFFLINE_PACKAGE Ready - no library download is needed.
 
-rem ---- 1. Python 3.10 -------------------------------------------------------
+rem ---- 1. Python 3.10 (64-bit) -----------------------------------------------
 set "PY="
-py -3.10 -c "import sys" >nul 2>nul && set "PY=py -3.10"
+py -3.10 -c "import sys, struct; assert sys.version_info[:2] == (3, 10) and struct.calcsize('P') * 8 == 64" >nul 2>nul && set "PY=py -3.10"
 if not defined PY (
-  python -c "import sys; assert sys.version_info[:2] == (3, 10)" >nul 2>nul && set "PY=python"
+  python -c "import sys, struct; assert sys.version_info[:2] == (3, 10) and struct.calcsize('P') * 8 == 64" >nul 2>nul && set "PY=python"
 )
 if not defined PY (
   for %%P in ("%LocalAppData%\Programs\Python\Python310\python.exe" "C:\Python310\python.exe" "C:\Program Files\Python310\python.exe") do (
-    if exist %%P set "PY=%%~P"
+    if exist %%P (
+      %%P -c "import sys, struct; assert sys.version_info[:2] == (3, 10) and struct.calcsize('P') * 8 == 64" >nul 2>nul && set "PY=%%~P"
+    )
   )
 )
 if not defined PY (
@@ -57,11 +59,15 @@ if not defined PY (
   echo Installing Python 3.10 - just for you, no admin needed ...
   if "%OFFLINE_SETUP%"=="1" (
     start /wait "" "%TEMP%\macroribai-python310.exe" /quiet InstallAllUsers=0 PrependPath=0 Include_launcher=0 Include_test=0
+    del /F /Q "%TEMP%\macroribai-python310.exe" >nul 2>nul
   ) else (
     start /wait "" "%TEMP%\py310.exe" /quiet InstallAllUsers=0 PrependPath=0 Include_launcher=0 Include_test=0
+    del /F /Q "%TEMP%\py310.exe" >nul 2>nul
   )
   for %%P in ("%LocalAppData%\Programs\Python\Python310\python.exe" "C:\Python310\python.exe" "C:\Program Files\Python310\python.exe") do (
-    if exist %%P set "PY=%%~P"
+    if exist %%P (
+      %%P -c "import sys, struct; assert sys.version_info[:2] == (3, 10) and struct.calcsize('P') * 8 == 64" >nul 2>nul && set "PY=%%~P"
+    )
   )
 )
 if not defined PY goto :nopython
@@ -83,6 +89,7 @@ if not exist "venv\Scripts\python.exe" (
 echo Installing the libraries - the big download, about 1 GB ...
 set "PYTHONUTF8=1"
 set "PYTHONIOENCODING=utf-8"
+set "PYTHONUNBUFFERED=1"
 if not "%OFFLINE_SETUP%"=="1" (
   "venv\Scripts\python.exe" -m pip install --upgrade pip --progress-bar off
   if errorlevel 1 echo Pip upgrade was skipped; continuing with the installed pip.
@@ -105,7 +112,7 @@ goto :pipretry
 
 rem ---- 2b. Check that everything the app needs really loads -------------------------
 echo Checking the install ...
-"venv\Scripts\python.exe" -c "import cv2, numpy, PIL, customtkinter, av, psutil, mss, easyocr, torch, macroribai.recorder, macroribai.ui.settings"
+"venv\Scripts\python.exe" -c "import cv2, numpy, PIL, customtkinter, av, psutil, mss, easyocr, torch, nacl.signing, certifi, macroribai.recorder, macroribai.licensing, macroribai.bot.flow, macroribai.smart_attack, macroribai.walls, macroribai.loot, macroribai.leftovers, macroribai.treasure, macroribai.device, macroribai.ui.settings"
 if errorlevel 1 goto :fail
 
 rem Merge newly shipped snips/click points without replacing the user's versions.
@@ -124,7 +131,7 @@ if "%OFFLINE_SETUP%"=="1" rmdir /S /Q "offline"
 
 echo.
 echo ==============================================
-echo   Done! Start Macroribai from its shortcut, or with Macroribai.bat.
+echo   Done! Start Macrorivai from its shortcut, or with Macrorivai.bat.
 echo   Then read docs\GUIDE.md (first steps).
 echo ==============================================
 echo SETUP_OK
@@ -133,7 +140,7 @@ exit /b 0
 
 :download_python
 for /L %%A in (1,1,3) do (
-  powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue'; try { Invoke-WebRequest -Uri https://www.python.org/ftp/python/3.10.11/python-3.10.11-amd64.exe -OutFile '%TEMP%\py310.exe' -UseBasicParsing; exit 0 } catch { exit 1 }"
+  powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue'; try { $dst = Join-Path $env:TEMP 'py310.exe'; Invoke-WebRequest -Uri https://www.python.org/ftp/python/3.10.11/python-3.10.11-amd64.exe -OutFile $dst -UseBasicParsing; if ((Get-FileHash $dst -Algorithm SHA256).Hash -ne 'D8DEDE5005564B408BA50317108B765ED9C3C510342A598F9FD42681CBE0648B') { Remove-Item $dst -Force -ErrorAction SilentlyContinue; exit 1 }; exit 0 } catch { exit 1 }"
   if not errorlevel 1 exit /b 0
   if %%A LSS 3 (
     echo Python download failed. Retrying (%%A of 3) ...

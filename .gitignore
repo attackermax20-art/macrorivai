@@ -12,3 +12,14 @@ reports/
 start_presets.json
 /*.png
 /*.jpg
+server/cloudflare-worker/.wrangler/
+server/cloudflare-worker/.dev.vars
+.build-stage/
+Macroribai Android/
+*.pyd
+*.pem
+*.key
+*.jks
+*.keystore
+.env
+build/

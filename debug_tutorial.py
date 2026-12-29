@@ -1,4 +1,4 @@
-"""Debug Launcher for Macroribai Interactive Tutorial Guide.
+"""Debug Launcher for Macrorivai Interactive Tutorial Guide.
 Run this script to immediately test and preview the 6-step tutorial walkthrough on your desktop.
 """
 import ctypes
@@ -19,7 +19,7 @@ from macroribai.ui.tutorial import start_tutorial
 
 
 def main():
-    print("Launching Macroribai Tutorial Debug Mode...")
+    print("Launching Macrorivai Tutorial Debug Mode...")
 
     def dummy_run_bot(*args, **kwargs):
         print("Bot started from tutorial with args:", args, kwargs)

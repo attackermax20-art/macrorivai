@@ -76,6 +76,19 @@ def cleanup_obsolete():
             except OSError:
                 # Keep failed entries tracked so a later update can retry them.
                 remaining.add(rel)
+    # Also remove any uncompiled `.py` superseded by a compiled `.pyd` in this release
+    # (handles upgrades from pre-manifest builds that lacked `managed_files.json`).
+    for rel in sorted(new_files):
+        if rel.endswith(".pyd"):
+            stem_rel = rel.split(".", 1)[0] + ".py"
+            if stem_rel not in new_files:
+                stale_py = _safe_managed_path(stem_rel)
+                if stale_py and (os.path.isfile(stale_py) or os.path.islink(stale_py)):
+                    try:
+                        os.remove(stale_py)
+                        removed += 1
+                    except OSError:
+                        pass
     temp = current_path + ".tmp"
     try:
         with open(temp, "w", encoding="utf-8") as f:

@@ -175,6 +175,56 @@ class LeftoverCountTests(unittest.TestCase):
         self.assertEqual([box[0] for box in boxes], sorted(box[0] for box in boxes))
         self.assertTrue(all(box[0] < 305 + 10 for box in boxes))
 
+    def test_detects_cards_of_different_sizes_even_when_quick_scan_finds_a_partial_bar(self):
+        for width, height in ((76, 105), (98, 132), (135, 169), (174, 194)):
+            with self.subTest(width=width):
+                image = np.full((215, 1718, 3), (55, 95, 55), np.uint8)
+                top, bottom = 210 - height, 210
+                starts = [255 + i * (width + 9) for i in range(6)]
+                for i, x in enumerate(starts):
+                    # One wider outline creates a partial match at the wrong scale.
+                    card_width = width + 15 if i == 3 else width
+                    color = (55, 78, 190) if i % 2 else (180, 90, 50)
+                    cv2.rectangle(image, (x, top), (x + card_width, bottom), color, -1)
+                    cv2.rectangle(image, (x, top), (x + card_width, bottom), (245, 245, 245), 2)
+
+                empty = starts[-1] + width + 22
+                for y in range(top, bottom, 15):
+                    for x in (empty, empty + width):
+                        cv2.line(image, (x, y), (x, min(bottom, y + 6)), (200, 200, 200), 2)
+                for x in range(empty, empty + width, 15):
+                    for y in (top, bottom):
+                        cv2.line(image, (x, y), (min(empty + width, x + 6), y), (200, 200, 200), 2)
+
+                boxes = leftovers.card_boxes_from_image(image, (60, 800, 1718, 215))
+
+                self.assertEqual(len(boxes), len(starts))
+                for box, expected_x in zip(boxes, starts):
+                    x, y, w, h = box
+                    self.assertLessEqual(abs(x - (60 + expected_x)), 12)
+                    self.assertLessEqual(abs(y - (800 + top)), 4)
+                    self.assertLessEqual(abs(y + h - (800 + bottom)), 5)
+                    self.assertLessEqual(abs(w - width), 24)
+
+    def test_normal_size_card_artwork_is_not_split_into_smaller_cards(self):
+        image = np.full((162, 1718, 3), (45, 95, 45), np.uint8)
+        starts = (100, 260, 398, 532, 667, 801, 950)
+        for i, x in enumerate(starts):
+            width = 122 if i < 2 else 127
+            cv2.rectangle(image, (x, 2), (x + width, 157), (145, 100, 38), -1)
+            cv2.rectangle(image, (x, 2), (x + width, 157), (240, 240, 240), 2)
+            # Tall artwork in the lower half can look like a narrow card's edge.
+            for offset in (53, 69):
+                cv2.line(image, (x + offset, 98), (x + offset, 157), (240, 240, 240), 2)
+
+        boxes = leftovers.card_boxes_from_image(image)
+
+        self.assertEqual(len(boxes), len(starts))
+        for (left, _top, width, _height), start in zip(boxes, starts):
+            self.assertLessEqual(left, start + 12)
+            self.assertGreaterEqual(left + width, start + 110)
+            self.assertLessEqual(width, 150)
+
 
 if __name__ == "__main__":
     unittest.main()

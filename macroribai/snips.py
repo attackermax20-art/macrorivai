@@ -69,7 +69,7 @@ def remove_image(name, index):
     if not info or not (0 <= index < len(info["images"])):
         return
     im = info["images"].pop(index)
-    p = os.path.join(SNIP_DIR, im["file"])
+    p = config.safe_child_path(SNIP_DIR, im["file"])
     if os.path.exists(p):
         os.remove(p)
     if not info["images"]:
@@ -106,7 +106,7 @@ def delete(name):
     info = snips.pop(name, None)
     if info:
         for im in info["images"]:
-            p = os.path.join(SNIP_DIR, im["file"])
+            p = config.safe_child_path(SNIP_DIR, im["file"])
             if os.path.exists(p):
                 os.remove(p)
         config.update(snips=snips)

@@ -155,7 +155,7 @@ def rename(folder, new_name):
 def delete(folder):
     if smart_attack.is_smart_attack(folder):
         return
-    shutil.rmtree(os.path.join(attacks_dir(), folder))
+    shutil.rmtree(config.safe_child_path(attacks_dir(), folder))
     _current.pop(folder, None)
     if config.get("active_attack") == folder:
         config.update(active_attack=None)
@@ -164,7 +164,7 @@ def delete(folder):
 def delete_recording(folder, rec):
     if smart_attack.is_smart_attack(folder):
         return
-    os.remove(os.path.join(attacks_dir(), folder, rec))
+    os.remove(config.safe_child_path(attacks_dir(), folder, rec))
     if _current.get(folder) == rec:
         _current.pop(folder, None)
 
@@ -181,10 +181,7 @@ def save_recording(folder, events):
 
 
 def _write_json(path, data):
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=4)
-    os.replace(tmp, path)
+    config.atomic_write_json(path, data, indent=4)
 
 
 def open_folder(folder=""):

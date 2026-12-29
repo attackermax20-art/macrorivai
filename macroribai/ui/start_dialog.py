@@ -4,22 +4,24 @@ Borderless (no minimize / maximize / close buttons), rounded card, draggable by 
 """
 import ctypes
 import datetime
+import math
 import os
 import re
 import tkinter as tk
 
 import customtkinter as ctk
-from PIL import Image
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
 
-from .. import attacks, config, launcher, presets, snips
+from .. import attacks, config, launcher, presets, smart_attack
 from .settings import ACCENT, ACCENT_HOVER, BORDER, LOGO, MUTED, TEXT
 
 KEY = "#010203"   # see-through colour around the rounded card
 ROWS = (("min_gold", "Gold", "#c99a00"), ("min_elixir", "Elixir", "#c23bb5"), ("min_dark", "Dark Elixir", "#5b3f8c"))
 MODES = {"any": "Any", "all": "All"}
-WALL_HINT = {"any": "Starts when ANY amount is reached, then uses both · 0 = off",
-             "all": "Starts when ALL amounts are reached, then uses both · 0 = off"}
-MODE_HINT = {"any": "Attack if ANY one minimum is met", "all": "Attack only if ALL minimums are met"}
+WALL_HINT = {"any": "Upgrades walls once ANY storage hits its minimum · 0 = skip",
+             "all": "Upgrades walls once ALL storages hit their minimums · 0 = skip"}
+MODE_HINT = {"any": "Attacks if ANY one target above is met", "all": "Attacks only if ALL targets above are met"}
 PRESET_TITLE = "Presets"
 PRESET_NEW, PRESET_SAVE, PRESET_DELETE = "Save as new preset…", "Save changes to this preset", "Delete this preset"
 
@@ -85,8 +87,24 @@ def describe_stop(parsed, now=None):
 
 
 def _parse(text):
-    digits = "".join(ch for ch in text if ch.isdigit())
-    return int(digits) if digits else 0
+    """Parse loot/number input with optional K/M/B suffixes (e.g. '1.5M', '750k', '1,200,000')."""
+    s = str(text or "").strip().lower().replace(",", "").replace(" ", "")
+    if not s or s == "-":
+        return 0
+    mult = 1
+    if s.endswith("b"):
+        mult, s = 1_000_000_000, s[:-1]
+    elif s.endswith("m"):
+        mult, s = 1_000_000, s[:-1]
+    elif s.endswith("k"):
+        mult, s = 1_000, s[:-1]
+    m = re.search(r"\d+(?:\.\d+)?", s)
+    if not m:
+        return 0
+    try:
+        return int(round(float(m.group(0)) * mult))
+    except (ValueError, OverflowError):
+        return 0
 
 
 def _money_text(value):
@@ -95,24 +113,190 @@ def _money_text(value):
     return f"{value:,}" if value > 0 else "-"
 
 
-def _loot_icons(size=26):
-    """Gold / Elixir / Dark icons cut from the user's Attack_Loot snip (left part of each row)."""
-    info = snips.load_all().get("Attack_Loot")
-    if not info:
-        return [None, None, None]
-    try:
-        img = Image.open(os.path.join(snips.SNIP_DIR, info["images"][0]["file"])).convert("RGB")
-    except OSError:
-        return [None, None, None]
-    w, h = img.size
-    rh, iw = h / 3, w * 0.22
-    out = []
-    for i in range(3):
-        side = min(rh, iw)
-        cx, cy = iw / 2, i * rh + rh / 2
-        icon = img.crop((int(cx - side / 2), int(cy - side / 2), int(cx + side / 2), int(cy + side / 2)))
-        out.append(ctk.CTkImage(icon, size=(size, size)))
-    return out
+def _cubic_bezier(p0, p1, p2, p3, n=16):
+    pts = []
+    for i in range(n + 1):
+        t = i / n
+        mt = 1.0 - t
+        pts.append((
+            mt**3 * p0[0] + 3 * mt**2 * t * p1[0] + 3 * mt * t**2 * p2[0] + t**3 * p3[0],
+            mt**3 * p0[1] + 3 * mt**2 * t * p1[1] + 3 * mt * t**2 * p2[1] + t**3 * p3[1],
+        ))
+    return pts
+
+
+def _droplet_points(u):
+    """Clash-style plump teardrop leaning slightly upper-right."""
+    pts = []
+    pts += _cubic_bezier((13.9 * u, 2.3 * u), (10.8 * u, 3.8 * u), (5.0 * u, 4.6 * u), (3.1 * u, 9.2 * u), 18)
+    pts += _cubic_bezier((3.1 * u, 9.2 * u), (2.2 * u, 12.8 * u), (5.2 * u, 15.8 * u), (9.2 * u, 15.7 * u), 18)[1:]
+    pts += _cubic_bezier((9.2 * u, 15.7 * u), (13.7 * u, 15.6 * u), (15.3 * u, 11.4 * u), (14.5 * u, 7.6 * u), 18)[1:]
+    pts += _cubic_bezier((14.5 * u, 7.6 * u), (13.9 * u, 5.4 * u), (13.9 * u, 3.8 * u), (13.9 * u, 2.3 * u), 14)[1:]
+    return pts
+
+
+def _draw_gold_coin(size):
+    """Clash-style 3D gold coin with thick black rim, diagonal shine, and clean inner ring."""
+    S = size * 6
+    u = S / 18.0
+    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32)
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.ellipse((1.4 * u, 2.1 * u, 15.8 * u, 16.5 * u), fill=(18, 14, 10, 255))
+    d.ellipse((2.2 * u, 1.3 * u, 16.6 * u, 15.7 * u), fill=(18, 14, 10, 255))
+    d.ellipse((2.1 * u, 2.7 * u, 15.1 * u, 15.7 * u), fill=(214, 142, 12, 255))
+
+    face_mask = Image.new("L", (S, S), 0)
+    ImageDraw.Draw(face_mask).ellipse((2.9 * u, 2.0 * u, 15.9 * u, 15.0 * u), fill=255)
+    m = np.array(face_mask) > 0
+    # '/' diagonal shine matching Clash HUD coin
+    diag = (xx - yy) / S
+    t = np.clip((diag - 0.02) * 14.0, 0.0, 1.0)
+    r = 255 * (1 - t) + 252 * t
+    g = 244 * (1 - t) + 198 * t
+    b = 92 * (1 - t) + 18 * t
+    dist = np.sqrt(((xx - 9.4 * u) / (6.5 * u)) ** 2 + ((yy - 8.5 * u) / (6.5 * u)) ** 2)
+    rim = np.clip((dist - 0.82) * 3.0, 0.0, 0.25)
+    face = np.zeros((S, S, 4), dtype=np.uint8)
+    face[..., 0] = np.clip(r * (1 - rim * 0.35), 0, 255).astype(np.uint8)
+    face[..., 1] = np.clip(g * (1 - rim * 0.55), 0, 255).astype(np.uint8)
+    face[..., 2] = np.clip(b * (1 - rim * 0.8), 0, 255).astype(np.uint8)
+    face[..., 3] = np.where(m, 255, 0).astype(np.uint8)
+    img.alpha_composite(Image.fromarray(face, "RGBA"))
+    ImageDraw.Draw(img).ellipse((4.6 * u, 3.7 * u, 14.2 * u, 13.3 * u),
+                                outline=(176, 114, 12, 230), width=max(2, round(0.55 * u)))
+    return img.resize((size, size), Image.LANCZOS)
+
+
+def _draw_loot_droplet(kind, size):
+    """Clash-style glossy 3D Elixir or Dark Elixir droplet with black outline."""
+    S = size * 6
+    u = S / 18.0
+    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32)
+    mask_im = Image.new("L", (S, S), 0)
+    ImageDraw.Draw(mask_im).polygon(_droplet_points(u), fill=255)
+    outer_im = mask_im.filter(ImageFilter.MaxFilter(max(3, round(1.9 * u)) | 1))
+
+    dx = (xx - 10.6 * u) / (8.5 * u)
+    dy = (yy - 7.8 * u) / (8.5 * u)
+    d0 = np.clip(np.sqrt(dx * dx + dy * dy), 0.0, 1.0)
+    sx = (xx - 10.7 * u) / (1.7 * u)
+    sy = (yy - 7.3 * u) / (1.4 * u)
+    spec = np.exp(-(sx * sx + sy * sy) * 1.5)
+    if kind == "elixir":
+        base = np.array([252, 122, 255], dtype=np.float32)
+        mid = np.array([224, 38, 236], dtype=np.float32)
+        edge = np.array([112, 12, 142], dtype=np.float32)
+    else:
+        base = np.array([128, 116, 140], dtype=np.float32)
+        mid = np.array([62, 52, 74], dtype=np.float32)
+        edge = np.array([26, 20, 34], dtype=np.float32)
+    t1 = np.clip(d0 * 1.6, 0.0, 1.0)[..., None]
+    t2 = np.clip((d0 - 0.55) / 0.45, 0.0, 1.0)[..., None]
+    col = base * (1 - t1) + mid * t1
+    col = col * (1 - t2) + edge * t2
+    col = col * (1 - spec[..., None]) + np.array([255, 255, 255], dtype=np.float32) * spec[..., None]
+    col = np.clip(col, 0, 255).astype(np.uint8)
+    out = np.zeros((S, S, 4), dtype=np.uint8)
+    om = np.array(outer_im) > 0
+    im_m = np.array(mask_im) > 0
+    out[om] = [18, 16, 20, 255]
+    out[im_m, :3] = col[im_m]
+    out[im_m, 3] = 255
+    return Image.fromarray(out, "RGBA").resize((size, size), Image.LANCZOS)
+
+
+def _draw_symbol_pil(name, size=18):
+    """Draw crisp 6x-supersampled colored icons in Python (no external PNG files needed)."""
+    if name == "gold":
+        return _draw_gold_coin(size)
+    if name in ("elixir", "dark"):
+        return _draw_loot_droplet(name, size)
+    s = 6
+    S = size * s
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    u = S / 18.0
+    teal, teal_dark = (18, 184, 184, 255), (14, 145, 145, 255)
+    slate, slate_light = (51, 65, 85, 255), (100, 116, 139, 255)
+    red, amber, brick = (229, 72, 77, 255), (245, 158, 11, 255), (217, 119, 6, 255)
+    white = (255, 255, 255, 255)
+
+    if name == "monitor":
+        d.rounded_rectangle((1.5 * u, 2.5 * u, 16.5 * u, 12.5 * u), radius=2 * u, fill=slate)
+        d.rounded_rectangle((3 * u, 4 * u, 15 * u, 11 * u), radius=1 * u, fill=teal)
+        d.rectangle((7.5 * u, 12.5 * u, 10.5 * u, 14.5 * u), fill=slate_light)
+        d.rounded_rectangle((5 * u, 14.3 * u, 13 * u, 15.8 * u), radius=0.7 * u, fill=slate)
+    elif name == "target":
+        d.ellipse((1.5 * u, 1.5 * u, 16.5 * u, 16.5 * u), fill=red)
+        d.ellipse((4.2 * u, 4.2 * u, 13.8 * u, 13.8 * u), fill=white)
+        d.ellipse((6.8 * u, 6.8 * u, 11.2 * u, 11.2 * u), fill=red)
+    elif name == "sword":
+        # Angled steel blade + gold crossguard & pommel
+        d.polygon([(14.8 * u, 2.2 * u), (15.8 * u, 3.2 * u), (7.6 * u, 11.6 * u), (6.4 * u, 10.4 * u)], fill=slate_light)
+        d.polygon([(14.8 * u, 2.2 * u), (15.8 * u, 3.2 * u), (12 * u, 7 * u)], fill=slate)
+        d.line((4.2 * u, 8.2 * u, 9.8 * u, 13.8 * u), fill=amber, width=max(2, round(1.8 * u)))
+        d.line((6.4 * u, 11.6 * u, 3.2 * u, 14.8 * u), fill=slate, width=max(2, round(1.9 * u)))
+        d.ellipse((2 * u, 13.5 * u, 4.5 * u, 16 * u), fill=amber)
+    elif name == "gift":
+        d.rounded_rectangle((2.5 * u, 6.5 * u, 15.5 * u, 15.5 * u), radius=1.5 * u, fill=teal)
+        d.rounded_rectangle((2 * u, 4.8 * u, 16 * u, 7.6 * u), radius=1.1 * u, fill=teal_dark)
+        d.rectangle((8 * u, 4.8 * u, 10 * u, 15.5 * u), fill=amber)
+        d.ellipse((4.5 * u, 2.2 * u, 8.8 * u, 5.4 * u), outline=amber, width=max(2, round(1.3 * u)))
+        d.ellipse((9.2 * u, 2.2 * u, 13.5 * u, 5.4 * u), outline=amber, width=max(2, round(1.3 * u)))
+    elif name == "flag":
+        d.line((3.8 * u, 2.5 * u, 3.8 * u, 15.8 * u), fill=slate, width=max(2, round(1.7 * u)))
+        d.rounded_rectangle((4.5 * u, 2.8 * u, 15.5 * u, 10.6 * u), radius=1 * u, fill=white, outline=slate_light, width=max(1, round(0.8 * u)))
+        cw, ch = 11 * u / 4, 7.8 * u / 3
+        for r in range(3):
+            for c in range(4):
+                if (r + c) % 2 == 0:
+                    d.rectangle((4.5 * u + c * cw, 2.8 * u + r * ch, 4.5 * u + (c + 1) * cw, 2.8 * u + (r + 1) * ch), fill=teal_dark)
+    elif name == "wall":
+        rows_b = [
+            [(2 * u, 3 * u, 8.5 * u, 6.4 * u), (9.5 * u, 3 * u, 16 * u, 6.4 * u)],
+            [(2 * u, 7.3 * u, 5.5 * u, 10.7 * u), (6.5 * u, 7.3 * u, 12.2 * u, 10.7 * u), (13.2 * u, 7.3 * u, 16 * u, 10.7 * u)],
+            [(2 * u, 11.6 * u, 8.5 * u, 15 * u), (9.5 * u, 11.6 * u, 16 * u, 15 * u)],
+        ]
+        for row_idx, rects in enumerate(rows_b):
+            col = brick if row_idx != 1 else amber
+            for x0, y0, x1, y1 in rects:
+                d.rounded_rectangle((x0, y0, x1, y1), radius=0.8 * u, fill=col)
+    elif name == "stop":
+        cx, cy, rad = S / 2, S / 2, 7.3 * u
+        pts = [(cx + rad * math.cos(math.pi / 8 + i * math.pi / 4),
+                cy + rad * math.sin(math.pi / 8 + i * math.pi / 4)) for i in range(8)]
+        d.polygon(pts, fill=red)
+        d.rounded_rectangle((5 * u, 7.8 * u, 13 * u, 10.2 * u), radius=0.9 * u, fill=white)
+    elif name == "timer":
+        d.rounded_rectangle((7.2 * u, 1.5 * u, 10.8 * u, 3.2 * u), radius=0.6 * u, fill=slate)
+        d.ellipse((2.5 * u, 3.2 * u, 15.5 * u, 16.2 * u), fill=teal_dark)
+        d.ellipse((4.3 * u, 5 * u, 13.7 * u, 14.4 * u), fill=white)
+        d.line((9 * u, 9.7 * u, 9 * u, 6.3 * u), fill=slate, width=max(2, round(1.5 * u)))
+        d.line((9 * u, 9.7 * u, 11.8 * u, 11.2 * u), fill=red, width=max(2, round(1.5 * u)))
+    return img.resize((size, size), Image.LANCZOS)
+
+
+_PIL_ICON_CACHE = {}
+
+
+def _cached_symbol_pil(name, size=18):
+    key = (name, size)
+    img = _PIL_ICON_CACHE.get(key)
+    if img is None:
+        img = _draw_symbol_pil(name, size)
+        _PIL_ICON_CACHE[key] = img
+    return img
+
+
+def _loot_icons(size=24):
+    """Gold / Elixir / Dark icons generated cleanly with transparent edges."""
+    return [ctk.CTkImage(_cached_symbol_pil(k, size), size=(size, size)) for k in ("gold", "elixir", "dark")]
+
+
+def _symbol_icons(size=18):
+    names = ("monitor", "target", "sword", "gift", "flag", "wall", "stop", "timer")
+    return {name: ctk.CTkImage(_cached_symbol_pil(name, size), size=(size, size)) for name in names}
 
 
 def clamp_window_position(x, y, win_w, win_h, screen_w, screen_h, bottom_margin=48):
@@ -123,309 +307,548 @@ def clamp_window_position(x, y, win_w, win_h, screen_w, screen_h, bottom_margin=
 
 
 class StartDialog(ctk.CTkToplevel):
-    def __init__(self, master, on_start):
+    def __init__(self, master, on_start, hidden=False, reusable=False):
         """Settings for the bot that owns this chathead."""
         super().__init__(master)
+        if hidden:
+            self.withdraw()
         self.on_start = on_start
+        self._reusable = reusable
         self._panels = []                    # (switch variable, details frame): the details show only while it is on
         self.overrideredirect(True)          # no title bar: no minimize / maximize / close
         self.attributes("-topmost", True)
         self.configure(fg_color=KEY)
         self.attributes("-transparentcolor", KEY)
 
-        card = ctk.CTkFrame(self, fg_color="white", corner_radius=16, border_width=1, border_color=BORDER)
+        card = ctk.CTkFrame(self, fg_color="white", corner_radius=16, border_width=1, border_color="#dde3ea")
         card.pack(padx=2, pady=2)
 
         # header (drag here to move the window)
         head = ctk.CTkFrame(card, fg_color="transparent")
         head.pack(fill="x", padx=18, pady=(12, 4))
         try:
-            self._logo = ctk.CTkImage(Image.open(LOGO), size=(34, 34))
+            self._logo = ctk.CTkImage(Image.open(LOGO), size=(32, 32))
             ctk.CTkLabel(head, image=self._logo, text="").pack(side="left")
         except OSError:
             pass
         titles = ctk.CTkFrame(head, fg_color="transparent")
         titles.pack(side="left", padx=10)
-        ctk.CTkLabel(titles, text="Start", text_color=TEXT, height=20,
-                     font=ctk.CTkFont("Segoe UI", 16, "bold")).pack(anchor="w")
+        ctk.CTkLabel(titles, text="Start", text_color=TEXT, height=22,
+                     font=ctk.CTkFont("Segoe UI", 17, "bold")).pack(anchor="w")
         for w in (head, titles, *titles.winfo_children()):
             w.bind("<ButtonPress-1>", self._drag_start)
             w.bind("<B1-Motion>", self._drag_move)
         preset_row = ctk.CTkFrame(head, fg_color="transparent")
         preset_row.pack(side="right")
-        ctk.CTkLabel(preset_row, text="Preset:", width=48, anchor="w", text_color=MUTED,
-                     font=ctk.CTkFont("Segoe UI", 11, "bold")).pack(side="left", padx=(0, 5))
+        ctk.CTkLabel(preset_row, text="Preset", width=42, anchor="w", text_color=MUTED,
+                     font=ctk.CTkFont("Segoe UI", 11, "bold")).pack(side="left", padx=(0, 6))
         self.preset_var = tk.StringVar(value=PRESET_TITLE)
         self.preset_menu = ctk.CTkOptionMenu(
-            preset_row, values=[PRESET_NEW], variable=self.preset_var, command=self._preset_chosen, width=170, height=26,
-            corner_radius=8, fg_color="#e6eaee", button_color="#dde2e7", button_hover_color="#d0d6dc",
+            preset_row, values=[PRESET_NEW], variable=self.preset_var, command=self._preset_chosen, width=170, height=28,
+            corner_radius=8, fg_color="#f3f5f8", button_color="#e5e9ef", button_hover_color="#d7dde5",
             text_color=TEXT, dropdown_fg_color="white", dropdown_text_color=TEXT, dropdown_hover_color="#eef2f5",
             font=ctk.CTkFont("Segoe UI", 12, "bold"), dropdown_font=ctk.CTkFont("Segoe UI", 12))
         self.preset_menu.pack(side="left")
 
-        self._icons = _loot_icons()
+        self._icons = _loot_icons(24)
+        self._mini_icons = _loot_icons(20)
+        self._sym = _symbol_icons(18)
         self.entries = {}
-        body = ctk.CTkFrame(card, fg_color="transparent")
-        body.pack(fill="x", padx=18, pady=(4, 0))
-        body.grid_columnconfigure(0, weight=1, minsize=345)
-        body.grid_columnconfigure(2, weight=1, minsize=365)
+        PANEL = "#f4f6f9"
+
+        body_wrap = tk.Canvas(card, bg="white", highlightthickness=0, bd=0)
+        body_wrap.pack(fill="both", expand=True, padx=18, pady=(6, 0))
+        body = ctk.CTkFrame(body_wrap, fg_color="transparent")
+        body_win = body_wrap.create_window((0, 0), window=body, anchor="nw")
+        body.grid_columnconfigure(0, weight=1, minsize=352)
+        body.grid_columnconfigure(2, weight=1, minsize=395)
         left_col = ctk.CTkFrame(body, fg_color="transparent")
         left_col.grid(row=0, column=0, sticky="new", padx=(0, 12))
-        ctk.CTkFrame(body, width=1, fg_color="#e6eaee").grid(row=0, column=1, sticky="ns", pady=4)
         right_col = ctk.CTkFrame(body, fg_color="transparent")
         right_col.grid(row=0, column=2, sticky="new", padx=(12, 0))
         self._head = head
+        self._body_wrap = body_wrap
+        self._body_win = body_win
         self._body = body
+
+        def _sync_body_canvas(_ev=None):
+            bw = max(1, body.winfo_reqwidth())
+            bh = max(1, body.winfo_reqheight())
+            max_bh = max(240, self.winfo_screenheight() - 185)
+            body_wrap.configure(width=bw, height=min(bh, max_bh), scrollregion=(0, 0, bw, bh))
+
+        body.bind("<Configure>", _sync_body_canvas)
+        body_wrap.bind("<MouseWheel>", lambda e: (
+            body_wrap.yview_scroll(int(-1 * (e.delta / 120)), "units")
+            if body.winfo_reqheight() > body_wrap.winfo_height() else None
+        ))
+
+        def sym_label(parent, sym_key, pady=0):
+            lbl = ctk.CTkLabel(parent, image=self._sym[sym_key], text="", width=20, height=20)
+            lbl.pack(side="left", padx=(0, 8), pady=pady)
+            return lbl
 
         # Input mode belongs to this chathead.  Keeping it in the Play window lets every
         # bot (including extra LDPlayer chatheads) choose ADB or Screen + Mouse at start.
-        input_row = ctk.CTkFrame(left_col, fg_color="#f6f8fa", corner_radius=10)
-        input_row.pack(fill="x", pady=(0, 6))
-        input_text = ctk.CTkFrame(input_row, fg_color="transparent")
-        input_text.pack(side="left", fill="x", expand=True, padx=(11, 6), pady=6)
-        ctk.CTkLabel(input_text, text="Background mode (ADB)", text_color=TEXT, anchor="w",
-                     font=ctk.CTkFont("Segoe UI", 12, "bold")).pack(fill="x")
-        self.input_hint = ctk.CTkLabel(input_text, text="", text_color=MUTED, anchor="w",
+        input_row = ctk.CTkFrame(left_col, fg_color=PANEL, corner_radius=12)
+        input_row.pack(fill="x", pady=(0, 8))
+        input_left = ctk.CTkFrame(input_row, fg_color="transparent")
+        input_left.pack(side="left", fill="x", expand=True, padx=(12, 6), pady=7)
+        input_top = ctk.CTkFrame(input_left, fg_color="transparent")
+        input_top.pack(fill="x")
+        sym_label(input_top, "monitor")
+        ctk.CTkLabel(input_top, text="Background mode", text_color=TEXT, anchor="w", height=18,
+                     font=ctk.CTkFont("Segoe UI", 12, "bold")).pack(side="left")
+        self.input_hint = ctk.CTkLabel(input_left, text="", text_color=MUTED, anchor="w", height=13,
                                        font=ctk.CTkFont("Segoe UI", 10))
-        self.input_hint.pack(fill="x")
+        self.input_hint.pack(fill="x", padx=(28, 0), pady=(1, 0))
         self.adb_mode = tk.BooleanVar(value=bool(config.get("adb_mode")))
-        self.adb_switch = ctk.CTkSwitch(input_row, text="", variable=self.adb_mode, width=46,
+        self.adb_switch = ctk.CTkSwitch(input_row, text="", variable=self.adb_mode, width=44, height=20,
                                         progress_color=ACCENT, command=self._input_mode_changed)
-        self.adb_switch.pack(side="right", padx=11)
+        self.adb_switch.pack(side="right", padx=12)
         self._input_mode_changed()
 
-        ctk.CTkLabel(left_col, text="Target loot:", text_color=MUTED, anchor="w",
-                     font=ctk.CTkFont("Segoe UI", 11, "bold")).pack(fill="x", padx=4, pady=(2, 1))
-
-        def entry_box(parent, value, width=90, size=13):
-            e = ctk.CTkEntry(parent, width=width, height=30, justify="right", corner_radius=8, fg_color="white",
-                             border_width=1, border_color="#d6dbe1", text_color=TEXT,
+        def entry_box(parent, value, width=90, size=13, height=28):
+            e = ctk.CTkEntry(parent, width=width, height=height, justify="right", corner_radius=8, fg_color="white",
+                             border_width=1, border_color="#dde3ea", text_color=TEXT,
                              font=ctk.CTkFont("Segoe UI", size, "bold"))
             e.insert(0, value)
+            e.bind("<FocusIn>", lambda ev, w=e: (
+                w.configure(border_color=ACCENT),
+                w.after(10, lambda: w.select_range(0, "end") if str(w.cget("state")) != "disabled" else None),
+            ))
+            e.bind("<FocusOut>", lambda ev, w=e: w.configure(border_color="#dde3ea"), add="+")
             return e
 
-        def money_row(parent, items, store, width=96, max_boxes=None):
-            """Icon + money box, side by side (the short form, e.g. 1M, shows under each box).
-            max_boxes (a dict): also a 'Max' tick under each box - the target is reached when that storage is full."""
+        def money_row(parent, items, store, width=88, max_boxes=None):
+            """Clean single-row icon + entry groups (icon stays centered with the entry box)."""
             row = ctk.CTkFrame(parent, fg_color="transparent")
             row.pack(fill="x")
-            for idx, key, cfg in items:
+            for pos, (idx, key, cfg) in enumerate(items):
                 cell = ctk.CTkFrame(row, fg_color="transparent")
-                cell.pack(side="left", expand=True, fill="x", padx=2)
-                if self._icons[idx]:
-                    ctk.CTkLabel(cell, image=self._icons[idx], text="", width=22).pack(side="left")
-                col = ctk.CTkFrame(cell, fg_color="transparent")
-                col.pack(side="left", padx=(3, 0), fill="x", expand=True)
-                e = entry_box(col, _money_text(config.get(cfg)), width, 12)
-                e.pack(fill="x")
-                e.bind("<FocusOut>", lambda ev, w=e: self._reformat(w))
-                e.bind("<FocusIn>", lambda ev, w=e: w.configure(border_color=ACCENT))
-                e.bind("<FocusOut>", lambda ev, w=e: w.configure(border_color="#d6dbe1"), add="+")
-                self._add_hint(e, size=10, below=col)
+                cell.pack(side="left", expand=True, fill="x", padx=(0 if pos == 0 else 6, 0))
+                top = ctk.CTkFrame(cell, fg_color="transparent")
+                top.pack(fill="x")
+                if self._mini_icons[idx]:
+                    ctk.CTkLabel(top, image=self._mini_icons[idx], text="", width=20, height=20).pack(side="left")
+                e = entry_box(top, _money_text(config.get(cfg)), width, 12, height=27)
+                e.pack(side="left", padx=(5, 0), fill="x", expand=True)
+                e.bind("<FocusOut>", lambda ev, w=e: self._reformat(w), add="+")
+                foot = ctk.CTkFrame(cell, fg_color="transparent")
+                foot.pack(fill="x", padx=(25 if self._mini_icons[idx] else 0, 0), pady=(2, 0))
+                self._add_hint(e, size=10, below=foot, side="left")
                 store[key] = (cfg, e)
                 e._kept = int(config.get(cfg) or 0)              # the number typed here (kept while 'Max' shows '-')
                 if max_boxes is not None:
                     var = tk.BooleanVar(value=bool(config.get(f"auto_stop_full_{key}")))
-                    box = ctk.CTkCheckBox(col, text="Max", variable=var, fg_color=ACCENT, hover_color=ACCENT_HOVER,
-                                          text_color=TEXT, font=ctk.CTkFont("Segoe UI", 11), checkbox_width=16,
-                                          checkbox_height=16, width=50, command=lambda k=key: self._max_toggled(k))
-                    box.pack(anchor="e", pady=(0, 2))
+                    box = ctk.CTkCheckBox(foot, text="Max", variable=var, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                                          text_color=TEXT, font=ctk.CTkFont("Segoe UI", 10, "bold"), checkbox_width=14,
+                                          checkbox_height=14, width=44, height=16,
+                                          command=lambda k=key: self._max_toggled(k))
+                    box.pack(side="right")
                     max_boxes[key] = (var, box)
             return row
 
         def segmented(parent, value, command):
             return ctk.CTkSegmentedButton(
-                parent, values=list(MODES.values()), width=84, height=24, selected_color=ACCENT,
-                selected_hover_color=ACCENT_HOVER, unselected_color="#e6eaee", unselected_hover_color="#dde2e7",
-                fg_color="#e6eaee", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 11, "bold"),
+                parent, values=list(MODES.values()), width=78, height=22, selected_color=ACCENT,
+                selected_hover_color=ACCENT_HOVER, unselected_color="#e5e9ef", unselected_hover_color="#d9dfe7",
+                fg_color="#e5e9ef", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 11, "bold"),
                 command=command, variable=tk.StringVar(value=MODES[value]))
 
-        def option(label, var, command, parent=right_col):
-            """One line with a switch. Returns (line, extra): `extra` is shown under the line only while it is on."""
-            holder = ctk.CTkFrame(parent, fg_color="transparent")
-            holder.pack(fill="x", pady=(6, 0))
+        def option(sym_key, label, var, command, parent=right_col, pady=(0, 8)):
+            """Calm borderless section card with switch + generated symbol icon."""
+            holder = ctk.CTkFrame(parent, fg_color=PANEL, corner_radius=12)
+            holder.pack(fill="x", pady=pady)
             line = ctk.CTkFrame(holder, fg_color="transparent")
-            line.pack(fill="x")
-            extra = ctk.CTkFrame(holder, fg_color="#f6f8fa", corner_radius=10)
-            extra.pack(fill="x", pady=(4, 0))
+            line.pack(fill="x", padx=12, pady=7)
+            extra = ctk.CTkFrame(holder, fg_color="transparent")
+            extra.pack(fill="x")
             self._panels.append((var, extra))
 
             def toggled():
                 command()
                 self._sync_panels()                  # off: the details fold away and the window gets smaller
 
-            ctk.CTkSwitch(line, text=label, variable=var, progress_color=ACCENT, text_color=TEXT,
-                          font=ctk.CTkFont("Segoe UI", 12, "bold"), command=toggled).pack(side="left")
+            sw = ctk.CTkSwitch(line, text="", variable=var, width=42, height=20,
+                               progress_color=ACCENT, command=toggled)
+            sw.pack(side="left")
+            icon_lbl = sym_label(line, sym_key)
+            txt_lbl = ctk.CTkLabel(line, text=label, text_color=TEXT, height=20,
+                                   font=ctk.CTkFont("Segoe UI", 12, "bold"))
+            txt_lbl.pack(side="left")
+            for clickable in (icon_lbl, txt_lbl):
+                clickable.bind("<Button-1>", lambda _e, s=sw: s.toggle())
             return line, extra, toggled
 
-        # ---- what to look for: always visible ----------------------------------------------
+        # ---- left: target loot + attack + bonus event troops ------------------------------
+        loot_card = ctk.CTkFrame(left_col, fg_color=PANEL, corner_radius=12)
+        self._loot_card = loot_card
+        loot_card.pack(fill="x", pady=(0, 8))
+        loot_top = ctk.CTkFrame(loot_card, fg_color="transparent")
+        loot_top.pack(fill="x", padx=12, pady=(8, 6))
+        sym_label(loot_top, "target")
+        ctk.CTkLabel(loot_top, text="Target loot", text_color=TEXT, height=18,
+                     font=ctk.CTkFont("Segoe UI", 12, "bold")).pack(side="left")
+        self.mode = tk.StringVar(value=config.get("loot_mode") or "any")
+        self.mode_seg = segmented(loot_top, self.mode.get(), self._mode_changed)
+        self.mode_seg.pack(side="right")
+
         for i, (key, label, color) in enumerate(ROWS):
-            r = ctk.CTkFrame(left_col, fg_color="#f6f8fa", corner_radius=10)
-            r.pack(fill="x", pady=2)
+            r = ctk.CTkFrame(loot_card, fg_color="transparent")
+            r.pack(fill="x", padx=12, pady=3)
             if self._icons[i]:
-                ctk.CTkLabel(r, image=self._icons[i], text="").pack(side="left", padx=(10, 6), pady=4)
+                ctk.CTkLabel(r, image=self._icons[i], text="", width=24, height=24).pack(side="left")
             else:
-                ctk.CTkLabel(r, text="●", text_color=color, font=ctk.CTkFont("Segoe UI", 18)).pack(
-                    side="left", padx=(12, 6), pady=4)
-            ctk.CTkLabel(r, text=label, text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13)).pack(side="left")
-            e = entry_box(r, _money_text(config.get(key)), 140, 14)
-            e.configure(height=30)
-            e.pack(side="right", padx=8, pady=4)
-            e.bind("<FocusOut>", lambda ev, w=e: self._reformat(w))
-            e.bind("<FocusIn>", lambda ev, w=e: w.configure(border_color=ACCENT))
-            e.bind("<FocusOut>", lambda ev, w=e: w.configure(border_color="#d6dbe1"), add="+")
+                ctk.CTkLabel(r, text="●", text_color=color, height=24, font=ctk.CTkFont("Segoe UI", 16)).pack(
+                    side="left", padx=(2, 0))
+            ctk.CTkLabel(r, text=label, text_color=TEXT, height=22,
+                         font=ctk.CTkFont("Segoe UI", 12, "bold")).pack(side="left", padx=(8, 0))
+            e = entry_box(r, _money_text(config.get(key)), 148, 13, height=29)
+            e.pack(side="right")
+            e.bind("<FocusOut>", lambda ev, w=e: self._reformat(w), add="+")
             self._add_hint(e)
             self.entries[key] = e
         self.target_loot_anchor = self.entries["min_gold"]
-        mode_row = ctk.CTkFrame(left_col, fg_color="transparent")
-        mode_row.pack(fill="x", pady=(6, 0), padx=4)
-        ctk.CTkLabel(mode_row, text="Attack when", text_color=MUTED, font=ctk.CTkFont("Segoe UI", 12)).pack(side="left")
-        self.mode = tk.StringVar(value=config.get("loot_mode") or "any")
-        self.mode_seg = segmented(mode_row, self.mode.get(), self._mode_changed)
-        self.mode_seg.pack(side="right")
-        self.hint = ctk.CTkLabel(mode_row, text="", text_color=MUTED)       # (kept for the Any / All switch)
-        atk_row = ctk.CTkFrame(left_col, fg_color="transparent")
-        atk_row.pack(fill="x", pady=(8, 0), padx=4)
-        ctk.CTkLabel(atk_row, text="Attack", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13, "bold")).pack(side="left")
-        self._attacks = {
-            a["name"] if a.get("is_smart") else f"{a['name']}  ({a['count']})": a["folder"]
-            for a in attacks.list_all()
+        self.hint = ctk.CTkLabel(loot_card, text=MODE_HINT.get(self.mode.get(), ""), text_color=MUTED, height=13,
+                                 anchor="w", font=ctk.CTkFont("Segoe UI", 10))
+        self.hint.pack(fill="x", padx=12, pady=(2, 7))
+
+        atk_card = ctk.CTkFrame(left_col, fg_color=PANEL, corner_radius=12)
+        self._atk_card = atk_card
+        atk_card.pack(fill="x")
+        all_attacks = attacks.list_all()
+        self._recorded_attacks = {
+            f"{a['name']}  ({a['count']})": a["folder"]
+            for a in all_attacks if not smart_attack.is_smart_attack(a["folder"])
         }
-        names = list(self._attacks) or ["(no attacks)"]
-        current = next((n for n, f in self._attacks.items() if f == config.get("active_attack")), names[0])
-        self.attack_var = tk.StringVar(value=current)
-        ctk.CTkOptionMenu(atk_row, values=names, variable=self.attack_var, width=200, height=28,
-                          corner_radius=8, fg_color="#e6eaee", button_color="#dde2e7",
-                          button_hover_color="#d0d6dc", text_color=TEXT, dropdown_fg_color="white",
-                          dropdown_text_color=TEXT, dropdown_hover_color="#eef2f5",
-                          font=ctk.CTkFont("Segoe UI", 12), dropdown_font=ctk.CTkFont("Segoe UI", 12),
-                          state="normal" if self._attacks else "disabled").pack(side="right")
+        rec_names = list(self._recorded_attacks) or ["(no recordings)"]
+        saved_rec = next((n for n, f in self._recorded_attacks.items() if f == config.get("active_attack")), rec_names[0])
 
-        event_row = ctk.CTkFrame(left_col, fg_color="#f6f8fa", corner_radius=10)
-        event_row.pack(fill="x", pady=(8, 0))
-        event_text = ctk.CTkFrame(event_row, fg_color="transparent")
-        event_text.pack(side="left", fill="x", expand=True, padx=(11, 6), pady=6)
-        ctk.CTkLabel(event_text, text="Event troops / Deploy leftover troops", text_color=TEXT, anchor="w",
-                     font=ctk.CTkFont("Segoe UI", 12, "bold")).pack(fill="x")
-        ctk.CTkLabel(event_text, text="Skip first base; after the recording deploy remaining troops before heroes",
-                     text_color=MUTED, anchor="w", wraplength=245, justify="left",
-                     font=ctk.CTkFont("Segoe UI", 10)).pack(fill="x")
-        self.event_troops = tk.BooleanVar(value=bool(config.get("event_extra_troops_enabled")))
-        ctk.CTkSwitch(event_row, text="", variable=self.event_troops, width=46,
-                      progress_color=ACCENT,
-                      command=lambda: config.update(
-                          event_extra_troops_enabled=bool(self.event_troops.get()))).pack(side="right", padx=11)
+        smart_row = ctk.CTkFrame(atk_card, fg_color="transparent")
+        smart_row.pack(fill="x", padx=12, pady=(8, 6))
+        smart_left = ctk.CTkFrame(smart_row, fg_color="transparent")
+        smart_left.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        smart_top = ctk.CTkFrame(smart_left, fg_color="transparent")
+        smart_top.pack(fill="x")
+        sym_label(smart_top, "sword")
+        ctk.CTkLabel(smart_top, text="Smart Auto Deploy", text_color=TEXT, anchor="w", height=18,
+                     font=ctk.CTkFont("Segoe UI", 12, "bold")).pack(side="left")
+        self.smart_hint = ctk.CTkLabel(
+            smart_left,
+            text=("On · 4-sides surround · turn off to use a recording" if self._recorded_attacks
+                  else "On · 4-sides surround · no saved recordings yet"),
+            text_color=MUTED, anchor="w", height=13, font=ctk.CTkFont("Segoe UI", 10))
+        self.smart_hint.pack(fill="x", padx=(28, 0), pady=(1, 0))
+        self.smart_on = tk.BooleanVar(value=True)
+        self.smart_switch = ctk.CTkSwitch(
+            smart_row, text="", variable=self.smart_on, width=44, height=20,
+            progress_color=ACCENT, command=lambda: self._smart_changed(),
+            state="normal" if self._recorded_attacks else "disabled")
+        self.smart_switch.pack(side="right")
 
-        # ---- options: one line each, details only while switched on -------------------------
+        self.rec_extra = ctk.CTkFrame(atk_card, fg_color="transparent")
+        rec_inner = ctk.CTkFrame(self.rec_extra, fg_color="transparent")
+        rec_inner.pack(fill="x", padx=12, pady=(0, 8))
+        ctk.CTkLabel(rec_inner, text="Recorded attack", text_color=TEXT, height=18,
+                     font=ctk.CTkFont("Segoe UI", 11, "bold")).pack(side="left", padx=(28, 8))
+        self.attack_var = tk.StringVar(value=saved_rec)
+        self._attack_menu = ctk.CTkOptionMenu(
+            rec_inner, values=rec_names, variable=self.attack_var, width=204, height=28,
+            corner_radius=8, fg_color="white", button_color="#e5e9ef",
+            button_hover_color="#d7dde5", text_color=TEXT, dropdown_fg_color="white",
+            dropdown_text_color=TEXT, dropdown_hover_color="#eef2f5",
+            font=ctk.CTkFont("Segoe UI", 11, "bold"), dropdown_font=ctk.CTkFont("Segoe UI", 11),
+            state="normal" if self._recorded_attacks else "disabled",
+        )
+        self._attack_menu.pack(side="right")
+
+        # Auto Donate (after each attack OR watch chat only without attacking)
+        donate_card = ctk.CTkFrame(left_col, fg_color=PANEL, corner_radius=12)
+        self._donate_card = donate_card
+        donate_card.pack(fill="x", pady=(8, 0))
+        donate_row = ctk.CTkFrame(donate_card, fg_color="transparent")
+        donate_row.pack(fill="x", padx=12, pady=(8, 4))
+        donate_left = ctk.CTkFrame(donate_row, fg_color="transparent")
+        donate_left.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        donate_top = ctk.CTkFrame(donate_left, fg_color="transparent")
+        donate_top.pack(fill="x")
+        ctk.CTkLabel(donate_top, text="Auto Donate", text_color=TEXT, anchor="w", height=18,
+                     font=ctk.CTkFont("Segoe UI", 12, "bold")).pack(side="left")
+        self.donate_hint = ctk.CTkLabel(
+            donate_left, text="", text_color=MUTED, anchor="w", height=13,
+            font=ctk.CTkFont("Segoe UI", 10))
+        self.donate_hint.pack(fill="x", pady=(1, 0))
+        self.donate_on = tk.BooleanVar(value=bool(config.get("auto_donate")))
+        ctk.CTkSwitch(
+            donate_row, text="", variable=self.donate_on, width=44, height=20,
+            progress_color=ACCENT, command=lambda: self._donate_changed(),
+        ).pack(side="right")
+        donate_mode_row = ctk.CTkFrame(donate_card, fg_color="transparent")
+        donate_mode_row.pack(fill="x", padx=12, pady=(0, 8))
+        ctk.CTkLabel(donate_mode_row, text="Mode", text_color=MUTED, height=18,
+                     font=ctk.CTkFont("Segoe UI", 11)).pack(side="left")
+        self._donate_labels = {
+            "after_attack": "After attack",
+            "when_full": "When full",
+            "watch_only": "Watch only",
+        }
+        self._donate_keys = {v: k for k, v in self._donate_labels.items()}
+        self.donate_mode = str(config.get("auto_donate_mode") or "after_attack")
+        if self.donate_mode not in self._donate_labels:
+            self.donate_mode = "after_attack"
+        self.donate_seg = ctk.CTkSegmentedButton(
+            donate_mode_row, values=["After attack", "When full", "Watch only"],
+            selected_color=ACCENT, selected_hover_color=ACCENT_HOVER,
+            font=ctk.CTkFont("Segoe UI", 10, "bold"), height=26,
+            command=self._donate_mode_changed,
+        )
+        self.donate_seg.set(self._donate_labels[self.donate_mode])
+        self.donate_seg.pack(side="right")
+        self._donate_changed()
+
+        # ---- right: battle rules, walls & auto-stop ---------------------------------------
         self.auto_end = tk.BooleanVar(value=bool(config.get("auto_end_enabled")))
-        line, extra, toggled_end = option("End battle at", self.auto_end, lambda: self._auto_end_changed(), parent=left_col)
-        ctk.CTkLabel(line, text="%", text_color=TEXT, font=ctk.CTkFont("Segoe UI", 13, "bold")).pack(
+        line, extra, toggled_end = option("flag", "End battle at", self.auto_end, lambda: self._auto_end_changed(), parent=right_col)
+        self._end_card = line.master
+        ctk.CTkLabel(line, text="%", text_color=TEXT, height=18, font=ctk.CTkFont("Segoe UI", 12, "bold")).pack(
             side="right", padx=(4, 0))
-        self.end_pct = entry_box(line, str(config.get("auto_end_percent") or 50), 56, 14)
+        self.end_pct = entry_box(line, str(config.get("auto_end_percent") or 50), 54, 13, height=26)
         self.end_pct.pack(side="right")
-        self.ne_label = ctk.CTkLabel(extra, text="Keep fighting if the base has", text_color=MUTED, anchor="w",
-                                     font=ctk.CTkFont("Segoe UI", 11))
-        self.ne_label.pack(fill="x", padx=10, pady=(4, 0))
+        self.ne_label = ctk.CTkLabel(extra, text="Keep fighting if base still has", text_color=MUTED, anchor="w", height=14,
+                                     font=ctk.CTkFont("Segoe UI", 10))
+        self.ne_label.pack(fill="x", padx=12, pady=(0, 4))
         inner = ctk.CTkFrame(extra, fg_color="transparent")
-        inner.pack(fill="x", padx=6, pady=(2, 4))
+        inner.pack(fill="x", padx=12, pady=(0, 7))
         self.no_end_entries = {}
         money_row(inner, [(0, "gold", "no_end_gold"), (1, "elixir", "no_end_elixir"), (2, "dark", "no_end_dark")],
-                  self.no_end_entries, 84)
+                  self.no_end_entries, 86)
         self._auto_end_changed()
 
         self.wall_on = tk.BooleanVar(value=bool(config.get("wall_upgrade_enabled")))
-        line, extra, toggled = option("Upgrade walls", self.wall_on, lambda: self._wall_changed())
+        line, extra, toggled = option("wall", "Upgrade walls", self.wall_on, lambda: self._wall_changed())
+        self._wall_card = line.master
         self.wall_mode = config.get("wall_mode") or "any"
         self.wall_seg = segmented(line, self.wall_mode, self._wall_mode_changed)
         self.wall_seg.pack(side="right")
-        ctk.CTkLabel(extra, text="when my loot is at least", text_color=MUTED, anchor="w",
-                     font=ctk.CTkFont("Segoe UI", 11)).pack(fill="x", padx=10, pady=(4, 0))
+        ctk.CTkLabel(extra, text="When my loot is at least", text_color=MUTED, anchor="w", height=14,
+                     font=ctk.CTkFont("Segoe UI", 10)).pack(fill="x", padx=12, pady=(0, 4))
         inner = ctk.CTkFrame(extra, fg_color="transparent")
-        inner.pack(fill="x", padx=6, pady=(2, 4))
+        inner.pack(fill="x", padx=12, pady=(0, 2))
         self.wall_entries = {}
         money_row(inner, [(0, "gold", "wall_min_gold"), (1, "elixir", "wall_min_elixir")], self.wall_entries, 130)
         self.wall_hint = ctk.CTkLabel(extra, text="", text_color=MUTED, height=12, anchor="w",
                                       font=ctk.CTkFont("Segoe UI", 10))
+        self.wall_hint.pack(fill="x", padx=12, pady=(0, 6))
         self._wall_changed()
 
+        stop_card = ctk.CTkFrame(right_col, fg_color=PANEL, corner_radius=12)
+        self._stop_card = stop_card
+        stop_card.pack(fill="x")
+        stop_head = ctk.CTkFrame(stop_card, fg_color="transparent")
+        stop_head.pack(fill="x", padx=12, pady=(5, 0))
+        sym_label(stop_head, "stop")
+        ctk.CTkLabel(stop_head, text="Auto-stop", text_color=TEXT, height=18,
+                     font=ctk.CTkFont("Segoe UI", 12, "bold")).pack(side="left")
+        self._kept_no_walls = bool(config.get("auto_stop_no_walls"))
+        self._had_wall_on = bool(self.wall_on.get())
+        self.stop_no_walls = tk.BooleanVar(value=self._kept_no_walls if self._had_wall_on else False)
+        self.sd_no_walls_box = ctk.CTkCheckBox(stop_head, text="When no walls left", variable=self.stop_no_walls,
+                                               fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=TEXT,
+                                               text_color_disabled=MUTED, font=ctk.CTkFont("Segoe UI", 11),
+                                               checkbox_width=15, checkbox_height=15, height=18,
+                                               command=self._no_walls_changed)
+        self.sd_no_walls_box.pack(side="right")
+
+        # Sub-section 1: At my loot
         self.auto_stop = tk.BooleanVar(value=bool(config.get("auto_stop_enabled")))
-        line, extra, toggled = option("Stop when my loot reaches", self.auto_stop, lambda: self._auto_stop_changed())
+        loot_row = ctk.CTkFrame(stop_card, fg_color="transparent")
+        self._stop_loot_row = loot_row
+        loot_row.pack(fill="x", padx=12, pady=(3, 2))
+        loot_extra = ctk.CTkFrame(stop_card, fg_color="transparent")
+        self._stop_loot_extra = loot_extra
+        loot_extra.pack(fill="x")
+        self._panels.append((self.auto_stop, loot_extra))
+
+        def _toggle_loot_stop():
+            self._auto_stop_changed()
+            self._sync_panels()
+
+        ctk.CTkSwitch(loot_row, text="", variable=self.auto_stop, width=42, height=20,
+                      progress_color=ACCENT, command=_toggle_loot_stop).pack(side="left")
+        ctk.CTkLabel(loot_row, text="At my loot", text_color=TEXT, height=20,
+                     font=ctk.CTkFont("Segoe UI", 12, "bold")).pack(side="left", padx=(6, 0))
         self.stop_mode = config.get("auto_stop_mode") or "any"
-        self.stop_seg = segmented(line, self.stop_mode, self._stop_mode_changed)
+        self.stop_seg = segmented(loot_row, self.stop_mode, self._stop_mode_changed)
         self.stop_seg.pack(side="right")
-        inner = ctk.CTkFrame(extra, fg_color="transparent")
-        inner.pack(fill="x", padx=6, pady=(5, 4))
+        inner = ctk.CTkFrame(loot_extra, fg_color="transparent")
+        inner.pack(fill="x", padx=12, pady=(1, 4))
         self.stop_entries = {}
         self.max_boxes = {}
         money_row(inner, [(0, "gold", "auto_stop_gold"), (1, "elixir", "auto_stop_elixir"),
-                          (2, "dark", "auto_stop_dark")], self.stop_entries, 84, self.max_boxes)
+                          (2, "dark", "auto_stop_dark")], self.stop_entries, 86, self.max_boxes)
         self._refresh_max()
-        self._auto_stop_changed()
 
+        self._stop_loot_sep = ctk.CTkFrame(stop_card, height=1, fg_color="#e6ebf1")
+        self._stop_loot_sep.pack(fill="x", padx=12)
+
+        # Sub-section 2: At timer (with optional wait-until-loot-full guard)
         self.sd_on = tk.BooleanVar(value=bool(config.get("auto_shutdown_enabled")))
-        line, extra, toggled = option("Stop after", self.sd_on, lambda: self._sd_changed())
-        self.sd_unit = ctk.CTkLabel(line, text="hours", text_color=TEXT, width=44, anchor="w",
-                                    font=ctk.CTkFont("Segoe UI", 13, "bold"))
+        timer_row = ctk.CTkFrame(stop_card, fg_color="transparent")
+        self._stop_timer_row = timer_row
+        timer_row.pack(fill="x", padx=12, pady=(4, 2))
+        timer_extra = ctk.CTkFrame(stop_card, fg_color="transparent")
+        timer_extra.pack(fill="x")
+        self._panels.append((self.sd_on, timer_extra))
+
+        def _toggle_timer_stop():
+            self._sd_changed()
+            self._sync_panels()
+
+        ctk.CTkSwitch(timer_row, text="", variable=self.sd_on, width=42, height=20,
+                      progress_color=ACCENT, command=_toggle_timer_stop).pack(side="left")
+        ctk.CTkLabel(timer_row, text="At timer", text_color=TEXT, height=20,
+                     font=ctk.CTkFont("Segoe UI", 12, "bold")).pack(side="left", padx=(6, 0))
+        self.sd_unit = ctk.CTkLabel(timer_row, text="hours", text_color=TEXT, width=40, height=18, anchor="w",
+                                    font=ctk.CTkFont("Segoe UI", 12, "bold"))
         self.sd_unit.pack(side="right", padx=(4, 0))
-        self.sd_hours = entry_box(line, config.get("auto_shutdown_text") or f"{float(config.get('auto_shutdown_hours') or 5):g}",
-                                  96, 14)
+        self.sd_hours = entry_box(timer_row, config.get("auto_shutdown_text") or f"{float(config.get('auto_shutdown_hours') or 5):g}",
+                                  88, 13, height=26)
         self.sd_hours.pack(side="right")
         self._stop_target = None        # a stop time set by hand (box / buttons); None = follow the hours box
         self._hours_shown = ""
-        trow = ctk.CTkFrame(extra, fg_color="transparent")
-        trow.pack(fill="x", padx=10, pady=(5, 0))
-        small = dict(width=44, height=26, corner_radius=8, fg_color="#e6eaee", hover_color="#dde2e7", text_color=TEXT,
-                     font=ctk.CTkFont("Segoe UI", 11, "bold"))
-        ctk.CTkLabel(trow, text="Stops at", text_color=MUTED, font=ctk.CTkFont("Segoe UI", 11)).pack(side="left", padx=(2, 6))
+        trow = ctk.CTkFrame(timer_extra, fg_color="transparent")
+        trow.pack(fill="x", padx=12, pady=(1, 0))
+        small = dict(width=42, height=24, corner_radius=7, fg_color="#e5e9ef", hover_color="#d7dde5", text_color=TEXT,
+                     font=ctk.CTkFont("Segoe UI", 10, "bold"))
+        ctk.CTkLabel(trow, text="At", text_color=MUTED, height=16,
+                     font=ctk.CTkFont("Segoe UI", 10, "bold")).pack(side="left", padx=(0, 6))
         for label, mins in (("-1h", -60), ("-10m", -10)):
             ctk.CTkButton(trow, text=label, command=lambda m=mins: self._nudge(m), **small).pack(side="left", padx=2)
-        self.sd_time = entry_box(trow, "", 92, 13)
+        self.sd_time = entry_box(trow, "", 88, 12, height=24)
         self.sd_time.configure(justify="center")
         self.sd_time.pack(side="left", padx=4)
         for label, mins in (("+10m", 10), ("+1h", 60)):
             ctk.CTkButton(trow, text=label, command=lambda m=mins: self._nudge(m), **small).pack(side="left", padx=2)
-        self.sd_hint = ctk.CTkLabel(extra, text="", text_color=ACCENT, anchor="w", font=ctk.CTkFont("Segoe UI", 11, "bold"))
-        self.sd_hint.pack(fill="x", padx=12, pady=(2, 0))
+        self.sd_hint = ctk.CTkLabel(timer_extra, text="", text_color=ACCENT, anchor="w", height=14,
+                                    font=ctk.CTkFont("Segoe UI", 10, "bold"))
+        self.sd_hint.pack(fill="x", padx=12, pady=(2, 1))
         self.sd_hours.bind("<KeyRelease>", self._hours_typed)
         self.sd_time.bind("<KeyRelease>", self._time_typed)
         self.sd_time.bind("<FocusOut>", lambda e: self._sd_hint())
-        self.sd_pc = tk.BooleanVar(value=bool(config.get("pc_off_on_stop") or config.get("auto_shutdown_pc")))
-        self.sd_pc_box = ctk.CTkCheckBox(extra, text="Turn off the PC when done (not on errors)", variable=self.sd_pc,
+        self.sd_full_loot = tk.BooleanVar(value=bool(config.get("auto_shutdown_full_loot")))
+        self.sd_full_box = ctk.CTkCheckBox(timer_extra, text="Wait until loot is full after timer",
+                                           variable=self.sd_full_loot, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                                           text_color=TEXT, font=ctk.CTkFont("Segoe UI", 11),
+                                           checkbox_width=15, checkbox_height=15, height=18)
+        self.sd_full_box.pack(anchor="w", padx=12, pady=(1, 4))
+
+        # Shared PC shutdown options on one compact row (available when At my loot, At timer, or both are on)
+        ctk.CTkFrame(stop_card, height=1, fg_color="#e6ebf1").pack(fill="x", padx=12)
+        pc_row = ctk.CTkFrame(stop_card, fg_color="transparent")
+        pc_row.pack(fill="x", padx=12, pady=(5, 7))
+        ctk.CTkLabel(pc_row, text="Turn off PC:", text_color=MUTED,
+                     font=ctk.CTkFont("Segoe UI", 11, "bold")).pack(side="left", padx=(0, 8))
+        self._kept_pc = bool(config.get("pc_off_on_stop") or config.get("auto_shutdown_pc"))
+        self._kept_err = bool(config.get("pc_off_on_error"))
+        self._had_any_stop = self._any_stop_enabled()
+        self.sd_pc = tk.BooleanVar(value=self._kept_pc if self._had_any_stop else False)
+        self.sd_pc_box = ctk.CTkCheckBox(pc_row, text="When done", variable=self.sd_pc,
                                          fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=TEXT,
-                                         font=ctk.CTkFont("Segoe UI", 12), checkbox_width=18, checkbox_height=18)
-        self.sd_pc_box.pack(anchor="w", padx=12, pady=(4, 2))
-        self.sd_err = tk.BooleanVar(value=bool(config.get("pc_off_on_error")))
-        self.sd_err_box = ctk.CTkCheckBox(extra, text="Turn off the PC if an error happens", variable=self.sd_err,
+                                         font=ctk.CTkFont("Segoe UI", 11), checkbox_width=15, checkbox_height=15,
+                                         height=18, width=104, command=self._pc_option_changed)
+        self.sd_pc_box.pack(side="left", padx=(0, 10))
+        self.sd_err = tk.BooleanVar(value=self._kept_err if self._had_any_stop else False)
+        self.sd_err_box = ctk.CTkCheckBox(pc_row, text="On error", variable=self.sd_err,
                                           fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=TEXT,
-                                          font=ctk.CTkFont("Segoe UI", 12), checkbox_width=18, checkbox_height=18)
-        self.sd_err_box.pack(anchor="w", padx=12, pady=(2, 6))
+                                          font=ctk.CTkFont("Segoe UI", 11), checkbox_width=15, checkbox_height=15,
+                                          height=18, width=90, command=self._pc_option_changed)
+        self.sd_err_box.pack(side="left")
+        self._auto_stop_changed()
         self._sd_changed()
+        self._sync_no_walls_box()
 
         # actions
         btns = ctk.CTkFrame(card, fg_color="transparent")
-        btns.pack(fill="x", padx=14, pady=(10, 12))
+        btns.pack(fill="x", padx=18, pady=(12, 14))
         self._btns = btns
-        ctk.CTkButton(btns, text="Cancel", width=100, height=36, corner_radius=10, fg_color="transparent",
-                      border_width=1, border_color="#d6dbe1", text_color=TEXT, hover_color="#eef2f5",
-                      font=ctk.CTkFont("Segoe UI", 13), command=self.destroy).pack(side="left", padx=4)
+        ctk.CTkButton(btns, text="Cancel", width=110, height=36, corner_radius=10, fg_color="transparent",
+                      border_width=1, border_color="#dde3ea", text_color=TEXT, hover_color="#eef2f5",
+                      font=ctk.CTkFont("Segoe UI", 13), command=self.dismiss).pack(side="left", padx=(0, 8))
         self.start_button = ctk.CTkButton(btns, text="▶  Start", height=36, corner_radius=10, fg_color=ACCENT,
                                           hover_color=ACCENT_HOVER, font=ctk.CTkFont("Segoe UI", 14, "bold"),
                                           command=self._start)
-        self.start_button.pack(side="left", fill="x", expand=True, padx=4)
+        self.start_button.pack(side="left", fill="x", expand=True)
 
         self._sync_panels()
+        self._sync_watch_only_ui()
         self._refresh_presets()
         last = config.get("start_preset")
         if last and last in presets.load():          # this bot opens with the preset it used last
             self._apply(presets.load()[last])
             self.preset_var.set(last)
+        # Always start with Smart Auto Deploy enabled whenever Play is opened.
+        self.smart_on.set(True)
+        self._smart_changed()
         self.bind("<Return>", lambda e: self._start())
-        self.bind("<Escape>", lambda e: self.destroy())
-        self.after(50, self._center)
+        self.bind("<Escape>", lambda e: self.dismiss())
+        if not hidden:
+            self.after(10, self._center)
+
+    def dismiss(self):
+        """Hide reusable StartDialog instantly so subsequent Play clicks take ~5 ms."""
+        job = getattr(self, "_sd_job", None)
+        if job:
+            try:
+                self.after_cancel(job)
+            except tk.TclError:
+                pass
+            self._sd_job = None
+        if getattr(self, "_reusable", False):
+            self.withdraw()
+        else:
+            self.destroy()
+
+    def reopen(self):
+        """Refresh dynamic state and show a pre-warmed StartDialog immediately."""
+        self.adb_mode.set(bool(config.get("adb_mode")))
+        self._input_mode_changed()
+        all_attacks = attacks.list_all()
+        self._recorded_attacks = {
+            f"{a['name']}  ({a['count']})": a["folder"]
+            for a in all_attacks if not smart_attack.is_smart_attack(a["folder"])
+        }
+        rec_names = list(self._recorded_attacks) or ["(no recordings)"]
+        saved_rec = next((n for n, f in self._recorded_attacks.items() if f == config.get("active_attack")), rec_names[0])
+        self._attack_menu.configure(values=rec_names, state="normal" if self._recorded_attacks else "disabled")
+        self.attack_var.set(saved_rec)
+        self.smart_switch.configure(state="normal" if self._recorded_attacks else "disabled")
+        self.smart_hint.configure(
+            text=("On · 4-sides surround · turn off to use a recording" if self._recorded_attacks
+                  else "On · 4-sides surround · no saved recordings yet")
+        )
+        self._refresh_presets()
+        last = config.get("start_preset")
+        if last and last in presets.load():
+            self._apply(presets.load()[last])
+            self.preset_var.set(last)
+        self.smart_on.set(True)
+        self._smart_changed()
+        self._sync_panels()
+        self._sync_watch_only_ui()
+        self.deiconify()
+        self.lift()
+        self.after(1, self._center)
 
     # ---------- window ----------
     def _fit_to_screen(self, recenter=False):
         self.update_idletasks()
+        if hasattr(self, "_body_wrap") and hasattr(self, "_body"):
+            bw = max(1, self._body.winfo_reqwidth())
+            bh = max(1, self._body.winfo_reqheight())
+            max_bh = max(240, self.winfo_screenheight() - 185)
+            self._body_wrap.configure(width=bw, height=min(bh, max_bh), scrollregion=(0, 0, bw, bh))
+            self.update_idletasks()
         screen_w, screen_h = self.winfo_screenwidth(), self.winfo_screenheight()
         w, h = self.winfo_reqwidth(), self.winfo_reqheight()
         if recenter:
@@ -451,7 +874,7 @@ class StartDialog(ctk.CTkToplevel):
         self.geometry(f"+{e.x_root - dx}+{e.y_root - dy}")
 
     # ---------- values ----------
-    def _add_hint(self, entry, size=11, below=None):
+    def _add_hint(self, entry, size=11, below=None, side=None):
         """Short form of the typed number (e.g. 1M), updated while typing: inside the box on the
         left, or under it when `below` (the box's parent) is given."""
         if below is None:
@@ -461,7 +884,10 @@ class StartDialog(ctk.CTkToplevel):
         else:
             hint = ctk.CTkLabel(below, text="", fg_color="transparent", text_color=ACCENT, height=14,
                                 font=ctk.CTkFont("Segoe UI", size, "bold"))
-            hint.pack(anchor="e", padx=4)
+            if side:
+                hint.pack(side=side, padx=(2, 0))
+            else:
+                hint.pack(anchor="e", padx=4)
         hint.bind("<Button-1>", lambda e: entry.focus_set())
 
         def update(*_):
@@ -483,22 +909,72 @@ class StartDialog(ctk.CTkToplevel):
         self.hint.configure(text=MODE_HINT[self.mode.get()])
 
     def _input_mode_changed(self):
-        rows = launcher.list_instances()
+        rows = launcher.cached_instances()
         current = next((row for row in rows if row["serial"] == config.get("device")), None)
         sole = launcher.sole_running_instance(rows)
         target = current.get("name") if current else config.get("device")
-        selected = (f" · {target} · auto" if sole and sole["serial"] == config.get("device")
-                    else f" · {target}" if target else "")
-        self.input_hint.configure(text=(("On · can run in the background" if self.adb_mode.get()
-                                         else "Off · uses the visible screen and physical mouse") + selected))
+        selected = (f"{target} (auto)" if sole and sole["serial"] == config.get("device")
+                    else target or "")
+        if self.adb_mode.get():
+            text = f"On · {selected} runs in background" if selected else "On · LDPlayer can stay minimized"
+        else:
+            text = f"Off · uses visible {selected} screen & mouse" if selected else "Off · uses visible screen & mouse"
+        self.input_hint.configure(text=text)
+
+    def _donate_mode_changed(self, value):
+        self.donate_mode = self._donate_keys.get(value, "after_attack")
+        self._donate_changed()
+
+    def _donate_changed(self):
+        on = bool(self.donate_on.get())
+        self.donate_seg.configure(state="normal" if on else "disabled")
+        if not on:
+            self.donate_hint.configure(text="Off · Elixir / Dark Elixir only (never 1-Gem)")
+        elif self.donate_mode == "watch_only":
+            self.donate_hint.configure(text="Watch Clan Chat only & donate (no attacks)")
+        elif self.donate_mode == "when_full":
+            self.donate_hint.configure(text="Farm until loot is full, then watch chat & donate")
+        else:
+            self.donate_hint.configure(text="Donates open clan requests after each attack")
+        self._sync_watch_only_ui()
+
+    def _sync_watch_only_ui(self):
+        if not hasattr(self, "_stop_timer_row"):
+            return
+        watch_only = bool(self.donate_on.get()) and self.donate_mode == "watch_only"
+        if watch_only:
+            for w in (self._loot_card, self._atk_card, self._end_card, self._wall_card,
+                      self.sd_no_walls_box, self._stop_loot_row, self._stop_loot_extra, self._stop_loot_sep):
+                w.pack_forget()
+            self._donate_card.pack(fill="x", pady=(0, 0))
+        else:
+            if not self._loot_card.winfo_manager():
+                self._loot_card.pack(fill="x", pady=(0, 8), before=self._donate_card)
+            if not self._atk_card.winfo_manager():
+                self._atk_card.pack(fill="x", before=self._donate_card)
+            self._donate_card.pack(fill="x", pady=(8, 0))
+            if not self._end_card.winfo_manager():
+                self._end_card.pack(fill="x", pady=(0, 8), before=self._stop_card)
+            if not self._wall_card.winfo_manager():
+                self._wall_card.pack(fill="x", pady=(0, 8), before=self._stop_card)
+            if not self.sd_no_walls_box.winfo_manager():
+                self.sd_no_walls_box.pack(side="right")
+            if not self._stop_loot_row.winfo_manager():
+                self._stop_loot_row.pack(fill="x", padx=12, pady=(3, 2), before=self._stop_timer_row)
+            if not self._stop_loot_extra.winfo_manager():
+                self._stop_loot_extra.pack(fill="x", before=self._stop_timer_row)
+            if not self._stop_loot_sep.winfo_manager():
+                self._stop_loot_sep.pack(fill="x", padx=12, before=self._stop_timer_row)
+            self._sync_panels()
 
     def _auto_end_changed(self):
         on = bool(self.auto_end.get())
-        self.end_pct.configure(state="normal" if on else "disabled", text_color=TEXT if on else MUTED)
+        bg = "white" if on else "#f1f5f9"
+        self.end_pct.configure(state="normal" if on else "disabled", fg_color=bg, text_color=TEXT if on else MUTED)
         if hasattr(self, "no_end_entries"):
             self.ne_label.configure(text_color=TEXT if on else MUTED)
             for _, e in self.no_end_entries.values():
-                e.configure(state="normal" if on else "disabled", text_color=TEXT if on else MUTED)
+                e.configure(state="normal" if on else "disabled", fg_color=bg, text_color=TEXT if on else MUTED)
                 e._hint_update()
 
     def _wall_mode_changed(self, label):
@@ -507,11 +983,13 @@ class StartDialog(ctk.CTkToplevel):
 
     def _wall_changed(self):
         on = bool(self.wall_on.get())
+        bg = "white" if on else "#f1f5f9"
         for _, e in self.wall_entries.values():
-            e.configure(state="normal" if on else "disabled", text_color=TEXT if on else MUTED)
+            e.configure(state="normal" if on else "disabled", fg_color=bg, text_color=TEXT if on else MUTED)
             e._hint_update()
         self.wall_seg.configure(state="normal" if on else "disabled")
         self.wall_hint.configure(text=WALL_HINT[self.wall_mode] if on else "")
+        self._sync_no_walls_box()
 
     def _stop_info(self):
         """(hours from now, stop datetime, is_clock) for what the window says now, or None."""
@@ -576,18 +1054,65 @@ class StartDialog(ctk.CTkToplevel):
                 self.sd_unit.configure(text="hours")
             if not self.sd_on.get():                              # a switched-off box stays greyed out
                 for w in (self.sd_hours, self.sd_time):
-                    w.configure(state="disabled", text_color=MUTED)
+                    w.configure(state="disabled", fg_color="#f1f5f9", text_color=MUTED)
             self._sd_job = self.after(20000, self._sd_hint)
         except tk.TclError:
             pass
 
+    def _any_stop_enabled(self):
+        no_walls = bool(self.wall_on.get() and hasattr(self, "stop_no_walls") and self.stop_no_walls.get())
+        return bool(self.auto_stop.get() or self.sd_on.get() or no_walls)
+
+    def _no_walls_changed(self):
+        if self.wall_on.get():
+            self._kept_no_walls = bool(self.stop_no_walls.get())
+        self._sync_shutdown_boxes()
+
+    def _sync_no_walls_box(self):
+        if not hasattr(self, "sd_no_walls_box"):
+            return
+        wall_on = bool(self.wall_on.get())
+        had = getattr(self, "_had_wall_on", wall_on)
+        self._had_wall_on = wall_on
+        if not wall_on:
+            self.stop_no_walls.set(False)
+        elif not had:
+            self.stop_no_walls.set(bool(getattr(self, "_kept_no_walls", False)))
+        self.sd_no_walls_box.configure(state="normal" if wall_on else "disabled")
+        self._sync_shutdown_boxes()
+
+    def _pc_option_changed(self):
+        if self._any_stop_enabled():
+            self._kept_pc = bool(self.sd_pc.get())
+            self._kept_err = bool(self.sd_err.get())
+
+    def _sync_shutdown_boxes(self):
+        """Allow PC shutdown toggles whenever any Auto-stop condition is enabled; clear ticks when none are on."""
+        any_stop = self._any_stop_enabled()
+        had = getattr(self, "_had_any_stop", any_stop)
+        self._had_any_stop = any_stop
+        state = "normal" if any_stop else "disabled"
+        if not any_stop:
+            self.sd_pc.set(False)
+            self.sd_err.set(False)
+        elif not had:
+            self.sd_pc.set(bool(getattr(self, "_kept_pc", False)))
+            self.sd_err.set(bool(getattr(self, "_kept_err", False)))
+        if hasattr(self, "sd_pc_box"):
+            self.sd_pc_box.configure(state=state)
+        if hasattr(self, "sd_err_box"):
+            self.sd_err_box.configure(state=state)
+
     def _sd_changed(self):
         on = bool(self.sd_on.get())
+        bg = "white" if on else "#f1f5f9"
+        for w in (self.sd_hours, self.sd_time):
+            w.configure(state="normal", fg_color=bg)
         self._sd_hint()
         for w in (self.sd_hours, self.sd_time):
-            w.configure(state="normal" if on else "disabled", text_color=TEXT if on else MUTED)
-        self.sd_pc_box.configure(state="normal" if on else "disabled")
-        self.sd_err_box.configure(state="normal" if on else "disabled")
+            w.configure(state="normal" if on else "disabled", fg_color=bg, text_color=TEXT if on else MUTED)
+        self.sd_full_box.configure(state="normal" if on else "disabled")
+        self._sync_shutdown_boxes()
 
     def _stop_mode_changed(self, label):
         self.stop_mode = next(k for k, v in MODES.items() if v == label)
@@ -623,11 +1148,13 @@ class StartDialog(ctk.CTkToplevel):
         on = bool(self.auto_stop.get())
         for key, (_cfg, e) in self.stop_entries.items():
             live = on and not self.max_boxes[key][0].get()
-            e.configure(state="normal" if live else "disabled", text_color=TEXT if live else MUTED)
+            e.configure(state="normal" if live else "disabled", fg_color="white" if live else "#f1f5f9",
+                        text_color=TEXT if live else MUTED)
             e._hint_update()
         self.stop_seg.configure(state="normal" if on else "disabled")
         for _var, box in getattr(self, "max_boxes", {}).values():
             box.configure(state="normal" if on else "disabled")
+        self._sync_shutdown_boxes()
 
     # ---------- presets ----------
     def _refresh_presets(self):
@@ -637,18 +1164,36 @@ class StartDialog(ctk.CTkToplevel):
         actions = [PRESET_NEW] + ([PRESET_SAVE, PRESET_DELETE] if chosen else [])
         self.preset_menu.configure(values=names + actions)
 
+    def _chosen_attack(self):
+        if self.smart_on.get() or not self._recorded_attacks:
+            return smart_attack.SMART_SURROUND
+        return self._recorded_attacks.get(self.attack_var.get())
+
+    def _smart_changed(self):
+        on = bool(self.smart_on.get())
+        if on:
+            hint = ("On · 4-sides surround · turn off to use a recording" if self._recorded_attacks
+                    else "On · 4-sides surround · no saved recordings yet")
+        else:
+            hint = "Off · using your recorded attack below"
+        self.smart_hint.configure(text=hint)
+        self._sync_panels()
+
     def _snapshot(self):
         """Everything the window shows now, as settings (the 'turn off the PC' tick is left out on purpose)."""
         v = {key: _parse(e.get()) for key, e in self.entries.items()}
         parsed = self._stop_info()
         hours = max(0.1, parsed[0]) if parsed else 5.0
-        v.update(auto_shutdown_text=self._stop_text(), loot_mode=self.mode.get(), active_attack=self._attacks.get(self.attack_var.get()),
-                 event_extra_troops_enabled=bool(self.event_troops.get()),
+        v.update(auto_shutdown_text=self._stop_text(), loot_mode=self.mode.get(), active_attack=self._chosen_attack(),
+                 event_extra_troops_enabled=False,
+                 auto_donate=bool(self.donate_on.get()), auto_donate_mode=self.donate_mode,
                  auto_end_enabled=bool(self.auto_end.get()),
                  auto_end_percent=min(100, max(1, _parse(self.end_pct.get()) or 50)),
                  wall_upgrade_enabled=bool(self.wall_on.get()), wall_mode=self.wall_mode,
+                 auto_stop_no_walls=bool(self.stop_no_walls.get() if self.wall_on.get() else self._kept_no_walls),
                  auto_stop_enabled=bool(self.auto_stop.get()), auto_stop_mode=self.stop_mode,
-                 auto_shutdown_enabled=bool(self.sd_on.get()), auto_shutdown_hours=hours)
+                 auto_shutdown_enabled=bool(self.sd_on.get()), auto_shutdown_hours=hours,
+                 auto_shutdown_full_loot=bool(self.sd_full_loot.get()))
         for store in (self.no_end_entries, self.wall_entries):
             v.update({cfg: _parse(e.get()) for cfg, e in store.values()})
         v.update({cfg: self._stop_kept(key) for key, (cfg, e) in self.stop_entries.items()})
@@ -666,7 +1211,7 @@ class StartDialog(ctk.CTkToplevel):
     def _put_money(self, entry, value):
         self._put(entry, _money_text(value))
 
-    def _apply(self, v):
+    def _apply(self, v, apply_attack=False):
         """Fill the window with a preset (missing values stay as they are)."""
         for key, e in self.entries.items():
             if key in v:
@@ -674,11 +1219,19 @@ class StartDialog(ctk.CTkToplevel):
         if v.get("loot_mode") in MODES:
             self.mode.set(v["loot_mode"])
             self.mode_seg.set(MODES[v["loot_mode"]])
-        name = next((n for n, f in self._attacks.items() if f == v.get("active_attack")), None)
+        name = next((n for n, f in self._recorded_attacks.items() if f == v.get("active_attack")), None)
         if name:
             self.attack_var.set(name)
-        if "event_extra_troops_enabled" in v:
-            self.event_troops.set(bool(v["event_extra_troops_enabled"]))
+        if apply_attack and "active_attack" in v:
+            use_smart = smart_attack.is_smart_attack(v.get("active_attack")) or not self._recorded_attacks
+            self.smart_on.set(use_smart)
+            self._smart_changed()
+        if "auto_donate" in v:
+            self.donate_on.set(bool(v["auto_donate"]))
+        if v.get("auto_donate_mode") in self._donate_labels:
+            self.donate_mode = v["auto_donate_mode"]
+            self.donate_seg.set(self._donate_labels[self.donate_mode])
+        self._donate_changed()
         if "auto_end_enabled" in v:
             self.auto_end.set(bool(v["auto_end_enabled"]))
         if "auto_end_percent" in v:
@@ -696,6 +1249,11 @@ class StartDialog(ctk.CTkToplevel):
             if cfg in v:
                 self._put_money(e, v[cfg])
         self._wall_changed()
+        if "auto_stop_no_walls" in v:
+            self._kept_no_walls = bool(v["auto_stop_no_walls"])
+            self.stop_no_walls.set(self._kept_no_walls if self.wall_on.get() else False)
+            self._had_wall_on = bool(self.wall_on.get())
+            self._sync_no_walls_box()
         if "auto_stop_enabled" in v:
             self.auto_stop.set(bool(v["auto_stop_enabled"]))
         if v.get("auto_stop_mode") in MODES:
@@ -712,6 +1270,8 @@ class StartDialog(ctk.CTkToplevel):
         self._auto_stop_changed()
         if "auto_shutdown_enabled" in v:
             self.sd_on.set(bool(v["auto_shutdown_enabled"]))
+        if "auto_shutdown_full_loot" in v:
+            self.sd_full_loot.set(bool(v["auto_shutdown_full_loot"]))
         if v.get("auto_shutdown_text"):
             self._stop_target = None
             self._put(self.sd_hours, v["auto_shutdown_text"])
@@ -722,9 +1282,13 @@ class StartDialog(ctk.CTkToplevel):
 
     def _sync_panels(self):
         """Show the details of every switch that is on, fold away the others (the window follows the size)."""
+        if not self.smart_on.get() and self._recorded_attacks:
+            self.rec_extra.pack(fill="x")
+        else:
+            self.rec_extra.pack_forget()
         for var, extra in self._panels:
             if var.get():
-                extra.pack(fill="x", pady=(6, 0))
+                extra.pack(fill="x")
             else:
                 extra.pack_forget()
         if self.winfo_viewable():
@@ -755,14 +1319,14 @@ class StartDialog(ctk.CTkToplevel):
             self._refresh_presets()
             return
         else:
-            self._apply(presets.load().get(value, {}))
+            self._apply(presets.load().get(value, {}), apply_attack=True)
         config.update(start_preset=value)
         self.preset_var.set(value)
         self._refresh_presets()
 
     def _confirm(self, text):
         """Yes / No on top of everything (this window is always on top, a normal box would hide behind it)."""
-        return ctypes.windll.user32.MessageBoxW(None, text, "Macroribai", 0x4 | 0x20 | 0x40000 | 0x10000) == 6
+        return ctypes.windll.user32.MessageBoxW(None, text, "Macrorivai", 0x4 | 0x20 | 0x40000 | 0x10000) == 6
 
     def _ask_name(self):
         """A small name box over this window. Returns the name, or None when cancelled."""
@@ -803,12 +1367,9 @@ class StartDialog(ctk.CTkToplevel):
         return result["name"]
 
     def _start(self):
-        current = config.get("start_preset")
-        if current and current in presets.load():        # Start also saves the changes into the chosen preset
-            presets.save(current, self._snapshot())
         mins = {key: _parse(e.get()) for key, e in self.entries.items()}
         mode = self.mode.get()
-        attack = self._attacks.get(self.attack_var.get())
+        attack = self._chosen_attack()
         pct = min(100, max(1, _parse(self.end_pct.get()) or 50))
         enabled = bool(self.auto_end.get())
         stop_vals = {key: _parse(e.get()) for key, (cfg, e) in self.stop_entries.items()}
@@ -818,10 +1379,16 @@ class StartDialog(ctk.CTkToplevel):
         hours = max(0.1, parsed[0]) if parsed else 5.0
         config.update(auto_shutdown_text=self._stop_text())
         config.update(**{f"auto_stop_full_{k}": v for k, v in max_flags.items()})
+        no_walls_stop = bool(self.wall_on.get() and self.stop_no_walls.get())
+        any_stop = bool(self.auto_stop.get()) or bool(self.sd_on.get()) or no_walls_stop
+        wait_full_loot = bool(self.sd_full_loot.get())
         config.update(auto_shutdown_enabled=bool(self.sd_on.get()), auto_shutdown_hours=hours,
-                      auto_shutdown_pc=bool(self.sd_pc.get()), pc_off_on_stop=bool(self.sd_pc.get()) and bool(self.sd_on.get()),
-                      pc_off_on_error=bool(self.sd_err.get()) and bool(self.sd_on.get()))
-        shutdown = (hours, bool(self.sd_pc.get())) if self.sd_on.get() else None
+                      auto_shutdown_full_loot=wait_full_loot,
+                      auto_stop_no_walls=no_walls_stop,
+                      auto_shutdown_pc=bool(self.sd_pc.get()),
+                      pc_off_on_stop=bool(self.sd_pc.get()) and any_stop,
+                      pc_off_on_error=bool(self.sd_err.get()) and any_stop)
+        shutdown = (hours, bool(self.sd_pc.get()), wait_full_loot) if self.sd_on.get() else None
         no_end = {k: _parse(e.get()) for k, (cfg, e) in self.no_end_entries.items()}
         config.update(**{cfg: no_end[k] for k, (cfg, e) in self.no_end_entries.items()})
         wall_vals = {res: _parse(e.get()) for res, (cfg, e) in self.wall_entries.items()}
@@ -829,13 +1396,14 @@ class StartDialog(ctk.CTkToplevel):
         config.update(wall_upgrade_enabled=bool(self.wall_on.get()), wall_min_gold=wall_vals["gold"],
                       wall_min_elixir=wall_vals["elixir"], wall_mode=self.wall_mode)
         config.update(loot_mode=mode, active_attack=attack, auto_end_enabled=enabled, auto_end_percent=pct,
-                      event_extra_troops_enabled=bool(self.event_troops.get()),
+                      event_extra_troops_enabled=False,
+                      auto_donate=bool(self.donate_on.get()), auto_donate_mode=self.donate_mode,
                       auto_stop_enabled=bool(self.auto_stop.get()), auto_stop_mode=self.stop_mode,
                       **{cfg: self._stop_kept(key) for key, (cfg, e) in self.stop_entries.items()}, **mins)
-        self.destroy()
+        self.dismiss()
         self.on_start(bool(self.adb_mode.get()),
                       {"gold": mins["min_gold"], "elixir": mins["min_elixir"], "dark": mins["min_dark"]},
                       mode, attack, pct if enabled else None, (stop_vals, self.stop_mode, max_flags) if stop_on else None,
                       dict(wall_vals, mode=self.wall_mode) if wall_on else None,
                       no_end if enabled and any(no_end.values()) else None,
-                      shutdown, bool(self.event_troops.get()))
+                      shutdown, False)

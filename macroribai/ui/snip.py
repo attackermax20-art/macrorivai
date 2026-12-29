@@ -1,4 +1,5 @@
 """Snipping overlay: freezes the screen, user drags a box inside the game area."""
+import ctypes
 import time
 import tkinter as tk
 
@@ -9,6 +10,31 @@ from .overlay import GameOnly
 GREEN = "#00e05a"
 
 
+def _virtual_desktop():
+    """Return virtual screen (vx, vy, vw, vh) across all monitors."""
+    try:
+        u = ctypes.windll.user32
+        vx = int(u.GetSystemMetrics(76) or 0)
+        vy = int(u.GetSystemMetrics(77) or 0)
+        vw = int(u.GetSystemMetrics(78) or 0)
+        vh = int(u.GetSystemMetrics(79) or 0)
+        return vx, vy, vw, vh
+    except Exception:
+        return 0, 0, 0, 0
+
+
+def _grab_all_screens():
+    """Capture all connected displays as one virtual-desktop image paired with (vx, vy)."""
+    vx, vy, vw, vh = _virtual_desktop()
+    try:
+        shot = ImageGrab.grab(all_screens=True)
+    except TypeError:
+        shot = ImageGrab.grab()
+        vx, vy = 0, 0
+    sw, sh = shot.size
+    return shot, vx, vy, (sw if vw <= 0 else sw), (sh if vh <= 0 else sh)
+
+
 class SnipOverlay(tk.Toplevel):
     def __init__(self, master, game_region, on_done, on_close=None):
         """on_done(pil_image, (x1, y1, x2, y2)) with screen px, clamped to the game area.
@@ -17,12 +43,11 @@ class SnipOverlay(tk.Toplevel):
         self.on_done = on_done
         self.on_close = on_close
         self.region = game_region
-        self.shot = ImageGrab.grab()  # caller hides our own windows first
-        sw, sh = self.shot.size
+        self.shot, self._vx, self._vy, sw, sh = _grab_all_screens()  # caller hides our own windows first
 
         self.overrideredirect(True)
         self.attributes("-topmost", True)
-        self.geometry(f"{sw}x{sh}+0+0")
+        self.geometry(f"{sw}x{sh}+{self._vx}+{self._vy}")
         dim = ImageEnhance.Brightness(self.shot).enhance(0.45)
         self._bg = ImageTk.PhotoImage(dim)
 
@@ -30,8 +55,9 @@ class SnipOverlay(tk.Toplevel):
         c.pack()
         c.create_image(0, 0, image=self._bg, anchor="nw")
         gx, gy, gw, gh = game_region
-        c.create_rectangle(gx, gy, gx + gw, gy + gh, outline=GREEN, width=2, dash=(6, 4))
-        c.create_text(sw // 2, 30, fill="white", font=("Segoe UI", 13, "bold"),
+        rgx, rgy = gx - self._vx, gy - self._vy
+        c.create_rectangle(rgx, rgy, rgx + gw, rgy + gh, outline=GREEN, width=2, dash=(6, 4))
+        c.create_text(rgx + gw // 2, max(30, rgy - 20), fill="white", font=("Segoe UI", 13, "bold"),
                       text="Drag over the area to snip (inside the green area) · Esc = cancel")
         self.start = None
         self.sel = None
@@ -43,7 +69,8 @@ class SnipOverlay(tk.Toplevel):
 
     def _clamp(self, x, y):
         gx, gy, gw, gh = self.region
-        return min(max(x, gx), gx + gw), min(max(y, gy), gy + gh)
+        rgx, rgy = gx - self._vx, gy - self._vy
+        return min(max(x, rgx), rgx + gw), min(max(y, rgy), rgy + gh)
 
     def _press(self, e):
         self.start = self._clamp(e.x, e.y)
@@ -71,7 +98,8 @@ class SnipOverlay(tk.Toplevel):
             self.c.delete("sel")
             return
         img = self.shot.crop(self.sel)
-        box = self.sel
+        lx, ty, rx, by = self.sel
+        box = (lx + self._vx, ty + self._vy, rx + self._vx, by + self._vy)
         self.destroy()
         self.on_done(img, box)
 
@@ -91,20 +119,21 @@ class PointOverlay(tk.Toplevel):
         self.on_done = on_done
         self.on_close = on_close
         self.region = game_region
-        self.shot = ImageGrab.grab()  # caller hides our own windows first
-        sw, sh = self.shot.size
+        self.shot, self._vx, self._vy, sw, sh = _grab_all_screens()  # caller hides our own windows first
 
         self.overrideredirect(True)
         self.attributes("-topmost", True)
-        self.geometry(f"{sw}x{sh}+0+0")
+        self.geometry(f"{sw}x{sh}+{self._vx}+{self._vy}")
         self._img = ImageTk.PhotoImage(self.shot)
         c = self.c = tk.Canvas(self, width=sw, height=sh, highlightthickness=0, cursor="tcross")
         c.pack()
         c.create_image(0, 0, image=self._img, anchor="nw")
         gx, gy, gw, gh = game_region
-        c.create_rectangle(gx, gy, gx + gw, gy + gh, outline=GREEN, width=2, dash=(6, 4))
-        c.create_rectangle(sw // 2 - 330, 12, sw // 2 + 330, 48, fill="#1e1e1e", outline="")
-        c.create_text(sw // 2, 30, fill="white", font=("Segoe UI", 12, "bold"),
+        rgx, rgy = gx - self._vx, gy - self._vy
+        c.create_rectangle(rgx, rgy, rgx + gw, rgy + gh, outline=GREEN, width=2, dash=(6, 4))
+        cx = rgx + gw // 2
+        c.create_rectangle(cx - 330, 12, cx + 330, 48, fill="#1e1e1e", outline="")
+        c.create_text(cx, 30, fill="white", font=("Segoe UI", 12, "bold"),
                       text="Click the exact spot to save (inside the green area) · Esc = cancel")
         c.bind("<Motion>", self._move)
         c.bind("<ButtonRelease-1>", self._click)
@@ -113,7 +142,8 @@ class PointOverlay(tk.Toplevel):
 
     def _inside(self, x, y):
         gx, gy, gw, gh = self.region
-        return gx <= x <= gx + gw and gy <= y <= gy + gh
+        rgx, rgy = gx - self._vx, gy - self._vy
+        return rgx <= x <= rgx + gw and rgy <= y <= rgy + gh
 
     def _move(self, e):
         c = self.c
@@ -121,12 +151,13 @@ class PointOverlay(tk.Toplevel):
         if not self._inside(e.x, e.y):
             return
         gx, gy, gw, gh = self.region
+        rgx, rgy = gx - self._vx, gy - self._vy
         col = GREEN
         c.create_line(e.x - 14, e.y, e.x - 3, e.y, fill=col, width=2, tags="cross")
         c.create_line(e.x + 3, e.y, e.x + 14, e.y, fill=col, width=2, tags="cross")
         c.create_line(e.x, e.y - 14, e.x, e.y - 3, fill=col, width=2, tags="cross")
         c.create_line(e.x, e.y + 3, e.x, e.y + 14, fill=col, width=2, tags="cross")
-        txt = f"x {(e.x - gx) / gw:.3f}  y {(e.y - gy) / gh:.3f}"
+        txt = f"x {(e.x - rgx) / gw:.3f}  y {(e.y - rgy) / gh:.3f}"
         c.create_rectangle(e.x + 16, e.y + 14, e.x + 136, e.y + 34, fill="#1e1e1e", outline="", tags="cross")
         c.create_text(e.x + 22, e.y + 24, anchor="w", text=txt, fill=GREEN,
                       font=("Consolas", 10, "bold"), tags="cross")
@@ -136,7 +167,7 @@ class PointOverlay(tk.Toplevel):
             return
         r = 30
         thumb = self.shot.crop((e.x - r, e.y - r, e.x + r, e.y + r))
-        x, y = e.x, e.y
+        x, y = e.x + self._vx, e.y + self._vy
         self.destroy()
         self.on_done(x, y, thumb)
 
@@ -156,19 +187,20 @@ class PathOverlay(tk.Toplevel):
         self.on_done = on_done
         self.on_close = on_close
         self.region = game_region
-        self.shot = ImageGrab.grab()
-        sw, sh = self.shot.size
+        self.shot, self._vx, self._vy, sw, sh = _grab_all_screens()
         self.overrideredirect(True)
         self.attributes("-topmost", True)
-        self.geometry(f"{sw}x{sh}+0+0")
+        self.geometry(f"{sw}x{sh}+{self._vx}+{self._vy}")
         self._img = ImageTk.PhotoImage(self.shot)
         c = self.c = tk.Canvas(self, width=sw, height=sh, highlightthickness=0, cursor="tcross")
         c.pack()
         c.create_image(0, 0, image=self._img, anchor="nw")
         gx, gy, gw, gh = game_region
-        c.create_rectangle(gx, gy, gx + gw, gy + gh, outline=GREEN, width=2, dash=(6, 4))
-        c.create_rectangle(sw // 2 - 330, 12, sw // 2 + 330, 48, fill="#1e1e1e", outline="")
-        c.create_text(sw // 2, 30, fill="white", font=("Segoe UI", 12, "bold"),
+        rgx, rgy = gx - self._vx, gy - self._vy
+        c.create_rectangle(rgx, rgy, rgx + gw, rgy + gh, outline=GREEN, width=2, dash=(6, 4))
+        cx = rgx + gw // 2
+        c.create_rectangle(cx - 330, 12, cx + 330, 48, fill="#1e1e1e", outline="")
+        c.create_text(cx, 30, fill="white", font=("Segoe UI", 12, "bold"),
                       text="Drag the path where troops should be laid down · Esc = cancel")
         self.pts = []
         c.bind("<ButtonPress-1>", self._press)
@@ -179,7 +211,8 @@ class PathOverlay(tk.Toplevel):
 
     def _clamp(self, x, y):
         gx, gy, gw, gh = self.region
-        return min(max(x, gx), gx + gw), min(max(y, gy), gy + gh)
+        rgx, rgy = gx - self._vx, gy - self._vy
+        return min(max(x, rgx), rgx + gw), min(max(y, rgy), rgy + gh)
 
     def _press(self, e):
         self.pts = [self._clamp(e.x, e.y)]
@@ -197,7 +230,7 @@ class PathOverlay(tk.Toplevel):
         if len(self.pts) < 2:
             self.pts = []
             return
-        pts = self.pts
+        pts = [(x + self._vx, y + self._vy) for x, y in self.pts]
         self.destroy()
         self.on_done(pts)
 
@@ -217,25 +250,31 @@ class MultiPointOverlay(tk.Toplevel):
         self.on_close = on_close
         self.region = game_region
         self.points = []
-        self.shot = ImageGrab.grab()
-        sw, sh = self.shot.size
+        self.shot, self._vx, self._vy, sw, sh = _grab_all_screens()
         self.overrideredirect(True)
         self.attributes("-topmost", True)
-        self.geometry(f"{sw}x{sh}+0+0")
+        self.geometry(f"{sw}x{sh}+{self._vx}+{self._vy}")
         self._img = ImageTk.PhotoImage(self.shot)
         self.c = tk.Canvas(self, width=sw, height=sh, highlightthickness=0, cursor="crosshair")
         self.c.pack()
         self.c.create_image(0, 0, image=self._img, anchor="nw")
         gx, gy, gw, gh = game_region
-        self.c.create_rectangle(gx, gy, gx + gw, gy + gh, outline=GREEN, width=2, dash=(6, 4))
+        rgx, rgy = gx - self._vx, gy - self._vy
+        self.c.create_rectangle(rgx, rgy, rgx + gw, rgy + gh, outline=GREEN, width=2, dash=(6, 4))
         self.c.bind("<Button-1>", self._add)
         self.c.bind("<Button-3>", lambda _e: self._undo())
+        if getattr(self, "_game_frame", None) is not None and gw > 0 and gh > 0:
+            pasted = self._game_frame if self._game_frame.size == (gw, gh) else self._game_frame.resize((gw, gh))
+            self.shot.paste(pasted, (rgx, rgy))
+            self._img = ImageTk.PhotoImage(self.shot)
+            self.c.create_image(0, 0, image=self._img, anchor="nw")
+            self.c.create_rectangle(rgx, rgy, rgx + gw, rgy + gh, outline=GREEN, width=2, dash=(6, 4))
 
         bar = tk.Frame(self, bg="#1e1e1e", padx=8, pady=6)
         bar.place(relx=0.5, y=10, anchor="n")
-        tk.Label(bar, text="Click many deploy spots · right-click/Backspace = undo",
+        tk.Label(bar, text=getattr(self, "_banner", None) or "Click many deploy spots · right-click/Backspace = undo",
                  bg="#1e1e1e", fg="white", font=("Segoe UI", 11, "bold")).pack(side="left", padx=(0, 10))
-        tk.Button(bar, text="Save points", bg=GREEN, fg="black", command=self._save).pack(side="left", padx=2)
+        tk.Button(bar, text=getattr(self, "_save_label", "Save points"), bg=GREEN, fg="black", command=self._save).pack(side="left", padx=2)
         tk.Button(bar, text="Undo", command=self._undo).pack(side="left", padx=2)
         tk.Button(bar, text="Cancel", command=self.destroy).pack(side="left", padx=2)
         self.bind("<Return>", lambda _e: self._save())
@@ -245,7 +284,8 @@ class MultiPointOverlay(tk.Toplevel):
 
     def _inside(self, x, y):
         gx, gy, gw, gh = self.region
-        return gx <= x <= gx + gw and gy <= y <= gy + gh
+        rgx, rgy = gx - self._vx, gy - self._vy
+        return rgx <= x <= rgx + gw and rgy <= y <= rgy + gh
 
     def _add(self, event):
         if self._inside(event.x, event.y):
@@ -259,6 +299,9 @@ class MultiPointOverlay(tk.Toplevel):
 
     def _draw(self):
         self.c.delete("deploy_point")
+        if getattr(self, "_connect_line", False) and len(self.points) >= 2:
+            self.c.create_line(*[v for pt in self.points for v in pt], fill=GREEN, width=2,
+                               dash=(6, 4), tags="deploy_point")
         for index, (x, y) in enumerate(self.points, 1):
             self.c.create_oval(x - 10, y - 10, x + 10, y + 10, fill=GREEN, outline="black", width=2,
                                tags="deploy_point")
@@ -268,16 +311,31 @@ class MultiPointOverlay(tk.Toplevel):
     def _save(self):
         if not self.points:
             return
-        points, callback = list(self.points), self.on_done
+        points = [(x + self._vx, y + self._vy) for x, y in self.points]
+        callback = self.on_done
         self.on_done = None
-        self.destroy()
+        # Deliver saved points before destroy()/on_close() so waiters never misread Save as Cancel.
+        self.withdraw()
         callback(points)
+        self.destroy()
 
     def destroy(self):
         callback, self.on_close = self.on_close, None
         super().destroy()
         if callback:
             callback()
+
+
+class CalibrationOverlay(MultiPointOverlay):
+    """Per-base perimeter calibration overlay showing the live red line and connected drop path."""
+
+    def __init__(self, master, game_region, on_done, on_close=None, *,
+                 banner=None, save_label="Save & End Battle", game_frame=None):
+        self._banner = banner
+        self._save_label = save_label
+        self._connect_line = True
+        self._game_frame = game_frame
+        super().__init__(master, game_region, on_done, on_close=on_close)
 
 
 class FlashPath(tk.Toplevel):
