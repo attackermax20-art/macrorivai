@@ -1,13 +1,14 @@
 {
-  "version": "1.2.25",
-  "download_url": "https://www.dropbox.com/scl/fi/7btuonygrdo19dohfdwkc/Macrorivai-Update-v1.2.25.exe?rlkey=sd0dk5c3j1vppvm5okoh78t99&st=ifq2ui14&dl=1",
+  "version": "1.2.26",
+  "download_url": "https://www.dropbox.com/scl/fi/9d04vj2juh3z419e4erio/Macrorivai-Update-v1.2.26.exe?rlkey=2oddds1d8elfzyxdhvycjulcl&st=52sdhxj2&dl=1",
   "download_urls": [
-    "https://www.dropbox.com/scl/fi/7btuonygrdo19dohfdwkc/Macrorivai-Update-v1.2.25.exe?rlkey=sd0dk5c3j1vppvm5okoh78t99&st=ifq2ui14&dl=1"
+    "https://www.dropbox.com/scl/fi/9d04vj2juh3z419e4erio/Macrorivai-Update-v1.2.26.exe?rlkey=2oddds1d8elfzyxdhvycjulcl&st=52sdhxj2&dl=1"
   ],
-  "sha256": "77990ad842e0489a03b10109ba44971691a97badebc7a6eccec03fa1c0171b36",
-  "size": 98393894,
-  "notes": "• Detects the Connection lost dialog with Try Again and retries the connection automatically.",
+  "sha256": "0a19120e8170277ab8ee16115a05374c7fb259ccafa8e21799cc64c3f83ebd51",
+  "size": 98449420,
+  "notes": "• Fixed false \"Gold full\" / \"Loot is full\" auto-stops (e.g. 3,000,000 / 29,000,000) by verifying the live HUD storage bar fill.\n• Fixed Smart Auto-Deploy missing selected/popped-up Troop & Spell cards (x23/x5 troops, x11 Earthquake) and preserving counted Slot 1 troops ahead of the Siege/Hero block.\n• Disabled the finished \"Pick a Reward!\" temporary event.\n• Added snip-free Clan Chat Auto Donate (After attack, When full, and Watch chat only modes) in the Play window.\n• Replaced the ChatHead Search icon with an ADB & Instances shortcut and added Open LDPlayer / Open LD + Bot actions.\n• Fixed low-TH 2x2 Gold-only & Elixir wall upgrades (dynamic Gold reserve, Upgrade More snapping, and OCR over-selection guard).\n• Fixed SystemMonitor NameError: work, pre-end spell/troop recovery, Ice Golem x2 border sliver misread, and LDPlayer exit-prompt protection.",
   "changelog": {
+    "1.2.26": "• Fixed false \"Gold full\" / \"Loot is full\" auto-stops (e.g. 3,000,000 / 29,000,000) by verifying the live HUD storage bar fill.\n• Fixed Smart Auto-Deploy missing selected/popped-up Troop & Spell cards (x23/x5 troops, x11 Earthquake) and preserving counted Slot 1 troops ahead of the Siege/Hero block.\n• Disabled the finished \"Pick a Reward!\" temporary event.\n• Added snip-free Clan Chat Auto Donate (After attack, When full, and Watch chat only modes) in the Play window.\n• Replaced the ChatHead Search icon with an ADB & Instances shortcut and added Open LDPlayer / Open LD + Bot actions.\n• Fixed low-TH 2x2 Gold-only & Elixir wall upgrades (dynamic Gold reserve, Upgrade More snapping, and OCR over-selection guard).\n• Fixed SystemMonitor NameError: work, pre-end spell/troop recovery, Ice Golem x2 border sliver misread, and LDPlayer exit-prompt protection.",
     "1.2.25": "• Detects the Connection lost dialog with Try Again and retries the connection automatically.",
     "1.2.24": "• Fixed tall-crop x1/x8 count reading (such as x1 Ice Wizard after Pick a Reward!) and prevented false 8 -> 81 promotion.\n• Capped the Hero deployment block at 4 Heroes so Spells (such as Earthquake) are never pulled into Heroes and dropped at the map edge.\n• Added a Destruction OCR spike guard (re-confirms sudden >=45% single-tick jumps like 6% -> 93%) and pre-end bonus troop recheck before surrendering.",
     "1.2.23": "• Added Barbarian King 3-charge Legendary Equipment ability support: checks 10s after the 1st click, activates charges 2/3 and 3/3 on 10s cooldowns if active, and stops checking if not equipped.\n• Fixed ADB-to-Screen+Mouse fallback failing to recognize Home Village (unknown_screen / macro_stopped): now binds and focuses the active LDPlayer window automatically and refocuses once before stopping.",
@@ -39,5 +40,5 @@
     "1.1.0": "• Added Multi-LDPlayer Floating Controllers, Start presets, smart wall upgrades, and background ADB streaming/recording.",
     "1.0.0": "• Initial release with Clash of Clans base searching, ADB/screen modes, recorded attacks, and wall upgrading."
   },
-  "published_at": "2026-12-17"
+  "published_at": "2026-12-29"
 }

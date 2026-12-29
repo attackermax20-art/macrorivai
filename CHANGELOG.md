@@ -14,9 +14,9 @@ full package is released, those entries are moved under that version and release
 ## Macrorivai v1.2.26 — 2026-12-29
 
 - Release artifact: `Macrorivai-Update-v1.2.26.exe` (compiled zip `Macrorivai-v1.2.26.zip`)
-- SHA-256: `D61A1DF3FF4C47924560D21D75C145A5BCEAE31D574A078B6A0333F7C1F86773`
-- Size: `98449488` bytes
-- Build verification: `python tools/build_installer.py --compile`; `VERSION` and `VERSION_HISTORY` bumped to `1.2.26`; `unittest discover` passed `269` tests OK (mocked/headless; no live emulator run after build). `latest.json` / `release/latest.json` remain on `v1.2.25` until `Macrorivai-Update-v1.2.26.exe` is uploaded to Dropbox.
+- SHA-256: `0A19120E8170277AB8EE16115A05374C7FB259CCAFA8E21799CC64C3F83EBD51`
+- Size: `98449420` bytes
+- Build verification: Rebuilt via `python tools/build_installer.py --compile` with updated `PRIMARY_MANIFEST_URL` (`attackermax20-art/macrorivai`); `VERSION` and `VERSION_HISTORY` are `1.2.26`; `tests.test_app_update` (`23 tests OK`) and full `unittest discover` (`269 tests OK`, mocked/headless; no live emulator run after build). Updated both `latest.json` and `release/latest.json` to `v1.2.26` (`dl=1` Dropbox link, verified via `app_update.parse_manifest`).
 
 ### 2026-12-29
 - **Verify Home HUD storage bar fill before treating round thousands (e.g. `3,000,000 / 29,000,000`) as full** (`macroribai/loot.py`, `main.py`, `macroribai/bot/flow.py`, `tests/test_treasure_update.py`):
