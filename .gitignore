@@ -12,10 +12,21 @@ reports/
 start_presets.json
 /*.png
 /*.jpg
-server/cloudflare-worker/.wrangler/
-server/cloudflare-worker/.dev.vars
-.build-stage/
+server/
+website/
 Macroribai Android/
+.build-stage/
+attacks/
+debug/
+debug_tutorial.py
+debug_tutorial.bat
+Macroribai.bat
+macroribai_settings.json
+AGENTS.md
+tools/compile_protected.py
+tools/license_admin.py
+tools/license_keys.py
+tools/match_no_auto_end_then_raise_loot.py
 *.pyd
 *.pem
 *.key

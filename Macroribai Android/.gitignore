@@ -1,9 +1,0 @@
-.gradle/
-.tools/
-.signing/
-**/build/
-local.properties
-*.jks
-*.keystore
-releases/
-

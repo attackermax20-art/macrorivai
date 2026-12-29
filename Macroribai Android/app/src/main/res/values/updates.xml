@@ -1,4 +1,0 @@
-<resources>
-    <!-- Set this to the public HTTPS JSON feed before distributing online-enabled builds. -->
-    <string name="default_update_feed" translatable="false"></string>
-</resources>
